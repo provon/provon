@@ -5,7 +5,7 @@ export * from './questions.js';
 export * from './tenancy.js';
 export * from './auth.js';
 export * from './connectors.js';
-export * from './project-gateway-settings.js';
+export * from './organization-gateway-settings.js';
 export * from './project-mcp-gateway-settings.js';
 export * from './rules.js';
 export * from './memory.js';

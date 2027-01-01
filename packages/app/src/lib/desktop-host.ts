@@ -15,12 +15,17 @@ import type {
  */
 export interface DesktopAgentConnection {
   agent: string;
-  projectId: string | null;
+  organizationId: string | null;
 }
 
 export interface DesktopProviderSignInOptions {
   email?: string;
   providerName?: string;
+}
+
+export interface DesktopTaskRunnerDevice {
+  deviceId: string | null;
+  deviceName: string | null;
 }
 
 export type DesktopUpdatePhase =
@@ -62,10 +67,12 @@ export interface DesktopUpdateBridge {
 
 export interface DesktopHost {
   readonly platform: string;
-  openAgentManager(): Promise<void> | void;
-  /** Starts the bundled CLI's local task runner on this computer. */
+  openAgentManager(organizationId?: string): Promise<void> | void;
+  /** Reads the CLI-owned device identity and controls the local task runner. */
   taskRunner?: {
+    device(): Promise<DesktopTaskRunnerDevice>;
     start(): Promise<void>;
+    stop?(): Promise<void>;
   };
   /** Opens a native folder picker on this computer and returns the chosen paths. */
   sourceFolders?: {
@@ -79,9 +86,10 @@ export interface DesktopHost {
   /** Subscribes to local agent connection changes; returns an unsubscribe callback. */
   onAgentConnectionsChanged?(listener: (connections: DesktopAgentConnection[]) => void): () => void;
   /**
-   * Manages local agent connections with an explicit project scope. Hosted
-   * Workbench pages embed the agent list with this bridge; the main process
-   * authorizes the exact Workbench main frame and re-validates every payload.
+   * Manages local agent connections with an explicit organization scope.
+   * Hosted Workbench pages embed the agent list with this bridge; the main
+   * process authorizes the exact Workbench main frame and re-validates every
+   * payload.
    */
   agentManager?: AgentConnectionsBridge;
   signInWithProvider?(
@@ -133,7 +141,7 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
     updates?: unknown;
   };
   if (typeof candidate.openAgentManager !== 'function') return null;
-  const openAgentManager = candidate.openAgentManager as () => unknown;
+  const openAgentManager = candidate.openAgentManager as (organizationId?: string) => unknown;
   const agentConnections =
     typeof candidate.agentConnections === 'function'
       ? (candidate.agentConnections as () => unknown)
@@ -167,8 +175,8 @@ export function desktopHostFrom(value: unknown): DesktopHost | null {
   return {
     platform:
       typeof candidate.platform === 'string' && candidate.platform ? candidate.platform : 'desktop',
-    openAgentManager: () => {
-      const result = openAgentManager();
+    openAgentManager: (organizationId?: string) => {
+      const result = openAgentManager(organizationId);
       return result instanceof Promise ? result.then(() => undefined) : undefined;
     },
     ...(agentConnections
@@ -313,13 +321,40 @@ function normalizeUpdateBridge(value: unknown): DesktopUpdateBridge | undefined 
 
 function normalizeTaskRunnerBridge(value: unknown): DesktopHost['taskRunner'] {
   if (!value || typeof value !== 'object') return undefined;
-  const candidate = value as { start?: unknown };
-  if (typeof candidate.start !== 'function') return undefined;
+  const candidate = value as { device?: unknown; start?: unknown; stop?: unknown };
+  if (typeof candidate.device !== 'function' || typeof candidate.start !== 'function') {
+    return undefined;
+  }
+  const device = candidate.device as () => unknown;
   const start = candidate.start as () => unknown;
+  const stop = typeof candidate.stop === 'function' ? (candidate.stop as () => unknown) : undefined;
   return {
+    device: async () => normalizeTaskRunnerDevice(await device()),
     start: async () => {
       await start();
     },
+    ...(stop
+      ? {
+          stop: async () => {
+            await stop();
+          },
+        }
+      : {}),
+  };
+}
+
+function normalizeTaskRunnerDevice(value: unknown): DesktopTaskRunnerDevice {
+  if (!value || typeof value !== 'object') return { deviceId: null, deviceName: null };
+  const candidate = value as { deviceId?: unknown; deviceName?: unknown };
+  return {
+    deviceId:
+      typeof candidate.deviceId === 'string' && candidate.deviceId.trim()
+        ? candidate.deviceId.trim()
+        : null,
+    deviceName:
+      typeof candidate.deviceName === 'string' && candidate.deviceName.trim()
+        ? candidate.deviceName.trim()
+        : null,
   };
 }
 
@@ -356,16 +391,16 @@ function normalizeAgentManagerBridge(value: unknown): AgentConnectionsBridge | u
   ) {
     return undefined;
   }
-  const getState = candidate.getState as (projectRef?: string | null) => unknown;
+  const getState = candidate.getState as (organizationRef?: string | null) => unknown;
   const connect = candidate.connect as (
     agents: string[],
-    projectRef: string,
+    organizationRef: string,
     profiles?: Record<string, string>,
     editions?: Record<string, string>,
   ) => unknown;
   const disconnect = candidate.disconnect as (
     agents: string[],
-    projectRef: string | null,
+    organizationRef: string | null,
     profiles?: Record<string, string>,
     editions?: Record<string, string>,
   ) => unknown;
@@ -373,11 +408,11 @@ function normalizeAgentManagerBridge(value: unknown): AgentConnectionsBridge | u
   const action = async (result: unknown): Promise<AgentConnectionsActionResult> =>
     normalizeAgentConnectionsResult(await result);
   return {
-    getState: async (projectRef) => action(getState(projectRef)),
-    connect: async (agents, projectRef, profiles, editions) =>
-      action(connect(agents, projectRef, profiles, editions)),
-    disconnect: async (agents, projectRef, profiles, editions) =>
-      action(disconnect(agents, projectRef, profiles, editions)),
+    getState: async (organizationRef) => action(getState(organizationRef)),
+    connect: async (agents, organizationRef, profiles, editions) =>
+      action(connect(agents, organizationRef, profiles, editions)),
+    disconnect: async (agents, organizationRef, profiles, editions) =>
+      action(disconnect(agents, organizationRef, profiles, editions)),
     onRefresh: (listener) => {
       const unsubscribe = onRefresh(listener);
       return typeof unsubscribe === 'function' ? (unsubscribe as () => void) : () => {};
@@ -412,14 +447,17 @@ function normalizeAgentConnections(value: unknown): DesktopAgentConnection[] {
   const seen = new Set<string>();
   for (const entry of value) {
     if (!entry || typeof entry !== 'object') continue;
-    const record = entry as { agent?: unknown; projectId?: unknown };
+    const record = entry as { agent?: unknown; organizationId?: unknown };
     if (typeof record.agent !== 'string') continue;
     const agent = record.agent.trim();
     if (!agent || seen.has(agent)) continue;
     seen.add(agent);
     connections.push({
       agent,
-      projectId: typeof record.projectId === 'string' && record.projectId ? record.projectId : null,
+      organizationId:
+        typeof record.organizationId === 'string' && record.organizationId
+          ? record.organizationId
+          : null,
     });
   }
   return connections;

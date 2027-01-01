@@ -53,14 +53,14 @@ export interface BuildModelInventoryInput {
 }
 
 /**
- * Project-wide model inventory.
+ * Organization-wide model inventory.
  *
  * A model is identified by `provider + model id`, so one row merges the catalog
  * entry, the resolved price, and every key mapping for that model. Every
- * provider contributes its shipped catalog so a project can browse what it
- * could route before a key exists; those rows report `needs_key` until a ready
- * key is connected, and their shipped default price is the effective price
- * until the project overrides it.
+ * provider contributes its shipped catalog so an organization can browse what
+ * it could route before a key exists; those rows report `needs_key` until a
+ * ready key is connected, and their shipped default price is the effective
+ * price until the organization overrides it.
  */
 export function buildModelInventory(input: BuildModelInventoryInput): ModelInventoryRow[] {
   const rows: ModelInventoryRow[] = [];
@@ -316,8 +316,8 @@ export function bestPricesByModel(prices: readonly ModelPrice[]): Map<string, Mo
 }
 
 function priceRank(price: ModelPrice): number {
-  if (price.source === 'project_custom') return 3;
-  if (price.source === 'project_override') return 2;
+  if (price.source === 'org_custom') return 3;
+  if (price.source === 'org_override') return 2;
   return 1;
 }
 

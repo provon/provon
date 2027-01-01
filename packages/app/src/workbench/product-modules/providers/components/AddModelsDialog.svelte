@@ -33,8 +33,8 @@
   type Tab = 'discover' | 'custom';
 
   let {
-    projectId,
-    projectSlug,
+    organizationId,
+    organizationSlug,
     keys,
     providers,
     models,
@@ -45,8 +45,8 @@
     onClose,
     onSaved,
   }: {
-    projectId: string;
-    projectSlug: string;
+    organizationId: string;
+    organizationSlug: string;
     keys: readonly GatewayProviderKeyManagementRecord[];
     providers: readonly GatewayProviderOption[];
     models: readonly ModelPrice[];
@@ -145,7 +145,7 @@
     phase = 'loading';
     errorMessage = null;
     try {
-      const client = apiClient.withProject(projectId);
+      const client = apiClient.withOrganization(organizationId);
       const result = await discoverGatewayProviderModels(client, keyId);
       if (!result.ok) {
         phase = 'error';
@@ -225,7 +225,7 @@
     submitting = true;
     partialMessage = null;
     failedIds = [];
-    const client = apiClient.withProject(projectId);
+    const client = apiClient.withOrganization(organizationId);
     const batches = chunkModelIds(models, ENABLE_MODELS_BATCH_SIZE);
     progress = { settled: 0, total: models.length, batchIndex: 0, batchCount: batches.length };
     const failed: string[] = [];
@@ -572,8 +572,8 @@
     {:else}
       <ModelDetailsForm
         mode="create"
-        {projectId}
-        {projectSlug}
+        {organizationId}
+        {organizationSlug}
         {providers}
         {models}
         {keys}

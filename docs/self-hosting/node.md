@@ -239,7 +239,7 @@ runtime is alive — not that every dependency works. Then verify the product pa
 
 <Steps>
   <Step title="Sign in and create a project">
-    Create an organization, project, and project API key.
+    Create an organization, project, and organization API key (or a project-scoped key).
   </Step>
   <Step title="Send evidence">
     Post one OTLP trace and confirm it appears in the Dashboard Sessions list.
@@ -247,8 +247,9 @@ runtime is alive — not that every dependency works. Then verify the product pa
   <Step title="Exercise a decision">
     Evaluate one tool call with an SDK or hook and confirm the returned decision.
   </Step>
-  <Step title="Read check context">
-    Call `GET /v1/projects/:projectId/checks/context` and confirm the enabled rules render.
+  <Step title="Read guides context">
+    Call `GET /v1/projects/:projectId/guides/context` (or `GET /v1/guides/context` with an API key)
+    and confirm the enabled guides render.
   </Step>
   <Step title="Check durability">
     Restart and confirm metadata, telemetry, blobs, and pending work survive.

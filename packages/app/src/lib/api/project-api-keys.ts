@@ -3,6 +3,7 @@ import type {
   ProjectApiKey,
   ProjectApiKeysView,
   ApiKeyCapability,
+  ApiKeyScope,
 } from '@provon/api/workbench/api-types';
 import type {
   GatewayUsageMetric,
@@ -20,7 +21,12 @@ export function getProjectApiKeysView(client: ApiClient): Promise<ProjectApiKeys
 
 export function createProjectApiKey(
   client: ApiClient,
-  input: { name?: string | null; capabilities?: readonly ApiKeyCapability[] },
+  input: {
+    name?: string | null;
+    capabilities?: readonly ApiKeyCapability[];
+    scope?: ApiKeyScope;
+    projectId?: string | null;
+  },
 ): Promise<CreatedProjectApiKey> {
   return client.post(API_KEYS_BASE, input);
 }

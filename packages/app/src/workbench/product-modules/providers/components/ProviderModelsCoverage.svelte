@@ -20,8 +20,9 @@
     keys,
     models,
     providers,
-    projectId,
-    projectSlug,
+    organizationId,
+    organizationSlug,
+    playgroundProjectSlug = null,
     readyKeyCount,
     managed,
     modelOptions = [],
@@ -33,8 +34,10 @@
     keys: GatewayProviderKeyManagementRecord[];
     models: ModelPrice[];
     providers: readonly GatewayProviderOption[];
-    projectId: string;
-    projectSlug: string;
+    organizationId: string;
+    organizationSlug: string;
+    /** Project that hosts the Playground; null hides Playground hand-offs. */
+    playgroundProjectSlug?: string | null;
     readyKeyCount: number;
     managed: boolean;
     /** Authoritative selection-manifest options for this provider; drives Try/Playground values. */
@@ -124,8 +127,9 @@
     </p>
   {:else}
     <ConfiguredModelsTable
-      {projectId}
-      {projectSlug}
+      {organizationId}
+      {organizationSlug}
+      {playgroundProjectSlug}
       family="chat"
       options={providerOptions}
       inventoryRows={rows}
@@ -142,8 +146,8 @@
 
 {#if addModelsOpen}
   <AddModelsDialog
-    {projectId}
-    {projectSlug}
+    {organizationId}
+    {organizationSlug}
     {providers}
     {models}
     {rows}

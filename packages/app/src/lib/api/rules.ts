@@ -1,13 +1,13 @@
 /**
  * Unified Rules API client.
  *
- * The three rule families — Enforce (guardrails), Guide (check rules), and
+ * The three rule families — Enforce (guardrails), Guide (guides), and
  * Learn (memory extraction) — live behind `/v1/projects/:projectId/rules`. The
  * wire DTOs stay native to each owning domain package; this module only
  * describes the document and patch envelopes the Rules routes return.
  */
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
-import type { CheckRule, CheckRuleConfiguration } from '@provon/checks/rules/definitions';
+import type { Guide, GuideConfiguration } from '@provon/guides/definitions';
 import type { MemoryRule, MemoryRuleConfiguration } from '@provon/memory';
 import { ApiError } from './errors';
 import type { ApiClient } from './client';
@@ -15,8 +15,8 @@ import type { ApiClient } from './client';
 export type {
   GuardrailConfig,
   GuardrailRule,
-  CheckRule,
-  CheckRuleConfiguration,
+  Guide,
+  GuideConfiguration,
   MemoryRule,
   MemoryRuleConfiguration,
 };
@@ -30,7 +30,7 @@ export interface RulesDocument {
     rules: GuardrailRule[];
   };
   guide: {
-    rules: CheckRule[];
+    rules: Guide[];
   };
   learn: {
     rules: MemoryRule[];
@@ -41,7 +41,7 @@ export interface RulesDocument {
 export interface RuleRevisionView {
   owner: RuleOwner;
   revision: number;
-  rule: GuardrailRule | CheckRule | Record<string, unknown>;
+  rule: GuardrailRule | Guide | Record<string, unknown>;
 }
 
 /** `PATCH /rules/:ruleId` body for the enforce family. */
@@ -53,9 +53,9 @@ export interface EnforceRulePatch {
 }
 
 /** `PATCH /rules/:ruleId` body for the guide family. */
-export interface GuideRulePatch {
+export interface GuidePatch {
   status?: 'enabled' | 'disabled';
-  configuration?: CheckRuleConfiguration;
+  configuration?: GuideConfiguration;
   expectedRevision?: number;
 }
 
@@ -66,12 +66,12 @@ export interface LearnRulePatch {
   expectedRevision?: number;
 }
 
-export type RulePatch = EnforceRulePatch | GuideRulePatch | LearnRulePatch;
+export type RulePatch = EnforceRulePatch | GuidePatch | LearnRulePatch;
 
 /** `PATCH /rules/:ruleId` response envelope. */
 export type PatchedRule =
   | { revision: number; rule: GuardrailRule }
-  | { revision: number; rule: CheckRule }
+  | { revision: number; rule: Guide }
   | { revision: number; rule: MemoryRule };
 
 /** `PUT /rules/family-settings/enforce` response. */
@@ -89,13 +89,13 @@ export function getRulesDocument(client: ApiClient): Promise<RulesDocument> {
  * with an owner the matching native rule array is projected.
  */
 export function listRules(client: ApiClient, owner: 'enforce'): Promise<GuardrailRule[]>;
-export function listRules(client: ApiClient, owner: 'guide'): Promise<CheckRule[]>;
+export function listRules(client: ApiClient, owner: 'guide'): Promise<Guide[]>;
 export function listRules(client: ApiClient, owner: 'learn'): Promise<MemoryRule[]>;
 export function listRules(client: ApiClient): Promise<RulesDocument>;
 export function listRules(
   client: ApiClient,
   owner?: 'enforce' | 'guide' | 'learn',
-): Promise<GuardrailRule[] | CheckRule[] | MemoryRule[] | RulesDocument> {
+): Promise<GuardrailRule[] | Guide[] | MemoryRule[] | RulesDocument> {
   return getRulesDocument(client).then((document) => {
     if (owner === 'enforce') return document.enforce.rules;
     if (owner === 'guide') return document.guide.rules;
@@ -116,8 +116,8 @@ export function patchRule(
 export function patchRule(
   client: ApiClient,
   ruleId: string,
-  patch: GuideRulePatch,
-): Promise<{ revision: number; rule: CheckRule }>;
+  patch: GuidePatch,
+): Promise<{ revision: number; rule: Guide }>;
 export function patchRule(
   client: ApiClient,
   ruleId: string,
@@ -150,6 +150,31 @@ export function saveEnforceSettings(
 
 export function resetRules(client: ApiClient): Promise<RulesDocument> {
   return client.post<RulesDocument>('/rules/reset');
+}
+
+/** `POST /rules` body that creates a custom guide. */
+export interface CreateGuidePatch {
+  owner: 'guide';
+  configuration: {
+    title: string;
+    instruction: string;
+    include?: string[];
+    exclude?: string[];
+  };
+}
+
+export function createGuide(
+  client: ApiClient,
+  configuration: CreateGuidePatch['configuration'],
+): Promise<{ revision: number; rule: Guide }> {
+  return client.post<{ revision: number; rule: Guide }>('/rules', {
+    owner: 'guide',
+    configuration,
+  });
+}
+
+export function deleteGuide(client: ApiClient, ruleId: string): Promise<void> {
+  return client.delete<void>(`/rules/${encodeURIComponent(ruleId)}`);
 }
 
 /** Whether a failed PATCH is an optimistic-concurrency revision conflict. */

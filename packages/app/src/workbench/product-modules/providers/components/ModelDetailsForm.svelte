@@ -12,7 +12,7 @@
   } from '@provon/gateway/models/filters';
   import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/providers/keys';
   import type { ModelPrice } from '@provon/model-pricing/types';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
   import {
     deleteGatewayProviderKeyModelBinding,
     upsertGatewayProviderKeyModelBinding,
@@ -48,8 +48,8 @@
   } from './model-dialog-view';
 
   let {
-    projectId,
-    projectSlug,
+    organizationId,
+    organizationSlug,
     providers,
     models = [],
     keys,
@@ -63,8 +63,8 @@
     onClose,
     onSaved,
   }: {
-    projectId: string;
-    projectSlug: string;
+    organizationId: string;
+    organizationSlug: string;
     providers: readonly GatewayProviderOption[];
     models?: readonly ModelPrice[];
     keys: readonly GatewayProviderKeyManagementRecord[];
@@ -94,7 +94,7 @@
   /**
    * Price already committed during this dialog session. A failed later binding
    * write leaves the dialog open, so a retry must update this price instead of
-   * POSTing a second definition that the (project, provider, model) unique
+   * POSTing a second definition that the (organization, provider, model) unique
    * index rejects.
    */
   let savedPrice = $state<{
@@ -277,7 +277,7 @@
   }
 
   async function persistPrice(
-    client: ReturnType<typeof apiClient.withProject>,
+    client: ReturnType<typeof apiClient.withOrganization>,
     prices: Record<string, number>,
   ): Promise<{ id: string; providerId: string | null }> {
     const pricingTiers = priceTiers(prices);
@@ -345,7 +345,7 @@
     error = null;
     submitting = true;
     try {
-      const client = apiClient.withProject(projectId);
+      const client = apiClient.withOrganization(organizationId);
       const prices = parseModelPriceDraft(priceDraft);
       if (Object.keys(prices).length > 0 && priceDirty) {
         const saved = await persistPrice(client, prices);
@@ -458,7 +458,7 @@
       {#if mode === 'create' && trimmedModelId}
         {#if existingCustomized}
           <p class="text-caption text-warning-muted-foreground">
-            This model already has a project price. Edit it on the Models page.
+            This model already has an organization price. Edit it on the Models page.
           </p>
         {:else if catalogEntry}
           <p class="text-caption text-muted-foreground">
@@ -513,7 +513,7 @@
         {:else if routingMode === 'needs-key'}
           <p class="text-caption text-muted-foreground">
             No ready key yet. The model will show as Needs key until
-            <a class="underline underline-offset-4 hover:text-foreground" href="{workspaceProjectRoutes.providerDetail(projectSlug, providerValue)}#keys">a key is connected</a>.
+            <a class="underline underline-offset-4 hover:text-foreground" href={workspaceOrganizationRoutes.models(organizationSlug)}>a key is connected</a>.
           </p>
         {:else if routingMode === 'automatic'}
           <p class="text-caption text-muted-foreground">

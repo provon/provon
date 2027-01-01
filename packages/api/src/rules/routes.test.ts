@@ -14,9 +14,10 @@ import {
 import { describe, expect, it } from 'vitest';
 import { RulesService } from './rules-service.js';
 import { createRulesRoutes } from './routes.js';
-import { provisionProjectRules } from './builtin-rules.js';
-import { RuleBackedGuideRuleStore } from './guide-rule-store-adapter.js';
+import { provisionOrganizationRules } from './builtin-rules.js';
+import { RuleBackedGuideStore } from './guide-store-adapter.js';
 
+const ORG = 'orgtest';
 const PROJECT = 'protest';
 
 class InMemoryRuleStore implements RuleStore {
@@ -82,6 +83,10 @@ class InMemoryRuleStore implements RuleStore {
     return updated;
   }
 
+  async deleteRule(projectId: string, ruleId: string) {
+    return this.rules.delete(InMemoryRuleStore.key(projectId, ruleId));
+  }
+
   async listFamilySettings(projectId: string) {
     const result: Record<string, RuleFamilySettings> = {};
     for (const [key, value] of this.family) {
@@ -112,9 +117,9 @@ class InMemoryRuleStore implements RuleStore {
 
 async function setupApp() {
   const store = new InMemoryRuleStore();
-  await provisionProjectRules(store, PROJECT);
+  await provisionOrganizationRules(store, ORG);
   const app = createRulesRoutes({
-    authResolver: new SingleTenantAuthResolver({ organizationId: 'orgtest', projectId: PROJECT }),
+    authResolver: new SingleTenantAuthResolver({ organizationId: ORG, projectId: PROJECT }),
     service: new RulesService(store),
   });
   return { app, store };
@@ -122,20 +127,20 @@ async function setupApp() {
 
 async function setupAppWithAuth(authResolver: AuthResolver) {
   const store = new InMemoryRuleStore();
-  await provisionProjectRules(store, PROJECT);
+  await provisionOrganizationRules(store, ORG);
   const app = createRulesRoutes({ authResolver, service: new RulesService(store) });
   return { app, store };
 }
 
 function apiKeyResolver(capabilities: readonly string[]): AuthResolver {
   const context: RequestContext = {
-    organizationId: 'org_1',
+    organizationId: ORG,
     projectId: PROJECT,
     actor: {
       type: 'api_key',
       apiKeyId: 'key_1',
       apiKeyCapabilities: capabilities,
-      apiKeyScope: { type: 'project', orgId: 'org_1', projectId: PROJECT },
+      apiKeyScope: { type: 'project', orgId: ORG, projectId: PROJECT },
       accessState: 'active',
     },
   };
@@ -148,7 +153,7 @@ const unauthenticatedResolver: AuthResolver = {
   },
 };
 
-async function checkRuleId(app: ReturnType<typeof createRulesRoutes>): Promise<string> {
+async function guideId(app: ReturnType<typeof createRulesRoutes>): Promise<string> {
   const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
   return doc.guide.rules.find((rule: { key: string }) => rule.key === 'file-naming').id;
 }
@@ -166,13 +171,13 @@ describe('rules routes', () => {
     expect(body.enforce.settings).toEqual({});
   });
 
-  it('does not expose or schedule stored rules outside the active check catalog', async () => {
+  it('does not expose or schedule stored rules outside the active guide catalog', async () => {
     const { app, store } = await setupApp();
-    const active = (await store.listRules(PROJECT, { owner: 'guide' }))[0]!;
+    const active = (await store.listRules(ORG, { owner: 'guide' }))[0]!;
     const prefix = `/v1/projects/${PROJECT}/rules`;
     const removed = ['safety', 'runtime-reliability'];
     await store.ensureRules(
-      PROJECT,
+      ORG,
       removed.map((key) => ({
         ...active,
         rule: { ...active.rule, id: `removed-${key}`, key, enabled: true },
@@ -187,14 +192,13 @@ describe('rules routes', () => {
       'required-files',
       'ui-visual',
     ]);
-    const guideStore = new RuleBackedGuideRuleStore(store);
-    expect((await guideStore.listEnabledRules(PROJECT)).map((rule) => rule.key).sort()).toEqual([
-      'docs-structure',
-      'docs-terminology',
-      'file-naming',
-      'required-files',
-      'ui-visual',
-    ]);
+    const guideStore = new RuleBackedGuideStore(store);
+    expect(
+      (await guideStore.listGuides(ORG))
+        .filter((guide) => guide.status === 'enabled')
+        .map((guide) => guide.key)
+        .sort(),
+    ).toEqual(['docs-structure', 'docs-terminology', 'file-naming', 'required-files', 'ui-visual']);
     for (const key of removed) {
       const path = `${prefix}/removed-${key}`;
       expect((await app.request(path)).status).toBe(404);
@@ -245,6 +249,84 @@ describe('rules routes', () => {
     expect(body.rule.configuration.include).toEqual(['src/**/*.ts']);
   });
 
+  it('creates, renders, updates, and deletes a custom guide', async () => {
+    const { app } = await setupApp();
+    const created = await app.request(`/v1/projects/${PROJECT}/rules`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        owner: 'guide',
+        configuration: {
+          title: 'Release notes',
+          instruction: 'Summarize user-visible changes.',
+          include: ['docs/**/*.md'],
+        },
+      }),
+    });
+    expect(created.status).toBe(201);
+    const createdBody = await created.json();
+    expect(createdBody.rule).toMatchObject({
+      key: 'custom',
+      name: 'Release notes',
+      status: 'enabled',
+      configuration: {
+        key: 'custom',
+        title: 'Release notes',
+        instruction: 'Summarize user-visible changes.',
+        include: ['docs/**/*.md'],
+        exclude: [],
+      },
+    });
+    const guideId = createdBody.rule.id as string;
+    expect(guideId.startsWith('gudf')).toBe(true);
+
+    const patched = await app.request(`/v1/projects/${PROJECT}/rules/${guideId}`, {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ configuration: { instruction: 'Summarize breaking changes.' } }),
+    });
+    expect(patched.status).toBe(200);
+    expect((await patched.json()).rule.configuration).toMatchObject({
+      title: 'Release notes',
+      instruction: 'Summarize breaking changes.',
+      include: ['docs/**/*.md'],
+    });
+
+    const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
+    expect(doc.guide.rules.map((guide: { id: string }) => guide.id)).toContain(guideId);
+
+    const removed = await app.request(`/v1/projects/${PROJECT}/rules/${guideId}`, {
+      method: 'DELETE',
+    });
+    expect(removed.status).toBe(204);
+    const after = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
+    expect(after.guide.rules.map((guide: { id: string }) => guide.id)).not.toContain(guideId);
+  });
+
+  it('rejects creating a non-guide rule and deleting a built-in guide', async () => {
+    const { app } = await setupApp();
+    const invalidCreate = await app.request(`/v1/projects/${PROJECT}/rules`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner: 'learn', configuration: {} }),
+    });
+    expect(invalidCreate.status).toBe(400);
+
+    const missingTitle = await app.request(`/v1/projects/${PROJECT}/rules`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ owner: 'guide', configuration: { instruction: 'Do it.' } }),
+    });
+    expect(missingTitle.status).toBe(400);
+
+    const doc = await (await app.request(`/v1/projects/${PROJECT}/rules`)).json();
+    const fileNaming = doc.guide.rules.find((r: { key: string }) => r.key === 'file-naming');
+    const deleteBuiltin = await app.request(`/v1/projects/${PROJECT}/rules/${fileNaming.id}`, {
+      method: 'DELETE',
+    });
+    expect(deleteBuiltin.status).toBe(400);
+  });
+
   it('rejects an unsupported guardrail action with 400', async () => {
     const { app } = await setupApp();
     const res = await app.request(`/v1/projects/${PROJECT}/rules/provon.guard.pii`, {
@@ -268,7 +350,7 @@ describe('rules routes', () => {
     expect(res.status).toBe(400);
     expect(await res.json()).toMatchObject({ error: { code: 'INVALID_RULE_REQUEST' } });
     // The invalid write must not have persisted the enabled state.
-    const stored = await store.getRule(PROJECT, 'provon.guard.pii');
+    const stored = await store.getRule(ORG, 'provon.guard.pii');
     expect(stored?.rule.enabled).toBe(false);
   });
 
@@ -352,10 +434,10 @@ describe('rules routes', () => {
     expect(res.status).toBe(404);
   });
 
-  describe('check configuration validation', () => {
+  describe('guide configuration validation', () => {
     async function patchFileNaming(body: unknown) {
       const { app } = await setupApp();
-      const ruleId = await checkRuleId(app);
+      const ruleId = await guideId(app);
       return app.request(`/v1/projects/${PROJECT}/rules/${ruleId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -396,7 +478,7 @@ describe('rules routes', () => {
 
     it('accepts a valid partial configuration and persists it', async () => {
       const { app, store } = await setupApp();
-      const ruleId = await checkRuleId(app);
+      const ruleId = await guideId(app);
       const res = await app.request(`/v1/projects/${PROJECT}/rules/${ruleId}`, {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -405,8 +487,9 @@ describe('rules routes', () => {
       expect(res.status).toBe(200);
       const body = await res.json();
       expect(body.rule.configuration.exclude).toEqual(['**/*.snap']);
-      const stored = await store.getRule(PROJECT, ruleId);
-      expect(stored?.rule.adjudication.failPolicy).toBe('closed');
+      const stored = await store.getRule(ORG, ruleId);
+      expect(stored?.rule.adjudication.failPolicy).toBe('skip');
+      expect(stored?.rule.actions).toEqual([]);
     });
   });
 

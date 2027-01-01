@@ -1,17 +1,21 @@
 import { Hono } from 'hono';
+import { AGENT_CATALOG } from '@provon/agent-catalog';
+import { organizationSessionRoute } from '../session/organization-session-route.js';
+import type { SessionRouteServices } from '../session/route-options.js';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
 import { actorApiKeyId, actorUserId, type RequestContext } from '@provon/auth/request-context';
 import { membershipRoleAtLeast } from '@provon/auth/access/roles';
 import {
   isAgentTaskClosed,
-  isAgentTaskTerminalRunStatus,
   type AgentTaskAttachment,
   type AgentTaskStore,
   type AgentTaskView,
 } from '@provon/tasks/tasks';
 import {
   isResponse,
+  requireApiKeyCapability,
   requireApiKeyCapabilityOrProjectPermission,
+  resolveOrganizationApiKey,
   resolveRequestContext,
 } from '../auth/request-authorization.js';
 import { jsonErrorResponse } from '../http/hono/responses.js';
@@ -28,8 +32,13 @@ import {
   parseCreateAgentTaskRequest,
   parseFailRunBody,
   parseMessagesQuery,
+  parseQueuedFollowUpRequest,
+  parseQueuedFollowUpUpdateRequest,
   parseRegisterRunnerBody,
   parseReportMessagesBody,
+  parseRunnerAcceptanceBody,
+  parseRunnerCheckResultBody,
+  parseRunnerLaunchProfileBody,
   parseRequestChangesRequest,
   parseRunAttempt,
   parseTaskListQuery,
@@ -40,8 +49,10 @@ import type { TraceDetailSubject } from '@provon/observability/conversation/deta
 import { safeTaskImageContentType } from './task-images.js';
 import { TaskError, TaskService, type TaskActor } from './task-service.js';
 import type { TaskQuestionResponder } from './question-responder.js';
+import type { ProjectApiKeyService } from '../api-keys/service.js';
 
 export interface TaskRoutesOptions {
+  sessionServices?: SessionRouteServices & { projectApiKeys?: ProjectApiKeyService };
   authResolver?: AuthResolver;
   store: AgentTaskStore;
   /** Blob storage for task image attachments; absent rejects uploads. */
@@ -87,17 +98,166 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     });
   const sleep = options.sleep ?? sleepFor;
 
+  app.get('/v1/organizations/:organizationId/agent-providers', (c) => {
+    const organizationId = c.req.param('organizationId');
+    return organizationSessionRoute(
+      c,
+      options.sessionServices,
+      organizationId,
+      'organization:read',
+      async () => {
+        const [disabledProviders, runners] = await Promise.all([
+          options.store.listDisabledAgentProviders(organizationId),
+          service.listRunners(organizationId),
+        ]);
+        return c.json({ disabledProviders, runners });
+      },
+    );
+  });
+
+  app.patch('/v1/organizations/:organizationId/agent-providers/:agent', (c) => {
+    const organizationId = c.req.param('organizationId');
+    return organizationSessionRoute(
+      c,
+      options.sessionServices,
+      organizationId,
+      'organization:update',
+      async () => {
+        const agent = c.req.param('agent');
+        if (!AGENT_CATALOG.some((entry) => entry.id === agent && entry.launch)) {
+          return jsonErrorResponse(
+            404,
+            'AGENT_PROVIDER_NOT_FOUND',
+            'Task agent provider not found.',
+          );
+        }
+        const body = await readJsonObject(c.req.raw);
+        if (isResponse(body)) return body;
+        if (typeof body.enabled !== 'boolean') {
+          return jsonErrorResponse(400, 'INVALID_REQUEST', 'Expected a boolean enabled setting.');
+        }
+        await options.store.setAgentProviderEnabled(organizationId, agent, body.enabled);
+        return c.body(null, 204);
+      },
+    );
+  });
+
+  app.patch('/v1/organizations/:organizationId/runners/:runnerId', (c) => {
+    const organizationId = c.req.param('organizationId');
+    return organizationSessionRoute(
+      c,
+      options.sessionServices,
+      organizationId,
+      'organization:update',
+      async () => {
+        const body = await readJsonObject(c.req.raw);
+        if (isResponse(body)) return body;
+        const input = parseRunnerAcceptanceBody(body);
+        if (isResponse(input)) return input;
+        return respond(async () => {
+          const runner = await service.updateRunnerAcceptingTasks(
+            organizationId,
+            c.req.param('runnerId'),
+            input.acceptingTasks,
+          );
+          return c.json({ runner });
+        });
+      },
+    );
+  });
+
+  app.put('/v1/organizations/:organizationId/runners/:runnerId/launch-profile', (c) => {
+    const organizationId = c.req.param('organizationId');
+    return organizationSessionRoute(
+      c,
+      options.sessionServices,
+      organizationId,
+      'organization:update',
+      async () => {
+        const body = await readJsonObject(c.req.raw);
+        if (isResponse(body)) return body;
+        const profile = parseRunnerLaunchProfileBody(body);
+        if (isResponse(profile)) return profile;
+        return respond(async () => {
+          const runner = await service.updateRunnerLaunchProfile(
+            organizationId,
+            c.req.param('runnerId'),
+            profile,
+          );
+          return c.json({ runner });
+        });
+      },
+    );
+  });
+
+  app.post('/v1/organizations/:organizationId/runners/:runnerId/checks', (c) => {
+    const organizationId = c.req.param('organizationId');
+    return organizationSessionRoute(
+      c,
+      options.sessionServices,
+      organizationId,
+      'organization:update',
+      async () =>
+        respond(async () => {
+          const check = await service.requestRunnerCheck(organizationId, c.req.param('runnerId'));
+          return c.json({ check }, 201);
+        }),
+    );
+  });
+
+  app.delete('/v1/organizations/:organizationId/agent-devices/:deviceId', (c) => {
+    const organizationId = c.req.param('organizationId');
+    return organizationSessionRoute(
+      c,
+      options.sessionServices,
+      organizationId,
+      'organization:update',
+      async () => {
+        const projectApiKeys = options.sessionServices?.projectApiKeys;
+        if (!projectApiKeys) {
+          return jsonErrorResponse(
+            503,
+            'DEVICE_DISCONNECT_UNAVAILABLE',
+            'Device credential revocation is not configured.',
+          );
+        }
+        return respond(async () => {
+          const deviceId = c.req.param('deviceId');
+          const { newlyDisconnected, runners } = await service.disconnectRunnersForDevice(
+            organizationId,
+            deviceId,
+          );
+          const revoked = await projectApiKeys.revokeAgentDevice(organizationId, deviceId, [
+            ...new Set(
+              runners
+                .flatMap((runner) => [runner.credential_key_id, runner.agent_credential_key_id])
+                .filter((id): id is string => id !== null && id.length > 0),
+            ),
+          ]);
+          if (!revoked && newlyDisconnected.length === 0) {
+            return jsonErrorResponse(
+              404,
+              'AGENT_DEVICE_NOT_FOUND',
+              'Connected agent device not found.',
+            );
+          }
+          return c.body(null, 204);
+        });
+      },
+    );
+  });
+
   app.get('/v1/projects/:projectId/runners', async (c) => {
     const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'read');
     if (isResponse(access)) return access;
     return respond(async () => {
-      const runners = await service.listRunners(access.projectId);
+      const runners = await service.listRunnersForProject(access.projectId);
       return c.json({ runners });
     });
   });
 
-  app.post('/v1/projects/:projectId/runners/register', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'run');
+  app.post('/v1/runners/register', async (c) => {
+    const access = await resolveOrganizationRunnerAccess(authResolver, c.req.raw);
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw);
     if (isResponse(body)) return body;
@@ -105,41 +265,63 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     if (isResponse(input)) return input;
     return respond(async () => {
       const runner = await service.registerRunner({
-        projectId: access.projectId,
+        organizationId: access.organizationId,
         deviceId: input.deviceId,
         deviceName: input.deviceName,
         agent: input.agent,
         agentVersion: input.agentVersion,
         capabilities: input.capabilities,
+        credentialKeyId: access.actor.apiKeyId,
+        agentCredentialKeyId: input.agentCredentialKeyId ?? access.actor.apiKeyId,
       });
       return c.json({ runner });
     });
   });
 
-  app.post('/v1/projects/:projectId/runners/:runnerId/heartbeat', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'run');
+  app.post('/v1/runners/:runnerId/heartbeat', async (c) => {
+    const access = await resolveOrganizationRunnerAccess(authResolver, c.req.raw);
     if (isResponse(access)) return access;
     return respond(async () => {
-      const result = await service.heartbeatRunner(access.projectId, c.req.param('runnerId'));
+      const result = await service.heartbeatRunner(access.organizationId, c.req.param('runnerId'));
       return c.json({
         runner: result.runner,
         cancel_run_ids: result.cancelRunIds,
+        check: result.check,
         next_heartbeat_ms: result.nextHeartbeatMs,
       });
     });
   });
 
-  app.post('/v1/projects/:projectId/runners/:runnerId/deregister', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'run');
+  app.post('/v1/runners/:runnerId/checks/:checkId/result', async (c) => {
+    const access = await resolveOrganizationRunnerAccess(authResolver, c.req.raw);
+    if (isResponse(access)) return access;
+    const body = await readJsonObject(c.req.raw);
+    if (isResponse(body)) return body;
+    const input = parseRunnerCheckResultBody(body);
+    if (isResponse(input)) return input;
+    return respond(async () => {
+      const check = await service.finishRunnerCheck({
+        organizationId: access.organizationId,
+        runnerId: c.req.param('runnerId'),
+        checkId: c.req.param('checkId'),
+        result: input.result,
+        error: input.error,
+      });
+      return c.json({ check });
+    });
+  });
+
+  app.post('/v1/runners/:runnerId/deregister', async (c) => {
+    const access = await resolveOrganizationRunnerAccess(authResolver, c.req.raw);
     if (isResponse(access)) return access;
     return respond(async () => {
-      await service.deregisterRunner(access.projectId, c.req.param('runnerId'));
+      await service.deregisterRunner(access.organizationId, c.req.param('runnerId'));
       return c.json({ ok: true });
     });
   });
 
-  app.post('/v1/projects/:projectId/runners/:runnerId/runs/claim', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'run');
+  app.post('/v1/runners/:runnerId/runs/claim', async (c) => {
+    const access = await resolveOrganizationRunnerAccess(authResolver, c.req.raw);
     if (isResponse(access)) return access;
     const body = await readJsonObject(c.req.raw, { allowEmpty: true });
     if (isResponse(body)) return body;
@@ -148,7 +330,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     return respond(async () => {
       const claimed = await service.claimRuns(
         {
-          projectId: access.projectId,
+          organizationId: access.organizationId,
           runnerId: c.req.param('runnerId'),
           maxRuns: input.maxRuns,
           waitMs: input.waitMs,
@@ -361,8 +543,8 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     const query = parseTaskListQuery(new URL(c.req.url));
     if (isResponse(query)) return query;
     return respond(async () => {
-      const tasks = await service.listTasks(access.projectId, query);
-      return c.json({ tasks });
+      const result = await service.listTasks(access.projectId, query);
+      return c.json({ tasks: result.tasks, next_cursor: result.nextCursor });
     });
   });
 
@@ -453,6 +635,66 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
     });
   });
 
+  app.post('/v1/projects/:projectId/tasks/:taskId/queued-follow-ups', async (c) => {
+    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'write');
+    if (isResponse(access)) return access;
+    const input = await parseQueuedFollowUpRequest(c.req.raw);
+    if (isResponse(input)) return input;
+    return respond(async () => {
+      const task = await service.queueFollowUp(
+        access.projectId,
+        c.req.param('taskId'),
+        actorFrom(access),
+        input.text,
+        input.images,
+        input.selection,
+      );
+      return c.json({ task }, 201);
+    });
+  });
+
+  app.patch('/v1/projects/:projectId/tasks/:taskId/queued-follow-ups/:followUpId', async (c) => {
+    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'write');
+    if (isResponse(access)) return access;
+    const input = await parseQueuedFollowUpUpdateRequest(c.req.raw);
+    if (isResponse(input)) return input;
+    return respond(async () => {
+      const task = await service.updateQueuedFollowUp(
+        access.projectId,
+        c.req.param('taskId'),
+        c.req.param('followUpId'),
+        input.text,
+      );
+      return c.json({ task });
+    });
+  });
+
+  app.delete('/v1/projects/:projectId/tasks/:taskId/queued-follow-ups/:followUpId', async (c) => {
+    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'write');
+    if (isResponse(access)) return access;
+    return respond(async () => {
+      const task = await service.removeQueuedFollowUp(
+        access.projectId,
+        c.req.param('taskId'),
+        c.req.param('followUpId'),
+      );
+      return c.json({ task });
+    });
+  });
+
+  app.post('/v1/projects/:projectId/tasks/:taskId/queued-follow-ups/:followUpId/run', async (c) => {
+    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'write');
+    if (isResponse(access)) return access;
+    return respond(async () => {
+      const task = await service.runQueuedFollowUpNow(
+        access.projectId,
+        c.req.param('taskId'),
+        c.req.param('followUpId'),
+      );
+      return c.json({ task });
+    });
+  });
+
   app.post('/v1/projects/:projectId/tasks/:taskId/accept', async (c) => {
     const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'), 'write');
     if (isResponse(access)) return access;
@@ -483,6 +725,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         actorFrom(access),
         input.text,
         input.images,
+        input.selection,
       );
       return c.json({ task });
     });
@@ -500,6 +743,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         actorFrom(access),
         input.text || null,
         input.images,
+        input.selection,
       );
       return c.json({ task });
     });
@@ -518,6 +762,7 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
         actorFrom(access),
         input.text,
         input.images,
+        { selection: input.selection },
       );
       return c.json({ task });
     });
@@ -567,7 +812,10 @@ export function createTaskRoutes(options: TaskRoutesOptions): Hono {
             : [];
           send('snapshot', { task: current, messages: snapshot });
           let lastSeq = snapshot.reduce((max, message) => Math.max(max, message.seq), 0);
-          while (!taskStreamSettled(current) && !abort.signal.aborted) {
+          // Keep the stream open for the whole open task, not just the active
+          // run: review/needs_input updates, queued follow-ups, and comments all
+          // flow over the same connection until the task is closed.
+          while (!isAgentTaskClosed(current.stage) && !abort.signal.aborted) {
             await sleep(EVENT_STREAM_POLL_MS, abort.signal);
             if (abort.signal.aborted) break;
             const nextTask = await service.getTask(projectId, taskId);
@@ -624,11 +872,6 @@ function attachmentResponse(result: { attachment: AgentTaskAttachment; body: Blo
   });
 }
 
-function taskStreamSettled(task: AgentTaskView): boolean {
-  if (isAgentTaskClosed(task.stage)) return true;
-  return task.latest_run !== null && isAgentTaskTerminalRunStatus(task.latest_run.status);
-}
-
 function actorFrom(access: RequestContext): TaskActor {
   return {
     type: access.actor.type,
@@ -641,6 +884,19 @@ function canConfigureTaskSourceFolders(access: RequestContext): boolean {
     access.actor.type === 'user' &&
     membershipRoleAtLeast(projectRoleForActor(access, access.projectId), 'ADMIN')
   );
+}
+
+async function resolveOrganizationRunnerAccess(authResolver: AuthResolver, request: Request) {
+  const context = await resolveOrganizationApiKey(authResolver, request);
+  if (isResponse(context)) return context;
+  if (context.actor.apiKeyScope?.type !== 'organization') {
+    return jsonErrorResponse(
+      403,
+      'FORBIDDEN',
+      'An organization-scoped API key is required for task runner requests',
+    );
+  }
+  return requireApiKeyCapability(context, 'tasks:run') ?? context;
 }
 
 async function resolveAccess(

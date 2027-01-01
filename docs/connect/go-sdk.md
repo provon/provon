@@ -1,5 +1,5 @@
 ---
-description: Install and use the Go SDK — guard decisions, project memories, and trace ingest/reads, with GuardSession, host failure/ask policies, and strict response validation.
+description: Install and use the Go SDK — guard decisions, organization/project memories, and trace ingest/reads, with GuardSession, host failure/ask policies, and strict response validation.
 updated: 2026-12-24
 ---
 
@@ -44,7 +44,9 @@ if err != nil {
 
 The key needs the capabilities for the routes you call: `guard:invoke` for
 decisions, `memory:read` / `memory:write` for memories, and `telemetry:ingest`
-/ `telemetry:read` for traces; the project is derived from the key. A `Client`
+/ `telemetry:read` for traces. A project-scoped key derives its project; an
+organization key requires a project target in per-call options (or, without a
+project, only organization rules are evaluated). A `Client`
 is safe for concurrent use and should be reused.
 
 ## Guard decisions

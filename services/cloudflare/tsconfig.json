@@ -27,7 +27,7 @@
       "path": "../../packages/observability"
     },
     {
-      "path": "../../packages/checks"
+      "path": "../../packages/guides"
     },
     {
       "path": "../../packages/gateway"

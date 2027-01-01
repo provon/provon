@@ -22,10 +22,6 @@ import {
 } from '@provon/inbox/inbox';
 import { deriveTaskAttention } from '@provon/tasks/task-attention';
 import {
-  defaultInboxNotificationPreferences,
-  type InboxNotificationPreferences,
-} from '@provon/inbox/inbox-notifications';
-import {
   inboxActorLabel,
   type InboxMember,
   type InboxMemberDirectory,
@@ -66,9 +62,9 @@ interface DerivedInboxEntry {
 
 /**
  * Application service for a project member's inbox. Each row is one task: a
- * handoff derived from task state, or the latest comment activity addressed to
- * the member, whichever is newer. The store keeps only the member's handling
- * of the current item (read, archived, snoozed), notification preferences, and
+ * handoff derived from task state on tasks the member dispatched, or the latest
+ * comment activity addressed to the member, whichever is newer. The store keeps
+ * only the member's handling of the current item (read, archived, snoozed) and
  * the latest comment activity per task.
  */
 export class InboxService {
@@ -91,11 +87,10 @@ export class InboxService {
   ): Promise<{ items: InboxEntry[]; counts: InboxCounts }> {
     const now = this.now();
     await this.taskStore.reconcileProjectTasks(projectId, now);
-    const preferences = await this.preferencesFor(projectId, userId);
     const [handoffTasks, activities, members] = await Promise.all([
       this.taskStore.listTasks(projectId, {
         stages: INBOX_HANDOFF_STAGES,
-        ...(preferences.scope === 'mine' ? { createdByUserId: userId } : {}),
+        createdByUserId: userId,
         limit: INBOX_TASK_SCAN_LIMIT,
       }),
       this.store.listInboxActivities(projectId, userId),
@@ -134,11 +129,10 @@ export class InboxService {
     await this.taskStore.reconcileProjectTasks(projectId, now);
     const task = await this.taskStore.getTask(projectId, taskId);
     if (!task) throw new InboxError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
-    const preferences = await this.preferencesFor(projectId, userId);
     const handoffEligible =
       INBOX_HANDOFF_STAGES.includes(task.stage) &&
-      (preferences.scope === 'project' ||
-        (task.created_by_type === 'user' && task.created_by_id === userId));
+      task.created_by_type === 'user' &&
+      task.created_by_id === userId;
     const [activities, members] = await Promise.all([
       this.store.listInboxActivities(projectId, userId, [taskId]),
       this.memberDirectory.listMembers(projectId),
@@ -153,21 +147,6 @@ export class InboxService {
       members,
     });
     return entries.find((candidate) => candidate.entry.taskId === taskId)?.entry ?? null;
-  }
-
-  async getNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<InboxNotificationPreferences> {
-    return this.preferencesFor(projectId, userId);
-  }
-
-  async updateNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: InboxNotificationPreferences,
-  ): Promise<InboxNotificationPreferences> {
-    return this.store.setInboxNotificationPreferences(projectId, userId, preferences, this.now());
   }
 
   async setItemRead(
@@ -273,16 +252,6 @@ export class InboxService {
       until,
       now,
     });
-  }
-
-  private async preferencesFor(
-    projectId: string,
-    userId: string,
-  ): Promise<InboxNotificationPreferences> {
-    return (
-      (await this.store.getInboxNotificationPreferences(projectId, userId)) ??
-      defaultInboxNotificationPreferences()
-    );
   }
 
   private async deriveEntries(input: {

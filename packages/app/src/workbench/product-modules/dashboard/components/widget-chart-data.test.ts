@@ -8,6 +8,23 @@ import {
 } from './widget-chart-data';
 
 describe('dashboard chart data', () => {
+  it('aligns additional metrics by time in configured order even when buckets are missing', () => {
+    const widget = timeseriesWidget();
+    widget.config.query = {
+      view: 'spans',
+      shape: 'timeseries',
+      metric: 'model_input_tokens',
+      additionalMetrics: ['model_output_tokens'],
+    };
+    const model = createTimeSeriesModel(widget, [
+      { time_key: 2, metric_key: 'model_output_tokens', metric_value: 10 },
+      { time_key: 1, metric_key: 'model_input_tokens', metric_value: 40 },
+    ]);
+    expect(model.points).toEqual([
+      { time_key: 1, series_0: 40, series_1: 0 },
+      { time_key: 2, series_0: 0, series_1: 10 },
+    ]);
+  });
   it('uses raw peaks for overlap, summed peaks for stacked, and proportions for normalized', () => {
     const model = createTimeSeriesModel(timeseriesWidget(), [
       { time_key: 1, group_key: 'OK', metric_value: 60 },

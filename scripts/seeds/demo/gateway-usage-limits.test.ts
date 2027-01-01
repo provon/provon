@@ -23,7 +23,7 @@ describe('seedGatewayUsageLimits', () => {
         // The api_key-scoped policies reference the demo API key, so the key
         // (and the owner user it is created by) must exist first.
         await seedTestAccount(db, organizationId, [projectId]);
-        await seedDemoApiKey(db, organizationId, projectId);
+        await seedDemoApiKey(db, organizationId);
 
         const result = await seedGatewayUsageLimits(db, organizationId, projectId, anchorMs);
         expect(result).toEqual({ policies: 4 });

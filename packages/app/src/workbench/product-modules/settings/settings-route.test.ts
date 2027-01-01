@@ -43,31 +43,41 @@ describe('settings route parsing', () => {
       projectId: 'checkout-api',
       section: 'access',
     });
-    expect(parseSettingsPath('/settings/projects/checkout-api/api-keys')).toEqual({
-      scope: 'project',
-      projectId: 'checkout-api',
+    expect(parseSettingsPath('/settings/organizations/acme/providers')).toEqual({
+      scope: 'organization',
+      organizationId: 'acme',
+      section: 'providers',
+    });
+    expect(parseSettingsPath('/settings/organizations/acme/devices')).toEqual({
+      scope: 'organization',
+      organizationId: 'acme',
+      section: 'devices',
+    });
+    expect(parseSettingsPath('/settings/organizations/acme/api-keys')).toEqual({
+      scope: 'organization',
+      organizationId: 'acme',
       section: 'api-keys',
     });
-    expect(parseSettingsPath('/settings/projects/checkout-api/models')).toEqual({
-      scope: 'project',
-      projectId: 'checkout-api',
+    expect(parseSettingsPath('/settings/organizations/acme/models')).toEqual({
+      scope: 'organization',
+      organizationId: 'acme',
       section: 'models',
     });
-    expect(parseSettingsPath('/settings/projects/checkout-api/notifications')).toEqual({
-      scope: 'project',
-      projectId: 'checkout-api',
-      section: 'notifications',
-    });
-    expect(parseSettingsPath('/settings/projects/checkout-api/rules')).toEqual({
-      scope: 'project',
-      projectId: 'checkout-api',
+    expect(parseSettingsPath('/settings/organizations/acme/rules')).toEqual({
+      scope: 'organization',
+      organizationId: 'acme',
       section: 'rules',
     });
-    expect(parseSettingsPath('/settings/projects/checkout-api/memories')).toEqual({
-      scope: 'project',
-      projectId: 'checkout-api',
+    expect(parseSettingsPath('/settings/organizations/acme/memories')).toEqual({
+      scope: 'organization',
+      organizationId: 'acme',
       section: 'memories',
     });
+    expect(parseSettingsPath('/settings/projects/checkout-api/notifications')).toBeNull();
+    expect(parseSettingsPath('/settings/projects/checkout-api/api-keys')).toBeNull();
+    expect(parseSettingsPath('/settings/projects/checkout-api/models')).toBeNull();
+    expect(parseSettingsPath('/settings/projects/checkout-api/rules')).toBeNull();
+    expect(parseSettingsPath('/settings/projects/checkout-api/memories')).toBeNull();
     expect(parseSettingsPath('/settings/projects/checkout-api/mcp')).toEqual({
       scope: 'project',
       projectId: 'checkout-api',
@@ -106,13 +116,19 @@ describe('settings hrefs', () => {
       { scope: 'account', section: 'profile' } as const,
       { scope: 'account', section: 'security' } as const,
       { scope: 'organization', organizationId: 'org:default', section: 'members' } as const,
+      { scope: 'organization', organizationId: 'acme', section: 'providers' } as const,
+      { scope: 'organization', organizationId: 'acme', section: 'devices' } as const,
+      { scope: 'organization', organizationId: 'acme', section: 'api-keys' } as const,
+      { scope: 'organization', organizationId: 'acme', section: 'models' } as const,
+      { scope: 'organization', organizationId: 'acme', section: 'rules' } as const,
+      { scope: 'organization', organizationId: 'acme', section: 'memories' } as const,
       {
         scope: 'organization',
         organizationId: 'acme',
         section: 'billing',
         extension: true,
       } as const,
-      { scope: 'project', projectId: 'checkout api', section: 'memories' } as const,
+      { scope: 'project', projectId: 'checkout api', section: 'access' } as const,
       { scope: 'project', projectId: 'checkout api', section: 'mcp' } as const,
       { scope: 'project', projectId: 'checkout api', section: 'danger' } as const,
     ];

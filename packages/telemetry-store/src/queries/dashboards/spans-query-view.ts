@@ -83,6 +83,7 @@ function buildSpansQueryView(input: {
 
 const LATENCY_MS = 'CASE WHEN end_ms >= start_ms THEN end_ms - start_ms ELSE NULL END';
 const ERROR_PREDICATE = `(status = 'ERROR' OR error_type IS NOT NULL) AND scope_name IS DISTINCT FROM '${CHECK_ANALYSIS_SCOPE}'`;
+const MODEL_CALL = "lower(coalesce(span_type, '')) IN ('inference', 'embeddings', 'llm')";
 
 export const SPANS_QUERY_VIEW = buildSpansQueryView({
   table: DEFAULT_SPANS_TABLE,
@@ -104,6 +105,8 @@ export const SPANS_QUERY_VIEW = buildSpansQueryView({
     total_tokens: sumOtelTotalTokensSql(),
     input_tokens: sumGenAIUsageTokenSql(GEN_AI_USAGE_TOKEN_SQL_COLUMNS.inputTokens),
     output_tokens: sumGenAIUsageTokenSql(GEN_AI_USAGE_TOKEN_SQL_COLUMNS.outputTokens),
+    model_input_tokens: `COALESCE(SUM(input_tokens) FILTER (WHERE ${MODEL_CALL}), 0)`,
+    model_output_tokens: `COALESCE(SUM(output_tokens) FILTER (WHERE ${MODEL_CALL}), 0)`,
     cache_creation_input_tokens: sumGenAIUsageTokenSql(
       GEN_AI_USAGE_TOKEN_SQL_COLUMNS.cacheCreationInputTokens,
     ),
@@ -125,6 +128,7 @@ export const SPANS_QUERY_VIEW = buildSpansQueryView({
     environment: "coalesce(environment, 'default')",
     user: "coalesce(user_id, 'anonymous')",
     agent: "coalesce(agent_name, agent_id, 'unknown')",
+    service: "coalesce(nullif(service_name, ''), 'Unknown service')",
     status: "coalesce(status, 'UNSET')",
     trace_name: "coalesce(name, 'unnamed trace')",
     provider: "coalesce(provider_name, pricing_source, 'unknown')",

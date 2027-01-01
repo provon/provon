@@ -188,6 +188,7 @@ export async function getTelemetryPipelineRuntime(
               modelClient: new CloudflareGatewayRuntimeClient(env.PROVON_GATEWAY_RUNTIME),
               projectOrganizations,
             }),
+            projectOrganizations,
           }),
           {
             spanSink: new TraceStoreMemoryExtractionSpanSink(observability.traceStore),

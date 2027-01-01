@@ -10,6 +10,7 @@
   import RadialWidget from './widgets/RadialWidget.svelte';
   import TableWidget from './widgets/TableWidget.svelte';
   import TimeSeriesWidget from './widgets/TimeSeriesWidget.svelte';
+  import DistributionTrendWidget from './widgets/DistributionTrendWidget.svelte';
 
   let {
     widget,
@@ -45,6 +46,8 @@
     <span class="text-label font-medium text-foreground" title={dataCache.error}>Couldn't load data</span>
     <span class="text-caption text-muted-foreground">Refresh to try again.</span>
   </div>
+{:else if widget.config.presentation.display === 'distribution_trend'}
+  <DistributionTrendWidget {widget} result={dataCache} />
 {:else if widget.config.presentation.display === 'summary'}
   <BreakdownSummaryWidget {widget} rows={dataCache.rows} {onDrillDown} />
 {:else if widget.config.presentation.display === 'list'}
@@ -57,7 +60,7 @@
     <span class="text-caption text-muted-foreground">Adjust the range or filters.</span>
   </div>
 {:else if widget.config.presentation.display === 'line' || widget.config.presentation.display === 'area' || widget.config.presentation.display === 'bar'}
-  <TimeSeriesWidget {widget} rows={dataCache.rows} />
+  <TimeSeriesWidget {widget} rows={dataCache.rows} timeBucket={dataCache.timeBucket} />
 {:else if widget.config.presentation.display === 'horizontal_bar'}
   <HorizontalBarWidget {widget} rows={dataCache.rows} {onDrillDown} />
 {:else if widget.config.presentation.display === 'donut'}

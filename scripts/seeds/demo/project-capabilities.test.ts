@@ -32,9 +32,15 @@ async function withMetaDb(
 
 describe('seedProjectCapabilities', () => {
   it('seals integration credentials with the current ciphertext protocol and they round-trip', () => {
-    return withMetaDb(async (db, projectId) => {
+    return withMetaDb(async (db, projectId, organizationId) => {
       const anchorMs = Date.UTC(2026, 9, 10, 0, 0, 0);
-      const count = await seedProjectCapabilities(db, projectId, anchorMs, CREDENTIAL_SECRET_KEY);
+      const count = await seedProjectCapabilities(
+        db,
+        organizationId,
+        projectId,
+        anchorMs,
+        CREDENTIAL_SECRET_KEY,
+      );
       expect(count).toBe(6);
 
       const integrations = await db
@@ -60,20 +66,20 @@ describe('seedProjectCapabilities', () => {
       }
 
       // The gateway settings row carries no vendor credential.
-      const gateway = await db.query.projectGatewaySettings.findFirst({
-        where: (settings, { eq }) => eq(settings.projectId, projectId),
+      const gateway = await db.query.organizationGatewaySettings.findFirst({
+        where: (settings, { eq }) => eq(settings.orgId, organizationId),
       });
       expect(gateway?.encryptedSecret).toBeNull();
     });
   });
 
   it('writes a gateway integration config that survives normalizeGatewayConfig', () => {
-    return withMetaDb(async (db, projectId) => {
+    return withMetaDb(async (db, projectId, organizationId) => {
       const anchorMs = Date.UTC(2026, 9, 10, 0, 0, 0);
-      await seedProjectCapabilities(db, projectId, anchorMs, CREDENTIAL_SECRET_KEY);
+      await seedProjectCapabilities(db, organizationId, projectId, anchorMs, CREDENTIAL_SECRET_KEY);
 
-      const row = await db.query.projectGatewaySettings.findFirst({
-        where: (settings, { eq }) => eq(settings.projectId, projectId),
+      const row = await db.query.organizationGatewaySettings.findFirst({
+        where: (settings, { eq }) => eq(settings.orgId, organizationId),
       });
       expect(row).toBeDefined();
 

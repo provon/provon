@@ -25,16 +25,17 @@ export class AgentManagerModel {
   #refreshPending = false;
   #disposed = false;
   readonly #bridge: AgentConnectionsBridge;
-  readonly #projectRef: string | null;
+  readonly #organizationRef: string | null;
   readonly #unsubscribe: () => void;
 
   /**
-   * `projectRef` binds an embedded manager to one project. When omitted the
-   * bridge follows the desktop window's current project (the Agents window).
+   * `organizationRef` binds an embedded manager to one organization. When
+   * omitted the bridge follows the organization supplied by the desktop shell
+   * (the Agents window).
    */
-  constructor(bridge: AgentConnectionsBridge, projectRef: string | null = null) {
+  constructor(bridge: AgentConnectionsBridge, organizationRef: string | null = null) {
     this.#bridge = bridge;
-    this.#projectRef = projectRef;
+    this.#organizationRef = organizationRef;
     this.#unsubscribe = bridge.onRefresh(() => {
       if (this.#disposed) return;
       if (this.busy || this.loading) {
@@ -112,25 +113,28 @@ export class AgentManagerModel {
 
   connect(): Promise<void> {
     const selected = this.connectable;
-    if (this.locked || !this.view?.project || selected.length === 0) {
+    if (this.locked || !this.view?.organization || selected.length === 0) {
       return Promise.resolve();
     }
-    const projectRef = this.view.project.id;
+    const organizationRef = this.view.organization.id;
     const { profiles, editions } = agentActionChoices(this.view, selected, this.choices);
-    return this.#runAction(() => this.#bridge.connect(selected, projectRef, profiles, editions), {
-      pending: 'Connecting…',
-      success: 'Connected.',
-      failure: 'Could not connect the selected agents.',
-    });
+    return this.#runAction(
+      () => this.#bridge.connect(selected, organizationRef, profiles, editions),
+      {
+        pending: 'Connecting…',
+        success: 'Connected.',
+        failure: 'Could not connect the selected agents.',
+      },
+    );
   }
 
   disconnect(): Promise<void> {
     const selected = this.disconnectable;
     if (this.locked || selected.length === 0) return Promise.resolve();
-    const projectRef = this.view?.project?.id ?? null;
+    const organizationRef = this.view?.organization?.id ?? null;
     const { profiles, editions } = agentActionChoices(this.view, selected, this.choices);
     return this.#runAction(
-      () => this.#bridge.disconnect(selected, projectRef, profiles, editions),
+      () => this.#bridge.disconnect(selected, organizationRef, profiles, editions),
       {
         pending: 'Disconnecting…',
         success: 'Disconnected.',
@@ -145,7 +149,7 @@ export class AgentManagerModel {
     this.selected.clear();
     for (const id of next.selected) this.selected.add(id);
     this.view = view;
-    if (next.projectChanged) this.message = null;
+    if (next.organizationChanged) this.message = null;
   }
 
   async #runAction(
@@ -187,7 +191,7 @@ export class AgentManagerModel {
     this.loading = true;
     let result;
     try {
-      result = await this.#bridge.getState(this.#projectRef);
+      result = await this.#bridge.getState(this.#organizationRef);
     } catch (error) {
       result = { ok: false as const, error: errorMessage(error) };
     }

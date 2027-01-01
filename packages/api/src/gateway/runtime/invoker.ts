@@ -27,7 +27,7 @@ import {
 import { parseGatewayRequest } from '@provon/gateway/request/parse';
 import { GatewayProviderRegistry } from '@provon/gateway/providers/registry';
 import { GatewayTraceCaptureConfig } from '@provon/gateway/telemetry/trace-capture';
-import { calculateModelCost, resolveProjectModelPrices } from '@provon/model-pricing/service';
+import { calculateModelCost, resolveOrganizationModelPrices } from '@provon/model-pricing/service';
 import {
   type ModelPrice,
   type ModelPricingStore,
@@ -419,13 +419,12 @@ async function gatewayPricingModels(
   deps: GatewayInvokeDependencies,
   input: GatewayInvokeInput,
 ): Promise<readonly ModelPrice[] | undefined> {
-  const projectModels = deps.modelPricingStore
-    ? await deps.modelPricingStore.list({
-        organizationId: input.requestContext.organizationId,
-        projectId: input.requestContext.projectId,
-      })
+  const organizationModels = deps.modelPricingStore
+    ? await deps.modelPricingStore.list({ organizationId: input.requestContext.organizationId })
     : [];
-  return projectModels.length > 0 ? resolveProjectModelPrices(projectModels) : undefined;
+  return organizationModels.length > 0
+    ? resolveOrganizationModelPrices(organizationModels)
+    : undefined;
 }
 
 // --- Shared telemetry capture kernel (also used by the billed gateway route) ---

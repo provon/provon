@@ -43,7 +43,7 @@ export interface GatewayTraceCaptureConfig {
 /**
  * The generic trace capability ships no opinionated outcome rules.
  * Capability-owned evidence rules are projected in by the API runtime resolver
- * from each capability's evidence policy; check rules come from the
+ * from each capability's evidence policy; capture filters come from the
  * observability settings. An empty baseline means `filtered` with no
  * configured signal retains nothing rather than silently re-adding domain
  * rules.

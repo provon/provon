@@ -121,7 +121,7 @@ beforeEach(() => {
   stateDirectories.push(stateDir);
   process.env.PROVON_SESSION_STATE_FILE = path.join(stateDir, 'checkpoints.json');
   process.env.PROVON_TRACE_SYNC = '1';
-  process.env.PROVON_TRACE_CONFIG = config();
+  process.env.PROVON_TASK_TRACE_CONFIG = config();
   vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: unknown, callback?: unknown) => {
     stdout += String(chunk);
     if (typeof callback === 'function') callback();
@@ -134,6 +134,7 @@ afterEach(() => {
   upload.mockClear();
   delete process.env.PROVON_TRACE_SYNC;
   delete process.env.PROVON_TRACE_CONFIG;
+  delete process.env.PROVON_TASK_TRACE_CONFIG;
   delete process.env.PROVON_GUARD_REPORT;
   delete process.env.PROVON_SESSION_STATE_FILE;
   for (const dir of stateDirectories.splice(0)) rmSync(dir, { recursive: true, force: true });
@@ -141,7 +142,7 @@ afterEach(() => {
 
 describe('guard hook dispatch', () => {
   it('denies when the guard hook has no configuration', async () => {
-    delete process.env.PROVON_TRACE_CONFIG;
+    delete process.env.PROVON_TASK_TRACE_CONFIG;
 
     await dispatchGuard(['claude', 'PreToolUse'], payload());
 
@@ -155,8 +156,8 @@ describe('guard hook dispatch', () => {
     expect(upload).not.toHaveBeenCalled();
   });
 
-  it('fails closed when PROVON_TRACE_CONFIG is present but malformed', async () => {
-    process.env.PROVON_TRACE_CONFIG = '{not-valid-json';
+  it('fails closed when PROVON_TASK_TRACE_CONFIG is present but malformed', async () => {
+    process.env.PROVON_TASK_TRACE_CONFIG = '{not-valid-json';
 
     await dispatchGuard(['claude', 'PreToolUse'], payload());
 
@@ -165,7 +166,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('stays silent when a valid config explicitly disables every target', async () => {
-    process.env.PROVON_TRACE_CONFIG = config({ disable: true });
+    process.env.PROVON_TASK_TRACE_CONFIG = config({ disable: true });
     const fetchMock = vi.fn();
     vi.stubGlobal('fetch', fetchMock);
 
@@ -575,7 +576,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('denies malformed JSON under fail-closed', async () => {
-    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
+    process.env.PROVON_TASK_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
     vi.stubGlobal('fetch', vi.fn());
 
     await dispatchGuard(['claude', 'PreToolUse'], '{not-json');
@@ -666,7 +667,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('denies an unknown server decision when fail mode is closed', async () => {
-    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
+    process.env.PROVON_TASK_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
     vi.stubGlobal(
       'fetch',
       vi.fn(
@@ -732,7 +733,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('normalizes a case/whitespace variant of closed fail mode', async () => {
-    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: '  CLOSED ' });
+    process.env.PROVON_TASK_TRACE_CONFIG = config({ guard_fail_mode: '  CLOSED ' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Promise.reject(new Error('offline'))),
@@ -801,7 +802,8 @@ describe('guard hook dispatch', () => {
     });
   });
 
-  it('denies when the baked config has no project API key', async () => {
+  it('denies when the baked config has no API key', async () => {
+    delete process.env.PROVON_TASK_TRACE_CONFIG;
     process.env.PROVON_TRACE_CONFIG = JSON.stringify({
       project_id: 'project_1',
       api_url: 'https://api.example.test',
@@ -810,9 +812,7 @@ describe('guard hook dispatch', () => {
     vi.stubGlobal('fetch', vi.fn());
     await dispatchGuard(['claude', 'PreToolUse'], payload());
     expect(JSON.parse(stdout).hookSpecificOutput.permissionDecision).toBe('deny');
-    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain(
-      'no project API key',
-    );
+    expect(JSON.parse(stdout).hookSpecificOutput.permissionDecisionReason).toContain('no API key');
   });
 
   it('uses the API key to derive the project when project_id is absent', async () => {
@@ -849,7 +849,7 @@ describe('guard hook dispatch', () => {
   });
 
   it('fails closed when configured to deny on errors', async () => {
-    process.env.PROVON_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
+    process.env.PROVON_TASK_TRACE_CONFIG = config({ guard_fail_mode: 'closed' });
     vi.stubGlobal(
       'fetch',
       vi.fn(async () => Promise.reject(new Error('offline'))),
@@ -1151,7 +1151,8 @@ describe('guard hook dispatch', () => {
       otel_url: 'https://otel-b.example.test/v1',
       api_key: 'key-b',
     };
-    process.env.PROVON_TRACE_CONFIG = JSON.stringify([targetA, targetB]);
+    process.env.PROVON_TRACE_CONFIG = JSON.stringify(targetB);
+    process.env.PROVON_TASK_TRACE_CONFIG = JSON.stringify(targetA);
     process.env.PROVON_GUARD_REPORT = '1';
     const keyA = targetCheckpointKey({
       apiUrl: targetA.api_url,

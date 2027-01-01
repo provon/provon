@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import type { AgentTaskRun, AgentTaskMessage, AgentTaskMessageKind } from '@provon/tasks/tasks';
-import { buildTaskTranscript, visibleTranscriptItems, type TaskToolItem } from './task-transcript';
+import {
+  buildTaskTimeline,
+  buildTaskTranscript,
+  visibleTranscriptItems,
+  type TaskToolItem,
+} from './task-transcript';
 
 function run(overrides: Partial<AgentTaskRun> = {}): AgentTaskRun {
   return {
@@ -33,11 +38,12 @@ function message(
   seq: number,
   kind: AgentTaskMessageKind,
   payload: Record<string, unknown>,
+  runId = 'atrn_1',
 ): AgentTaskMessage {
   return {
-    id: `atms_${seq}`,
+    id: `atms_${runId}_${seq}`,
     task_id: 'attk_1',
-    run_id: 'atrn_1',
+    run_id: runId,
     seq,
     kind,
     payload,
@@ -200,6 +206,23 @@ describe('task transcript assembly', () => {
       deleted: 0,
       files: [{ path: 'src/a.ts', added: 1, deleted: 0 }],
     });
+  });
+
+  it('builds one chronological transcript per run from mixed-run messages', () => {
+    const firstRun = run({ id: 'atrn_1', created_at: 1_000 });
+    const secondRun = run({ id: 'atrn_2', created_at: 9_000 });
+    const timeline = buildTaskTimeline(
+      [secondRun, firstRun],
+      [
+        message(1, 'text', { text: 'Second reply' }, 'atrn_2'),
+        message(2, 'text', { text: 'First reply' }, 'atrn_1'),
+        message(1, 'thinking', { text: 'First thought' }, 'atrn_1'),
+      ],
+    );
+    expect(timeline.map((entry) => entry.run.id)).toEqual(['atrn_1', 'atrn_2']);
+    expect(timeline[0]?.transcript.items.map((item) => item.kind)).toEqual(['reasoning', 'text']);
+    expect(timeline[0]?.transcript.finalText).toContain('First reply');
+    expect(timeline[1]?.transcript.finalText).toContain('Second reply');
   });
 
   it('keeps stream errors visible when process rows fold', () => {

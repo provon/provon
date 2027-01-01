@@ -11,10 +11,11 @@
    * The canonical runnable-model row list shared by the global Available models
    * table and a single provider's detail. Every row hands off to Playground via
    * the ?model= preselect contract; when `onOpenModel` is supplied (Settings
-   * overlay) the drill opens in-place instead of navigating.
+   * overlay) the drill opens in-place instead of navigating. Without a
+   * Playground project the row stays informational.
    */
   let {
-    projectSlug,
+    playgroundProjectSlug = null,
     options,
     family = 'chat',
     inventoryRows,
@@ -23,7 +24,7 @@
     rowActions,
     class: className,
   }: {
-    projectSlug: string;
+    playgroundProjectSlug?: string | null;
     options: readonly GatewayModelOption[];
     family?: 'chat' | 'decision';
     /** Price-resolved inventory rows; the catalog price is an auxiliary reference. */
@@ -39,11 +40,12 @@
 
   const readyModels = $derived(options.filter((option) => option.available !== false));
 
-  function playgroundHref(model: GatewayModelOption): string {
+  function playgroundHref(model: GatewayModelOption): string | null {
+    if (!playgroundProjectSlug) return null;
     const search = new URLSearchParams({ model: model.value });
     return family === 'decision'
-      ? workspaceProjectRoutes.playgroundDecisions(projectSlug, { search })
-      : workspaceProjectRoutes.playground(projectSlug, { search });
+      ? workspaceProjectRoutes.playgroundDecisions(playgroundProjectSlug, { search })
+      : workspaceProjectRoutes.playground(playgroundProjectSlug, { search });
   }
 
   /** Auxiliary input/output price per 1M tokens, resolved from the same inventory as provider detail. */
@@ -67,17 +69,20 @@
     class="divide-y overflow-hidden rounded-2xl border border-border/60 {className}"
   >
     {#each readyModels as model (model.value)}
+      {@const href = playgroundHref(model)}
       <div
         class="group relative flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-card focus-within:bg-card"
       >
         <!-- Stretched link: the whole row navigates, while the action buttons
              above it (z-10) stay independently clickable. -->
-        <a
-          href={playgroundHref(model)}
-          class="absolute inset-0 z-0 rounded-lg outline-none focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
-          aria-label={`Try ${model.modelLabel ?? model.value} in Playground`}
-          onclick={(event) => handleOpen(model, event)}
-        ></a>
+        {#if href}
+          <a
+            href={href}
+            class="absolute inset-0 z-0 rounded-lg outline-none focus-visible:z-20 focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/60"
+            aria-label={`Try ${model.modelLabel ?? model.value} in Playground`}
+            onclick={(event) => handleOpen(model, event)}
+          ></a>
+        {/if}
 
         <span
           class="pointer-events-none flex size-8 shrink-0 items-center justify-center rounded-lg border bg-muted dark:border-transparent dark:bg-white"
@@ -120,10 +125,12 @@
           {#if rowActions}
             {@render rowActions(model)}
           {/if}
-          <ChevronRight
-            class="size-4 shrink-0 text-muted-foreground transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
-            aria-hidden="true"
-          />
+          {#if href}
+            <ChevronRight
+              class="size-4 shrink-0 text-muted-foreground transition-all duration-150 group-hover:translate-x-0.5 group-hover:text-foreground"
+              aria-hidden="true"
+            />
+          {/if}
         </div>
       </div>
     {/each}

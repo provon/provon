@@ -16,8 +16,8 @@ flowchart LR
 ```
 
 A trace records what happened during a run — model calls, tool calls, guard decisions, and errors.
-[Checks](../checks/index.md) deliver rules to agents as context/skills so they can apply the rules
-that fit their current task, while settled conversations also yield durable
+[Guides](../guides/index.md) deliver organization standards to agents as context/skills so they can
+apply the guides that fit their current task, while settled conversations also yield durable
 [memories](../memory/index.md) for later sessions.
 
 ## Pick an entry path
@@ -58,14 +58,14 @@ Open a task run, a Dashboard widget, or a guardrail rule's hits to read **Trajec
 
 An empty view means records are missing, not that the system is healthy.
 
-| Prerequisite                  | Enables                                                          | Check                                                                        |
-| ----------------------------- | ---------------------------------------------------------------- | ---------------------------------------------------------------------------- |
-| Key with `telemetry:ingest`   | OTLP/CLI uploads (`401`/`403` without)                           | **Settings → API keys**; [`provon auth token set`](../cli/authentication.md) |
-| Key with `guard:invoke`       | Hook/Guard decisions (`403` without)                             | [Agent hooks](../connect/agent-hooks.md)                                     |
-| Reachable intake target       | Exporter points at Provon, not a debugger/third-party Collector  | [OpenTelemetry](./opentelemetry.md)                                          |
-| Real boundary for guard facts | Model review or real `PreToolUse`/guard decision                 | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)              |
-| Conversation identity         | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias | [Trace model](./trace-model.md)                                              |
-| Enabled rules + agent context | Agents need project check rules delivered as context or skill    | [Checks](../checks/index.md)                                                 |
+| Prerequisite                   | Enables                                                          | Check                                                                                     |
+| ------------------------------ | ---------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| Key with `telemetry:ingest`    | OTLP/CLI uploads (`401`/`403` without)                           | **Organization Settings → API keys**; [`provon auth token set`](../cli/authentication.md) |
+| Key with `guard:invoke`        | Hook/Guard decisions (`403` without)                             | [Agent hooks](../connect/agent-hooks.md)                                                  |
+| Reachable intake target        | Exporter points at Provon, not a debugger/third-party Collector  | [OpenTelemetry](./opentelemetry.md)                                                       |
+| Real boundary for guard facts  | Model review or real `PreToolUse`/guard decision                 | [SDKs](../connect/sdks.md) · [hooks](../connect/agent-hooks.md)                           |
+| Conversation identity          | Shared Conversation via `x-otel-gen-ai-conversation-id` or alias | [Trace model](./trace-model.md)                                                           |
+| Enabled guides + agent context | Agents need organization guides delivered as context or skill    | [Guides](../guides/index.md)                                                              |
 
 > [!NOTE]
 > Guardrail facts come from real model-call reviews or real tool-call decisions. A local transcript,
@@ -95,7 +95,7 @@ An empty view means records are missing, not that the system is healthy.
     Memory extraction runs after the conversation settles and trace summaries refresh.
   </Step>
   <Step title="Review">
-    Edit, archive, or delete memories in **Settings → Memories**.
+    Edit, archive, or delete memories in **Organization Settings → Memories**.
   </Step>
 </Steps>
 
@@ -104,7 +104,7 @@ An empty view means records are missing, not that the system is healthy.
 | Symptom                        | Fix                                                                                                                                          |
 | ------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------- |
 | No traces after upload         | Key capability, endpoint `/v1/traces`, flush, time range — [checklist](../get-started/troubleshooting.md#otlp-succeeds-but-no-trace-appears) |
-| `401` / `403`                  | Project key with `telemetry:ingest`; provider keys invalid                                                                                   |
+| `401` / `403`                  | API key with `telemetry:ingest` (organization key also needs `x-provon-project-id`); provider keys invalid                                   |
 | Turns split into conversations | One stable `gen_ai.conversation.id` — [trace model](./trace-model.md)                                                                        |
 
 ## Guides by task

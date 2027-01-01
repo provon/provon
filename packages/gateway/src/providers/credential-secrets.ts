@@ -2,7 +2,7 @@ import { encryptSecret, decryptSecret } from '@provon/auth/crypto/secret-sealing
 
 interface CredentialScope {
   authSecret: string;
-  projectId: string;
+  organizationId: string;
   credentialId: string;
 }
 
@@ -12,7 +12,7 @@ export function encryptGatewayCredential(
   return encryptSecret({
     keyMaterial: input.authSecret,
     namespace: 'gateway-provider-credentials',
-    scope: JSON.stringify([input.projectId, input.credentialId]),
+    scope: JSON.stringify([input.organizationId, input.credentialId]),
     secret: input.secret,
   });
 }
@@ -23,7 +23,7 @@ export function decryptGatewayCredential(
   return decryptSecret({
     keyMaterial: input.authSecret,
     namespace: 'gateway-provider-credentials',
-    scope: JSON.stringify([input.projectId, input.credentialId]),
+    scope: JSON.stringify([input.organizationId, input.credentialId]),
     encryptedSecret: input.encryptedSecret,
   });
 }

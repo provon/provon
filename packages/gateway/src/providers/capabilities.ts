@@ -1,6 +1,5 @@
 import { gatewayEndpointForPath, GATEWAY_ENDPOINT_CAPABILITIES } from './endpoints.js';
 import { listGatewayProviderManifests } from './manifest-registry.js';
-import type { RequestContext } from '@provon/auth/request-context';
 import type {
   GatewayProviderEndpoint,
   GatewayProviderEndpointCapability,
@@ -95,7 +94,7 @@ export interface GatewayCapabilityMatrix {
 }
 
 export type GatewayCapabilityMatrixResolver = (input: {
-  requestContext: RequestContext;
+  requestContext: { organizationId: string };
   includeDisabled?: boolean;
   nowMs?: number;
 }) => Promise<GatewayCapabilityMatrix> | GatewayCapabilityMatrix;

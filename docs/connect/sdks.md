@@ -6,7 +6,9 @@ updated: 2026-12-24
 # SDKs
 
 The official SDKs are the supported programmatic way to connect your own runtime to Provon.
-Construct one with a project API key (and optional base URL); the project is derived from the key.
+Construct one with an API key (and optional base URL). A project-scoped key derives its project;
+an organization API key reaches every project in its organization — pass a project id per call for
+project-attributed routes, or call guard without one to evaluate organization rules only.
 All three are clients for the Provon public HTTP API organized by HTTP route family: `guard`,
 `memories`, and `traces`. Use `guard.decide(...)` before a tool runs — it validates the request,
 verifies the returned action hash, and applies your host policy (`onFailure`, `onAsk`) to return a
@@ -55,7 +57,7 @@ agent hooks: action-hash verification, always deny on `401`/`403`/`413`, `not_ev
 review handling, cursor-rejection recovery and an ask policy. Failure handling defaults to `throw`;
 use `closed` when unguarded execution during an outage is unacceptable.
 
-All three SDKs authenticate with `Authorization: Bearer <project_api_key>` and default the base URL to `https://api.provon.dev`; point it at a self-hosted origin otherwise. They cover the **tool-execution boundary** and do not proxy model traffic.
+All three SDKs authenticate with `Authorization: Bearer <api_key>` and default the base URL to `https://api.provon.dev`; point it at a self-hosted origin otherwise. They cover the **tool-execution boundary** and do not proxy model traffic.
 
 > [!NOTE]
 > All three SDKs cover the memory management routes and the trace ingest/read routes directly, and

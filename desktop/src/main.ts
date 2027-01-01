@@ -27,6 +27,7 @@ import {
   listDesktopManagedAgents,
   listLocalAgentConnections,
   localAgentConnections,
+  syncDeviceAgentConnections,
   type AgentConnectionsView,
   type ConnectionDeps,
   type LocalAgentConnection,
@@ -81,7 +82,7 @@ import { createUpdatePrompts, type UpdatePrompts } from './update-prompts.js';
 import { resolveUpdateScheduleConfig, UpdateSchedule } from './update-schedule.js';
 import type { UpdateState } from './update-state.js';
 import { leaveFullscreenForUpdate } from './update-window.js';
-import { internalWorkbenchPath, navigation, projectOnPage } from './workbench.js';
+import { internalWorkbenchPath, navigation } from './workbench.js';
 import { relayFullscreen, windowBackgroundColor } from './window-chrome.js';
 
 app.setName('Provon');
@@ -164,7 +165,8 @@ let pendingProviderId: string | undefined;
 let pendingProviderName: string | undefined;
 let pendingEmail: string | undefined;
 let pendingCallbackUrl: string | null = null;
-let lastProjectRef: string | null = null;
+let agentsWindowOrganizationRef: string | null = null;
+let agentConnectionUpdates = Promise.resolve();
 let lastPageUrl: string | undefined;
 let trayHintShown = false;
 let readyForProtocolFocus = false;
@@ -317,20 +319,10 @@ function ensureMainWindow(options: { show?: boolean } = {}): BrowserWindow {
   const allowPermission = (permission: string, origin: string) =>
     URL.parse(origin)?.origin === workbench &&
     ['clipboard-sanitized-write', 'fullscreen'].includes(permission);
-  ses.setPermissionRequestHandler((wc, permission, done, details) =>
-    done(
-      permission === 'notifications'
-        ? wc === contents &&
-            details.isMainFrame &&
-            URL.parse(details.requestingUrl)?.origin === workbench
-        : allowPermission(permission, wc.getURL()),
-    ),
+  ses.setPermissionRequestHandler((wc, permission, done) =>
+    done(allowPermission(permission, wc.getURL())),
   );
-  ses.setPermissionCheckHandler((wc, permission, origin, details) =>
-    permission === 'notifications'
-      ? wc === contents && details.isMainFrame && URL.parse(origin)?.origin === workbench
-      : allowPermission(permission, origin),
-  );
+  ses.setPermissionCheckHandler((_wc, permission, origin) => allowPermission(permission, origin));
 
   contents.setWindowOpenHandler(({ url }) => {
     if (url.startsWith(`${SHELL_SCHEME}:`)) return { action: 'deny' };
@@ -357,10 +349,6 @@ function ensureMainWindow(options: { show?: boolean } = {}): BrowserWindow {
   });
   contents.on('did-navigate', (_event, url) => {
     if (url.startsWith(workbench)) lastPageUrl = url;
-    syncProjectContext();
-  });
-  contents.on('did-navigate-in-page', (_event, _url, isMainFrame) => {
-    if (isMainFrame) syncProjectContext();
   });
   window.on('close', (event) => {
     try {
@@ -591,18 +579,6 @@ function backToSignIn(): void {
   void loadWorkbenchLogin({ callbackUrl, email });
 }
 
-function currentProjectRef(): string | null {
-  if (!win || win.isDestroyed()) return null;
-  return projectOnPage(win.webContents.getURL(), workbench);
-}
-
-function syncProjectContext(): void {
-  const ref = currentProjectRef();
-  if (ref === lastProjectRef) return;
-  lastProjectRef = ref;
-  agents?.refresh();
-}
-
 function sendAgentConnections(agents: readonly LocalAgentConnection[]): void {
   if (!win || win.isDestroyed()) return;
   win.webContents.send('provon:agents:connections-changed', agents);
@@ -612,6 +588,15 @@ function sendAgentConnections(agents: readonly LocalAgentConnection[]): void {
 function publishAgentConnections(view: AgentConnectionsView): AgentConnectionsView {
   if (!view.scanError) sendAgentConnections(localAgentConnections(view.agents));
   return view;
+}
+
+function queueAgentConnectionUpdate<T>(update: () => Promise<T>): Promise<T> {
+  const next = agentConnectionUpdates.then(update);
+  agentConnectionUpdates = next.then(
+    () => undefined,
+    () => undefined,
+  );
+  return next;
 }
 
 /** Re-reads the other agent manager window after a completed action. */
@@ -637,7 +622,7 @@ function connectionDeps(): ConnectionDeps {
       return activeSession.fetch(`${api}${path}`, {
         ...init,
         headers,
-        credentials: 'include',
+        credentials: init?.credentials ?? 'include',
         redirect: 'error',
         signal: AbortSignal.timeout(15_000),
       });
@@ -673,7 +658,7 @@ async function prepareDesktopSignOut(): Promise<boolean> {
       type: 'warning' as const,
       message: 'Sign out and disconnect agents?',
       detail:
-        'Agents connected by Provon on this computer will be disconnected and their project keys revoked. You can reconnect them after signing in.',
+        'Agents connected by Provon on this computer will be disconnected and their organization keys revoked. You can reconnect them after signing in.',
       buttons: ['Sign Out and Disconnect', 'Cancel'],
       defaultId: 1,
       cancelId: 1,
@@ -683,9 +668,11 @@ async function prepareDesktopSignOut(): Promise<boolean> {
       ? await dialog.showMessageBox(parent, options)
       : await dialog.showMessageBox(options);
     if (response !== 0) return false;
-    publishAgentConnections(await disconnectDesktopManagedAgents(deps));
   }
-  await clearDesktopCredentials(deps);
+  await queueAgentConnectionUpdate(async () => {
+    if (managed.length > 0) publishAgentConnections(await disconnectDesktopManagedAgents(deps));
+    await clearDesktopCredentials(deps);
+  });
   return true;
 }
 
@@ -696,6 +683,17 @@ function launcherOptions() {
     config: cliConfigPath,
     apiOrigin: api,
   };
+}
+
+/** Parse an optional `{ organizationRef }` payload; undefined means keep the current window context. */
+function parseOrganizationRefPayload(payload: unknown): string | null | undefined {
+  if (payload === undefined || payload === null) return undefined;
+  if (typeof payload !== 'object' || Array.isArray(payload)) return undefined;
+  const raw = (payload as { organizationRef?: unknown }).organizationRef;
+  if (raw === undefined || raw === null) return null;
+  if (typeof raw !== 'string') return undefined;
+  const trimmed = raw.trim();
+  return trimmed && trimmed.length <= 200 ? trimmed : null;
 }
 
 function errorMessage(error: unknown): string {
@@ -833,7 +831,6 @@ async function applyRemote(next: RemoteOrigins): Promise<void> {
   pendingEmail = undefined;
   pendingCallbackUrl = null;
   lastPageUrl = undefined;
-  lastProjectRef = null;
   const previous = win;
   win = undefined;
   ses = undefined;
@@ -855,6 +852,7 @@ async function applyRemote(next: RemoteOrigins): Promise<void> {
   }
   await ensureTerminalLauncher();
   void ensureBundledTaskRunner();
+  void refreshDeviceAgentConnections();
   ensureMainWindow();
   await loadWorkbench();
   agents?.refresh();
@@ -879,6 +877,18 @@ async function ensureBundledTaskRunner(): Promise<void> {
     await cliRunner(cliLauncher)(['runner', 'start']);
   } catch (error) {
     console.warn('[desktop] task runner start:', errorMessage(error));
+  }
+}
+
+async function refreshDeviceAgentConnections(): Promise<void> {
+  if (!launcherReady) return;
+  try {
+    await queueAgentConnectionUpdate(async () => {
+      const connections = await syncDeviceAgentConnections(connectionDeps());
+      if (connections) sendAgentConnections(connections);
+    });
+  } catch (error) {
+    console.warn('[desktop] agent connections:', errorMessage(error));
   }
 }
 
@@ -987,8 +997,13 @@ function registerIpc(): void {
     setImmediate(() => backToSignIn());
     return { ok: true };
   });
-  ipcMain.handle('provon:agents:open', (event) => {
+  ipcMain.handle('provon:agents:open', (event, payload: unknown) => {
     if (!fromHostedWorkbench(event)) return { ok: false };
+    const organizationRef = parseOrganizationRefPayload(payload);
+    if (organizationRef !== undefined && organizationRef !== agentsWindowOrganizationRef) {
+      agentsWindowOrganizationRef = organizationRef;
+      agents?.refresh();
+    }
     agents?.open();
     return { ok: true };
   });
@@ -1001,14 +1016,35 @@ function registerIpc(): void {
       return { ok: false, error: errorMessage(error) };
     }
   });
+  ipcMain.handle('provon:runner:stop', async (event) => {
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
+    try {
+      await cliRunner(cliLauncher)(['runner', 'stop']);
+      return { ok: true };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+  });
+  ipcMain.handle('provon:runner:device', async (event) => {
+    if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
+    try {
+      const status = await cliRunner(cliLauncher)<{
+        deviceId: string | null;
+        deviceName: string | null;
+      }>(['runner', 'status']);
+      return { ok: true, deviceId: status.deviceId, deviceName: status.deviceName };
+    } catch (error) {
+      return { ok: false, error: errorMessage(error) };
+    }
+  });
   ipcMain.handle('provon:source-folders:pick', async (event) => {
     if (!fromHostedWorkbench(event)) return { ok: false, error: 'Unavailable.' };
     if (!win || win.isDestroyed()) return { ok: false, error: 'Unavailable.' };
     try {
       const result = await dialog.showOpenDialog(win, {
-        title: 'Add folders',
-        buttonLabel: 'Add',
-        properties: ['openDirectory', 'multiSelections', 'createDirectory'],
+        title: 'Select workspace folder',
+        buttonLabel: 'Select',
+        properties: ['openDirectory', 'createDirectory'],
       });
       if (result.canceled) return { ok: true, paths: [] };
       return { ok: true, paths: result.filePaths };
@@ -1025,16 +1061,23 @@ function registerIpc(): void {
     }
   });
   const agentConnectionsIpc = createAgentConnectionsIpc({
-    view: async ({ requester, projectRef }) =>
+    view: async ({ requester, organizationRef }) =>
       publishAgentConnections(
         await listConnections(
           connectionDeps(),
-          requester === 'workbench' ? projectRef : currentProjectRef(),
+          requester === 'workbench'
+            ? organizationRef
+            : (organizationRef ?? agentsWindowOrganizationRef),
         ),
       ),
-    connect: async (input) => publishAgentConnections(await connectAgents(connectionDeps(), input)),
-    disconnect: async (input) =>
-      publishAgentConnections(await disconnectAgents(connectionDeps(), input)),
+    connect: (input) =>
+      queueAgentConnectionUpdate(async () =>
+        publishAgentConnections(await connectAgents(connectionDeps(), input)),
+      ),
+    disconnect: (input) =>
+      queueAgentConnectionUpdate(async () =>
+        publishAgentConnections(await disconnectAgents(connectionDeps(), input)),
+      ),
   });
   const agentConnectionsRequester = (
     event: Electron.IpcMainInvokeEvent,
@@ -1135,12 +1178,12 @@ async function start(): Promise<void> {
   }
   await ensureTerminalLauncher();
   void ensureBundledTaskRunner();
+  void refreshDeviceAgentConnections();
 
   agents = createAgentWindowController({
     pageUrl: shellPageUrl(SHELL_PATHS.agents),
     preloadPath: join(preloadDir, 'agents-preload.cjs'),
   });
-  lastProjectRef = currentProjectRef();
   registerIpc();
   remoteSettings = createRemoteSettingsController({
     pageUrl: shellPageUrl(SHELL_PATHS.server),

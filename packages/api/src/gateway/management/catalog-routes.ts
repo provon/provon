@@ -1,5 +1,6 @@
 import { Hono, type Context } from 'hono';
 import type { AuthResolver } from '@provon/auth/resolver';
+import type { Permission } from '@provon/auth/access/permissions';
 import {
   buildGatewayCapabilityMatrix,
   type GatewayCapabilityMatrixResolver,
@@ -11,8 +12,9 @@ import {
   isResponse,
   requireApiKeyCapability,
   requirePublicApiKey,
-  resolveRequestContext,
 } from '../../auth/request-authorization.js';
+import { organizationSessionRoute } from '../../session/organization-session-route.js';
+import type { SessionRouteServices } from '../../session/route-options.js';
 import {
   addCustomProvidersToCatalog,
   buildGatewayModelSelectionManifest,
@@ -24,163 +26,135 @@ import {
   parseModelSelectionFeatures,
 } from './model-selection.js';
 import { requireGatewayKeyRead } from './access.js';
-import { projectGatewaySystemTopology } from './system-topology.js';
 
 export interface GatewayCatalogRouteDependencies {
   authResolver: AuthResolver;
+  /** Session plumbing for organization-scoped management routes. */
+  sessionServices?: SessionRouteServices;
   capabilityMatrixResolver?: GatewayCapabilityMatrixResolver;
   providerRegistry?: GatewayProviderManifestRegistry;
   projectRuntimeResolver?: GatewayProjectRuntimeResolver;
   providerKeyManager?: GatewayProviderKeyManagementStore;
 }
 
+interface CatalogScope {
+  organizationId: string;
+  projectId?: string;
+}
+
 export function mountGatewayCatalogRoutes(app: Hono, deps: GatewayCatalogRouteDependencies): void {
   const { authResolver } = deps;
 
-  app.get('/v1/projects/:projectId/gateway/system-topology', async (c) => {
-    const requestContext = await requireGatewayKeyRead(
-      authResolver,
-      c.req.raw,
-      c.req.param('projectId'),
-    );
-    if (isResponse(requestContext)) return requestContext;
-    if (!deps.projectRuntimeResolver || !deps.capabilityMatrixResolver) {
-      return c.json(
-        {
-          error: {
-            code: 'GATEWAY_TOPOLOGY_UNAVAILABLE',
-            message: 'Gateway topology is unavailable.',
-          },
-        },
-        501,
+  function orgRoute(
+    permission: Permission,
+    handler: (c: Context, scope: CatalogScope) => Promise<Response>,
+  ): (c: Context) => Promise<Response> {
+    return (c) => {
+      const organizationId = c.req.param('organizationId') ?? '';
+      return organizationSessionRoute(c, deps.sessionServices, organizationId, permission, () =>
+        handler(c, { organizationId }),
       );
-    }
-    const snapshot = await deps.projectRuntimeResolver({
-      requestContext,
-      path: '/gateway/system-topology',
+    };
+  }
+
+  async function publicRead(c: Context): Promise<CatalogScope | Response> {
+    const access = await requireGatewayKeyRead(authResolver, c.req.raw);
+    if (isResponse(access)) return access;
+    const publicApiKeyError = requirePublicApiKey(access);
+    if (publicApiKeyError) return publicApiKeyError;
+    const capabilityError = requireApiKeyCapability(access, 'workspace:read');
+    if (capabilityError) return capabilityError;
+    return {
+      organizationId: access.organizationId,
+      ...(access.projectId ? { projectId: access.projectId } : {}),
+    };
+  }
+
+  async function projectRead(c: Context): Promise<CatalogScope | Response> {
+    const access = await requireGatewayKeyRead(authResolver, c.req.raw, c.req.param('projectId'));
+    if (isResponse(access)) return access;
+    const capabilityError =
+      access.actor.type === 'api_key' ? requireApiKeyCapability(access, 'workspace:read') : null;
+    if (capabilityError) return capabilityError;
+    return {
+      organizationId: access.organizationId,
+      ...(access.projectId ? { projectId: access.projectId } : {}),
+    };
+  }
+
+  const loadMatrix = async (scope: CatalogScope, includeDisabled: boolean) =>
+    deps.capabilityMatrixResolver
+      ? deps.capabilityMatrixResolver({
+          requestContext: { organizationId: scope.organizationId },
+          includeDisabled,
+        })
+      : buildGatewayCapabilityMatrix({
+          ...(deps.providerRegistry ? { manifests: deps.providerRegistry.manifests } : {}),
+        });
+
+  const loadRuntimeSnapshot = async (scope: CatalogScope, c: Context, path: string) =>
+    (await deps.projectRuntimeResolver?.({
+      requestContext: scope,
       request: c.req.raw,
-    });
-    const matrix = await deps.capabilityMatrixResolver({ requestContext, includeDisabled: true });
-    const catalog = buildGatewayProviderCatalog({ providerRegistry: deps.providerRegistry });
-    return c.json(projectGatewaySystemTopology(snapshot, matrix, catalog));
+      path,
+    })) ?? null;
+
+  const handleCapabilityMatrix = async (c: Context, scope: CatalogScope) => {
+    const includeDisabled = c.req.query('includeDisabled') !== 'false';
+    return c.json(await loadMatrix(scope, includeDisabled));
+  };
+  app.get(
+    '/v1/organizations/:organizationId/gateway/capability-matrix',
+    orgRoute('organization:read', handleCapabilityMatrix),
+  );
+  app.get('/v1/projects/:projectId/gateway/capability-matrix', async (c) => {
+    const scope = await projectRead(c);
+    if (isResponse(scope)) return scope;
+    return handleCapabilityMatrix(c, scope);
+  });
+  app.get('/v1/gateway/capability-matrix', async (c) => {
+    const scope = await publicRead(c);
+    if (isResponse(scope)) return scope;
+    return handleCapabilityMatrix(c, scope);
   });
 
-  const handleCapabilityMatrix = async (c: Context) => {
-    const requestContext = await resolveRequestContext(
-      authResolver,
-      c.req.raw,
-      c.req.param('projectId'),
-    );
-    if (isResponse(requestContext)) return requestContext;
-    const capabilityError = requireApiKeyCapability(requestContext, 'workspace:read');
-    if (capabilityError) return capabilityError;
-
-    const includeDisabled = c.req.query('includeDisabled') !== 'false';
-    const matrix = deps.capabilityMatrixResolver
-      ? await deps.capabilityMatrixResolver({ requestContext, includeDisabled })
-      : buildGatewayCapabilityMatrix({
-          ...(deps.providerRegistry ? { manifests: deps.providerRegistry.manifests } : {}),
-        });
-    return c.json(matrix);
-  };
-  const handlePublicCapabilityMatrix = async (c: Context) => {
-    const requestContext = await resolveRequestContext(authResolver, c.req.raw);
-    if (isResponse(requestContext)) return requestContext;
-    const publicApiKeyError = requirePublicApiKey(requestContext);
-    if (publicApiKeyError) return publicApiKeyError;
-    const capabilityError = requireApiKeyCapability(requestContext, 'workspace:read');
-    if (capabilityError) return capabilityError;
-
-    const includeDisabled = c.req.query('includeDisabled') !== 'false';
-    const matrix = deps.capabilityMatrixResolver
-      ? await deps.capabilityMatrixResolver({ requestContext, includeDisabled })
-      : buildGatewayCapabilityMatrix({
-          ...(deps.providerRegistry ? { manifests: deps.providerRegistry.manifests } : {}),
-        });
-    return c.json(matrix);
-  };
-  app.get('/v1/projects/:projectId/gateway/capability-matrix', handleCapabilityMatrix);
-  app.get('/v1/gateway/capability-matrix', handlePublicCapabilityMatrix);
-
-  const handleGatewayProviders = async (c: Context) => {
-    const requestContext = await resolveRequestContext(
-      authResolver,
-      c.req.raw,
-      c.req.param('projectId'),
-    );
-    if (isResponse(requestContext)) return requestContext;
-    const capabilityError = requireApiKeyCapability(requestContext, 'workspace:read');
-    if (capabilityError) return capabilityError;
-
+  const handleGatewayProviders = async (c: Context, scope: CatalogScope) => {
     const catalog = buildGatewayProviderCatalog({ providerRegistry: deps.providerRegistry });
     const targets = deps.providerKeyManager
       ? await deps.providerKeyManager.list({
-          organizationId: requestContext.organizationId,
-          projectId: requestContext.projectId,
+          organizationId: scope.organizationId,
           includeDisabled: true,
         })
-      : ((
-          await deps.projectRuntimeResolver?.({
-            requestContext,
-            request: c.req.raw,
-            path: '/chat/completions',
-          })
-        )?.targets ?? []);
+      : ((await loadRuntimeSnapshot(scope, c, '/chat/completions'))?.targets ?? []);
     return c.json(addCustomProvidersToCatalog(catalog, targets));
   };
-  const handlePublicGatewayProviders = async (c: Context) => {
-    const requestContext = await resolveRequestContext(authResolver, c.req.raw);
-    if (isResponse(requestContext)) return requestContext;
-    const publicApiKeyError = requirePublicApiKey(requestContext);
-    if (publicApiKeyError) return publicApiKeyError;
-    const capabilityError = requireApiKeyCapability(requestContext, 'workspace:read');
-    if (capabilityError) return capabilityError;
+  app.get(
+    '/v1/organizations/:organizationId/gateway/providers',
+    orgRoute('organization:read', handleGatewayProviders),
+  );
+  app.get('/v1/projects/:projectId/gateway/providers', async (c) => {
+    const scope = await projectRead(c);
+    if (isResponse(scope)) return scope;
+    return handleGatewayProviders(c, scope);
+  });
+  app.get('/v1/gateway/providers', async (c) => {
+    const scope = await publicRead(c);
+    if (isResponse(scope)) return scope;
+    return handleGatewayProviders(c, scope);
+  });
 
-    const catalog = buildGatewayProviderCatalog({ providerRegistry: deps.providerRegistry });
-    const targets = deps.providerKeyManager
-      ? await deps.providerKeyManager.list({
-          organizationId: requestContext.organizationId,
-          projectId: requestContext.projectId,
-          includeDisabled: true,
-        })
-      : ((
-          await deps.projectRuntimeResolver?.({
-            requestContext,
-            request: c.req.raw,
-            path: '/chat/completions',
-          })
-        )?.targets ?? []);
-    return c.json(addCustomProvidersToCatalog(catalog, targets));
-  };
-  app.get('/v1/projects/:projectId/gateway/providers', handleGatewayProviders);
-  app.get('/v1/gateway/providers', handlePublicGatewayProviders);
-
-  const handleGatewayModelSelection = async (c: Context) => {
-    const requestContext = await resolveRequestContext(
-      authResolver,
-      c.req.raw,
-      c.req.param('projectId'),
-    );
-    if (isResponse(requestContext)) return requestContext;
-    const capabilityError = requireApiKeyCapability(requestContext, 'workspace:read');
-    if (capabilityError) return capabilityError;
-
+  const handleGatewayModelSelection = async (c: Context, scope: CatalogScope) => {
     const endpoint = parseModelSelectionEndpoint(c.req.query('endpoint'));
     if (endpoint instanceof Response) return endpoint;
     const features = parseModelSelectionFeatures(c.req.query('features'));
     if (features instanceof Response) return features;
 
-    const matrix = deps.capabilityMatrixResolver
-      ? await deps.capabilityMatrixResolver({ requestContext, includeDisabled: false })
-      : buildGatewayCapabilityMatrix({
-          ...(deps.providerRegistry ? { manifests: deps.providerRegistry.manifests } : {}),
-        });
-    const runtimeSnapshot =
-      (await deps.projectRuntimeResolver?.({
-        requestContext,
-        request: c.req.raw,
-        path: endpoint ? endpointPath(endpoint) : '/chat/completions',
-      })) ?? null;
+    const matrix = await loadMatrix(scope, false);
+    const runtimeSnapshot = await loadRuntimeSnapshot(
+      scope,
+      c,
+      endpoint ? endpointPath(endpoint) : '/chat/completions',
+    );
 
     return c.json(
       buildGatewayModelSelectionManifest({
@@ -195,44 +169,18 @@ export function mountGatewayCatalogRoutes(app: Hono, deps: GatewayCatalogRouteDe
       }),
     );
   };
-  const handlePublicGatewayModelSelection = async (c: Context) => {
-    const requestContext = await resolveRequestContext(authResolver, c.req.raw);
-    if (isResponse(requestContext)) return requestContext;
-    const publicApiKeyError = requirePublicApiKey(requestContext);
-    if (publicApiKeyError) return publicApiKeyError;
-    const capabilityError = requireApiKeyCapability(requestContext, 'workspace:read');
-    if (capabilityError) return capabilityError;
-
-    const endpoint = parseModelSelectionEndpoint(c.req.query('endpoint'));
-    if (endpoint instanceof Response) return endpoint;
-    const features = parseModelSelectionFeatures(c.req.query('features'));
-    if (features instanceof Response) return features;
-
-    const matrix = deps.capabilityMatrixResolver
-      ? await deps.capabilityMatrixResolver({ requestContext, includeDisabled: false })
-      : buildGatewayCapabilityMatrix({
-          ...(deps.providerRegistry ? { manifests: deps.providerRegistry.manifests } : {}),
-        });
-    const runtimeSnapshot =
-      (await deps.projectRuntimeResolver?.({
-        requestContext,
-        request: c.req.raw,
-        path: endpoint ? endpointPath(endpoint) : '/chat/completions',
-      })) ?? null;
-
-    return c.json(
-      buildGatewayModelSelectionManifest({
-        catalog: addCustomProvidersToCatalog(
-          buildGatewayProviderCatalog({ providerRegistry: deps.providerRegistry }),
-          runtimeSnapshot?.targets ?? [],
-        ),
-        matrix,
-        runtimeSnapshot,
-        endpoint,
-        features,
-      }),
-    );
-  };
-  app.get('/v1/projects/:projectId/gateway/model-selection', handleGatewayModelSelection);
-  app.get('/v1/gateway/model-selection', handlePublicGatewayModelSelection);
+  app.get(
+    '/v1/organizations/:organizationId/gateway/model-selection',
+    orgRoute('organization:read', handleGatewayModelSelection),
+  );
+  app.get('/v1/projects/:projectId/gateway/model-selection', async (c) => {
+    const scope = await projectRead(c);
+    if (isResponse(scope)) return scope;
+    return handleGatewayModelSelection(c, scope);
+  });
+  app.get('/v1/gateway/model-selection', async (c) => {
+    const scope = await publicRead(c);
+    if (isResponse(scope)) return scope;
+    return handleGatewayModelSelection(c, scope);
+  });
 }

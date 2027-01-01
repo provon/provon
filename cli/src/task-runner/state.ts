@@ -10,7 +10,7 @@ const runPs = promisify(execFile);
 const PROCESS_START_TOLERANCE_MS = 15_000;
 
 export interface RunnerProfileState {
-  projectId: string;
+  organizationId: string;
   /** Agent catalog id → registered runner id. */
   runners: Record<string, string>;
 }
@@ -30,7 +30,7 @@ export interface RunnerKeyRecord {
   keyId: string;
   apiKey: string;
   name: string;
-  projectId: string;
+  organizationId: string;
   apiUrl: string;
   capabilities?: string[];
   /** Narrow key handed to agent processes: guard, telemetry, memory and check reads only. */
@@ -46,6 +46,7 @@ export interface RunnerKeyStore {
 
 export interface ActiveTaskRecord {
   runId: string;
+  projectId: string;
   /** Claim attempt this process is executing; stale attempt reports are rejected. */
   attempt: number;
   runnerId: string;
@@ -259,8 +260,31 @@ export async function liveRunnerProcess(
   return { record, state: await readRunnerState(paths) };
 }
 
-export function deviceIdentity(
+/** Persist a stable local identity even before the first runner registration. */
+export async function ensureRunnerDeviceIdentity(
   paths: RunnerPaths,
+  env: Record<string, string | undefined>,
+  deviceNameOverride?: string,
+): Promise<{ deviceId: string; deviceName: string }> {
+  const state = await readRunnerState(paths);
+  const identity = deviceIdentity(env, state, deviceNameOverride);
+  if (!state) {
+    await writeRunnerState(paths, {
+      version: 1,
+      ...identity,
+      pid: 0,
+      entry: '',
+      cliVersion: '',
+      startedAt: 0,
+      profiles: {},
+    });
+  } else if (state.deviceId !== identity.deviceId || state.deviceName !== identity.deviceName) {
+    await writeRunnerState(paths, { ...state, ...identity });
+  }
+  return identity;
+}
+
+export function deviceIdentity(
   env: Record<string, string | undefined>,
   state: TaskRunnerState | null,
   deviceNameOverride?: string,

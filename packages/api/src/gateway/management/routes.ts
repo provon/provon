@@ -1,5 +1,6 @@
 import { Hono } from 'hono';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
+import type { SessionRouteServices } from '../../session/route-options.js';
 import type { GatewayBaseUrlPolicy } from '@provon/gateway/providers/base-url-policy';
 import type { GatewayCapabilityMatrixResolver } from '@provon/gateway/providers/capabilities';
 import type { GatewayProviderRegistry } from '@provon/gateway/providers/registry';
@@ -19,6 +20,8 @@ import {
 
 export interface GatewayManagementRoutesOptions {
   authResolver?: AuthResolver;
+  /** Session plumbing for organization-scoped Workbench routes. */
+  sessionServices?: SessionRouteServices;
   capabilityMatrixResolver?: GatewayCapabilityMatrixResolver;
   providerKeyManager?: GatewayProviderKeyManagementStore;
   projectRuntimeResolver?: GatewayProjectRuntimeResolver;
@@ -36,6 +39,7 @@ export function createGatewayManagementRoutes(opts: GatewayManagementRoutesOptio
 
   const catalogDeps: GatewayCatalogRouteDependencies = {
     authResolver,
+    sessionServices: opts.sessionServices,
     capabilityMatrixResolver: opts.capabilityMatrixResolver,
     providerRegistry: opts.providerRegistry,
     projectRuntimeResolver: opts.projectRuntimeResolver,
@@ -43,6 +47,7 @@ export function createGatewayManagementRoutes(opts: GatewayManagementRoutesOptio
   };
   const providerKeyDeps: GatewayProviderKeyRouteDependencies = {
     authResolver,
+    sessionServices: opts.sessionServices,
     providerKeyManager: opts.providerKeyManager,
     baseUrlPolicy: opts.baseUrlPolicy,
     providerRegistry: opts.providerRegistry,

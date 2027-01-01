@@ -14,7 +14,6 @@ import {
   parseInboxItemSnoozedBody,
   parseInboxItemsArchivedBody,
   parseInboxItemsReadBody,
-  parseInboxNotificationPreferencesBody,
   parseInboxViewQuery,
 } from './inputs.js';
 import { InboxError, InboxService } from './inbox-service.js';
@@ -25,9 +24,9 @@ export interface InboxRoutesOptions {
 }
 
 /**
- * Project-scoped inbox routes: the tasks that need the signed-in member, that
- * member's read/archive/snooze handling, and their notification preferences.
- * Inbox state belongs to a person, so API keys and runners are refused.
+ * Project-scoped inbox routes: the tasks that need the signed-in member and
+ * that member's read/archive/snooze handling. Inbox state belongs to a person,
+ * so API keys and runners are refused.
  */
 export function createInboxRoutes(options: InboxRoutesOptions): Hono {
   const app = new Hono();
@@ -79,35 +78,6 @@ export function createInboxRoutes(options: InboxRoutesOptions): Hono {
         input.archived,
       );
       return c.json({ ok: true, updated });
-    });
-  });
-
-  app.get('/v1/projects/:projectId/inbox/notifications', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'));
-    if (isResponse(access)) return access;
-    const userId = memberUserId(access);
-    if (isResponse(userId)) return userId;
-    return respond(async () => {
-      c.header('Cache-Control', 'no-store');
-      return c.json({
-        preferences: await service.getNotificationPreferences(access.projectId, userId),
-      });
-    });
-  });
-
-  app.put('/v1/projects/:projectId/inbox/notifications', async (c) => {
-    const access = await resolveAccess(authResolver, c.req.raw, c.req.param('projectId'));
-    if (isResponse(access)) return access;
-    const userId = memberUserId(access);
-    if (isResponse(userId)) return userId;
-    const body = await readJsonObject(c.req.raw);
-    if (isResponse(body)) return body;
-    const input = parseInboxNotificationPreferencesBody(body);
-    if (isResponse(input)) return input;
-    return respond(async () => {
-      return c.json({
-        preferences: await service.updateNotificationPreferences(access.projectId, userId, input),
-      });
     });
   });
 

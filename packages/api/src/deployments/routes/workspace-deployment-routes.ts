@@ -4,7 +4,7 @@ import { createGatewayManagementRoutes } from '../../gateway/management/routes.j
 import { createModelPricingRoutes } from '../../model-pricing/routes.js';
 import { createTelemetryRoutes } from '../../observability/telemetry/routes.js';
 import { createTraceRoutes } from '../../observability/traces/routes.js';
-import { createChecksRoutes } from '../../checks/routes.js';
+import { createGuidesRoutes } from '../../guide/routes.js';
 import { createRulesRoutes } from '../../rules/routes.js';
 import { createGuardRoutes } from '../../guard/guard-routes.js';
 import { createWorkspaceRoutes } from './workspace.js';
@@ -32,7 +32,7 @@ export function createWorkspaceDeploymentRoutes(routes: ApiRouteModules): Hono {
   if (routes.dashboards) app.route('/', createDashboardRoutes(routes.dashboards));
   if (routes.telemetry) app.route('/', createTelemetryRoutes(routes.telemetry));
   if (routes.workspace) app.route('/', createWorkspaceRoutes(routes.workspace));
-  if (routes.checks) app.route('/', createChecksRoutes(routes.checks));
+  if (routes.guides) app.route('/', createGuidesRoutes(routes.guides));
   if (routes.rules) app.route('/', createRulesRoutes(routes.rules));
   if (routes.guard) app.route('/', createGuardRoutes(routes.guard));
   if (routes.gatewayManagement) {

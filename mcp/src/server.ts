@@ -15,7 +15,7 @@ import {
   projectConversationDetail,
   projectConversationSummary,
   projectConversationTrajectory,
-  projectCheckRule,
+  projectGuide,
   projectGuardrailProfile,
   projectGuardrailStats,
   projectObservedUserSummary,
@@ -28,7 +28,7 @@ import {
 } from './projections.js';
 import {
   GET_CONVERSATION_TOOL,
-  GET_CHECK_CONTEXT_TOOL,
+  GET_GUIDES_CONTEXT_TOOL,
   GET_CONVERSATION_TRAJECTORY_TOOL,
   GET_GUARDRAILS_TOOL,
   GET_GUARDRAIL_STATS_TOOL,
@@ -40,7 +40,6 @@ import {
   GET_TRACE_STATS_TOOL,
   GET_TRACE_TOOL,
   LIST_CONVERSATIONS_TOOL,
-  LIST_CHECK_RULES_TOOL,
   LIST_OBSERVED_USERS_TOOL,
   SEARCH_TRACES_TOOL,
   type ProvonToolDefinition,
@@ -49,8 +48,8 @@ import {
 export const PROVON_MCP_SERVER_NAME = 'provon';
 export const PROVON_MCP_SERVER_VERSION = '0.0.1';
 export const PROVON_MCP_INSTRUCTIONS =
-  'Provon investigation and check-rules server. Start with get_project; use get_check_context ' +
-  'to load the project check rules and apply the rules that fit your current task. Use ' +
+  'Provon investigation and guides server. Start with get_project; use get_guides_context ' +
+  'to load the project guides and apply the guides that fit your current task. Use ' +
   'search_traces, list_conversations, list_observed_users to locate activity. Inspect a trace ' +
   'with get_trace and get_span/get_spans, a conversation with get_conversation and ' +
   'get_conversation_trajectory/get_trajectory_content. Use get_trace_stats and ' +
@@ -395,32 +394,15 @@ export function createProvonMcpServer(
   );
 
   server.registerTool(
-    LIST_CHECK_RULES_TOOL.name,
-    toolConfig(LIST_CHECK_RULES_TOOL),
-    async (args): Promise<CallToolResult> => {
-      try {
-        const input = asRecord(args);
-        const includeDetails = optionalBoolean(input['include_details']) ?? false;
-        const rules = await client.listCheckRules();
-        return success({
-          rules: rules.map((rule) => projectCheckRule(rule, includeDetails)),
-        });
-      } catch (error) {
-        return failure(error);
-      }
-    },
-  );
-
-  server.registerTool(
-    GET_CHECK_CONTEXT_TOOL.name,
-    toolConfig(GET_CHECK_CONTEXT_TOOL),
+    GET_GUIDES_CONTEXT_TOOL.name,
+    toolConfig(GET_GUIDES_CONTEXT_TOOL),
     async (): Promise<CallToolResult> => {
       try {
-        const context = await client.getCheckContext();
+        const context = await client.getGuidesContext();
         return success({
           context: context.context,
           skill: context.skill,
-          rules: context.rules.map((rule) => projectCheckRule(rule, true)),
+          guides: context.guides.map((guide) => projectGuide(guide, true)),
         });
       } catch (error) {
         return failure(error);

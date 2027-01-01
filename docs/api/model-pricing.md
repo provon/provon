@@ -1,33 +1,41 @@
 ---
-description: REST reference for model price catalogs and project overrides — list and match, custom definitions, pricing tiers and conditions, USD units, cost breakdown, and the read-only price feed.
-updated: 2026-12-19
+description: REST reference for model price catalogs and organization overrides — list and match, custom definitions, pricing tiers and conditions, USD units, cost breakdown, and the read-only price feed.
+updated: 2026-12-31
 ---
 
 # Model Pricing API
 
-Resolves model identifiers to token prices and manages project-specific overrides. Provon uses the
-resolved definition to calculate Gateway and telemetry cost fields.
+Resolves model identifiers to token prices and manages organization-specific overrides shared by
+every project in the organization. Provon uses the resolved definition to calculate Gateway and
+telemetry cost fields.
 
-Public routes use a project API key; the default project key includes `model-pricing:read`.
+Public routes accept an API key; the default key includes `model-pricing:read`. A project-scoped
+key derives its project automatically; an organization key supplies a project target
+(`x-provon-project-id` header or the project-qualified path).
 
-| Capability            | Access                                              |
-| --------------------- | --------------------------------------------------- |
-| `model-pricing:read`  | List resolved prices and test model matching        |
-| `model-pricing:write` | Create, update, reset, and delete project overrides |
+| Capability            | Access                                                   |
+| --------------------- | -------------------------------------------------------- |
+| `model-pricing:read`  | List resolved prices and test model matching             |
+| `model-pricing:write` | Create, update, reset, and delete organization overrides |
 
-Signed-in Workbench calls use `/v1/projects/:projectId/model-prices...` with `project:update` for
-writes.
+Signed-in Workbench calls use `/v1/organizations/:organizationId/model-prices...` with
+`organization:read` / `organization:update`. The project-qualified twin
+(`/v1/projects/:projectId/model-prices...`) operates on the owning organization with `project:update`
+for writes.
 
 ## Route map
 
-| Method   | Path                                   | Purpose                                                  |
-| -------- | -------------------------------------- | -------------------------------------------------------- |
-| `GET`    | `/model-prices`                        | List defaults plus project-resolved prices               |
-| `GET`    | `/model-price-matches`                 | Resolve one model/provider pair                          |
-| `POST`   | `/model-prices`                        | Create or replace a project definition (`201 { model }`) |
-| `PATCH`  | `/model-prices/:modelPriceId`          | Update one project definition (`{ model }`)              |
-| `DELETE` | `/model-prices/:modelPriceId/override` | Reset an overridden default (`{ ok: true }`)             |
-| `DELETE` | `/model-prices/:modelPriceId`          | Delete a project-custom definition (`{ ok: true }`)      |
+Public key routes are shown; organization routes replace the prefix with
+`/organizations/:organizationId`, and project-qualified routes with `/projects/:projectId`.
+
+| Method   | Path                                   | Purpose                                                        |
+| -------- | -------------------------------------- | -------------------------------------------------------------- |
+| `GET`    | `/model-prices`                        | List defaults plus organization-resolved prices                |
+| `GET`    | `/model-price-matches`                 | Resolve one model/provider pair                                |
+| `POST`   | `/model-prices`                        | Create or replace an organization definition (`201 { model }`) |
+| `PATCH`  | `/model-prices/:modelPriceId`          | Update one organization definition (`{ model }`)               |
+| `DELETE` | `/model-prices/:modelPriceId/override` | Reset an overridden default (`{ ok: true }`)                   |
+| `DELETE` | `/model-prices/:modelPriceId`          | Delete an organization-custom definition (`{ ok: true }`)      |
 
 > [!NOTE]
 > **Units.** API prices are **USD per token as floating-point numbers** — `$0.25 / 1M` input
@@ -42,8 +50,8 @@ GET /v1/model-prices
 Authorization: Bearer <PROVON_API_KEY>
 ```
 
-The list is already resolved for the project: a project override replaces or extends its base
-definition before the response is returned.
+The list is already resolved for the organization: an organization override replaces or extends
+its base definition before the response is returned.
 
 ```json
 {
@@ -119,9 +127,10 @@ curl -X POST "$PROVON_API_URL/model-prices" \
 ```
 
 Validation: `modelId` is required, unqualified, and must not contain `/`; `providerId` must not
-contain `/`, is required for project-custom prices (no `baseModelPriceId`), and scopes the price to
-one Gateway provider (IDs normalize case-insensitively). `pricingTiers` is a non-empty array; each
-tier needs a `prices` object of non-negative finite numbers (invalid/negative entries are dropped).
+contain `/`, is required for organization-custom prices (no `baseModelPriceId`), and scopes the
+price to one Gateway provider (IDs normalize case-insensitively). `pricingTiers` is a non-empty
+array; each tier needs a `prices` object of non-negative finite numbers (invalid/negative entries
+are dropped).
 
 ### Canonical price keys
 
@@ -135,7 +144,7 @@ tier needs a `prices` object of non-negative finite numbers (invalid/negative en
 
 Additional non-negative numeric keys are preserved for provider-specific usage detail. The runtime
 catalog in `packages/model-pricing/src/catalog/` is the source of truth; the examples here are
-illustrative. A created project-custom definition carries `source: "project_custom"` and returns
+illustrative. A created organization-custom definition carries `source: "org_custom"` and returns
 `201 { "model": ... }`.
 
 ## Pricing tiers
@@ -165,21 +174,21 @@ default fallback.
 
 ## Override and reset
 
-Override an existing default by creating a project definition with `baseModelPriceId` set to the
-default definition ID. The returned `source` distinguishes the three definition kinds:
+Override an existing default by creating an organization definition with `baseModelPriceId` set to
+the default definition ID. The returned `source` distinguishes the three definition kinds:
 
-| `source`           | Meaning                                                    |
-| ------------------ | ---------------------------------------------------------- |
-| `default`          | Built-in catalog price, unchanged by the project           |
-| `project_override` | Project overlay on top of a catalog `default` price        |
-| `project_custom`   | Standalone project price not attached to a catalog default |
+| `source`       | Meaning                                                         |
+| -------------- | --------------------------------------------------------------- |
+| `default`      | Built-in catalog price, unchanged by the organization           |
+| `org_override` | Organization overlay on top of a catalog `default` price        |
+| `org_custom`   | Standalone organization price not attached to a catalog default |
 
 `PATCH /model-prices/:modelPriceId` uses the same complete shape as creation: `modelId` and a
-non-empty `pricingTiers` array are required; `providerId` is required for project-custom prices and
-remains `null` for overrides of an unscoped default price.
+non-empty `pricingTiers` array are required; `providerId` is required for organization-custom prices
+and remains `null` for overrides of an unscoped default price.
 
 - Reset an override to its default: `DELETE /model-prices/:modelPriceId/override`
-- Delete a project-custom definition: `DELETE /model-prices/:modelPriceId`
+- Delete an organization-custom definition: `DELETE /model-prices/:modelPriceId`
 
 Both return `{ "ok": true }`.
 
@@ -259,7 +268,7 @@ node scripts/gateway/export-price-feed.ts --out feed.json   # omit --out for std
 | Status | Code                              | Meaning                                                                               |
 | ------ | --------------------------------- | ------------------------------------------------------------------------------------- |
 | `400`  | `BAD_REQUEST`                     | Missing model/provider ID, invalid JSON, tier, condition, or `modelId` containing `/` |
-| `401`  | `UNAUTHORIZED`                    | Missing or invalid project API key                                                    |
+| `401`  | `UNAUTHORIZED`                    | Missing or invalid API key                                                            |
 | `403`  | `FORBIDDEN`                       | Key lacks `model-pricing:read` or `model-pricing:write`                               |
 | `404`  | `NOT_FOUND`                       | Target definition does not exist                                                      |
 | `501`  | `MODEL_PRICING_STORE_UNAVAILABLE` | Runtime supports reads but has no pricing store for writes                            |

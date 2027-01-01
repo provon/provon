@@ -18,11 +18,11 @@ const capabilities: readonly RuleCapability[] = [
     actions: [{ verb: 'enforce' }, { verb: 'record', targets: ['telemetry', 'check_record'] }],
   },
   {
-    bindingId: 'guide-context',
+    bindingId: 'guides-context',
     owner: 'guide',
     synchronous: false,
     triggers: ['agent_context'],
-    actions: [{ verb: 'record', targets: ['telemetry'] }],
+    actions: [],
   },
   {
     bindingId: 'learn-extraction',
@@ -49,13 +49,13 @@ const guardRule: Rule = {
   ],
 };
 
-const checkRule: Rule = {
-  id: 'rule-check-001',
+const guide: Rule = {
+  id: 'rule-guide-001',
   enabled: true,
   trigger: 'agent_context',
-  evaluators: [{ kind: 'agent', params: { ruleKey: 'file-naming' } }],
-  adjudication: { failPolicy: 'closed', review: 'none' },
-  actions: [{ verb: 'record', target: 'telemetry' }],
+  evaluators: [{ kind: 'agent', params: { configuration: { key: 'file-naming' } } }],
+  adjudication: { failPolicy: 'skip' },
+  actions: [],
 };
 
 const memoryRule: Rule = {
@@ -84,9 +84,9 @@ describe('rule capability resolution', () => {
     expect(owners(guardRule)).toEqual(['enforce']);
   });
 
-  it('binds an agent-context rule to the guide owner only', () => {
-    expect(validateRule(checkRule, capabilities).valid).toBe(true);
-    expect(owners(checkRule)).toEqual(['guide']);
+  it('binds an agent-context guide to the guide owner without requiring an action', () => {
+    expect(validateRule(guide, capabilities).valid).toBe(true);
+    expect(owners(guide)).toEqual(['guide']);
   });
 
   it('binds a settled-conversation write rule to the learn owner only', () => {

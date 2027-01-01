@@ -44,7 +44,7 @@ interface TimeseriesBoundPlan {
 }
 
 interface UnboundedTimeseriesPlan {
-  readonly empty: boolean;
+  readonly emptyWidgets: ReadonlySet<string>;
   readonly widgets: ReadonlyMap<string, TimeseriesBoundPlan>;
 }
 
@@ -84,7 +84,7 @@ function planWidgetEntries(
       : widget;
     const effectiveStartMs = override?.startMs ?? startMs;
     const effectiveEndMs = override?.endMs ?? endMs;
-    const skip = Boolean(unboundedPlan?.empty && widget.query.shape === 'timeseries');
+    const skip = unboundedPlan?.emptyWidgets.has(widget.id) ?? false;
     const wantsPrior =
       !skip &&
       shouldCalculatePriorRangeTrend(effectiveWidget) &&
@@ -348,32 +348,53 @@ export class DuckDBTelemetryDashboardQueryService implements DashboardQueryServi
     const timeseriesWidgets = widgets.filter((widget) => widget.query.shape === 'timeseries');
     if (timeseriesWidgets.length === 0) return null;
 
-    let extent: { minMs: number; maxMs: number } | null;
+    const byTimeBasis = new Map<boolean, DashboardQueryWidgetDefinition[]>();
+    for (const widget of timeseriesWidgets) {
+      const useSpanTime =
+        this.tables.readModel === 'append-only-spans' || widget.query.timeBasis === 'span_start';
+      const group = byTimeBasis.get(useSpanTime) ?? [];
+      group.push(widget);
+      byTimeBasis.set(useSpanTime, group);
+    }
+    const plans = new Map<string, TimeseriesBoundPlan>();
+    const emptyWidgets = new Set<string>();
     try {
-      extent = await this.queryTimeseriesExtent(projectId, signal);
+      const groups = await Promise.all(
+        [...byTimeBasis].map(async ([useSpanTime, group]) => ({
+          group,
+          extent: await this.queryTimeseriesExtent(projectId, useSpanTime, signal),
+        })),
+      );
+      for (const { group, extent } of groups) {
+        for (const widget of group) {
+          if (!extent) {
+            emptyWidgets.add(widget.id);
+            continue;
+          }
+          plans.set(widget.id, {
+            startMs: extent.minMs,
+            endMs: extent.maxMs,
+            timeBucket: chooseDashboardTimeBucket(
+              widget.query.timeBucket,
+              extent.minMs,
+              extent.maxMs,
+            ),
+          });
+        }
+      }
     } catch {
       // Preserve the compiler's existing explicit error for real query failures;
       // missing tables are normalized to empty rows by the host executor instead.
       return null;
     }
-    if (!extent) return { empty: true, widgets: new Map() };
-
-    const plans = new Map<string, TimeseriesBoundPlan>();
-    for (const widget of timeseriesWidgets) {
-      plans.set(widget.id, {
-        startMs: extent.minMs,
-        endMs: extent.maxMs,
-        timeBucket: chooseDashboardTimeBucket(widget.query.timeBucket, extent.minMs, extent.maxMs),
-      });
-    }
-    return { empty: false, widgets: plans };
+    return { emptyWidgets, widgets: plans };
   }
 
   private async queryTimeseriesExtent(
     projectId: string,
+    useSpansReadModel: boolean,
     signal: AbortSignal | undefined,
   ): Promise<{ minMs: number; maxMs: number } | null> {
-    const useSpansReadModel = this.tables.readModel === 'append-only-spans';
     const table = useSpansReadModel
       ? (this.tables.spansTable ?? DEFAULT_SPANS_TABLE)
       : (this.tables.traceSummariesTable ?? DEFAULT_TRACE_SUMMARIES_TABLE);

@@ -7,7 +7,6 @@
   import Activity from '@lucide/svelte/icons/activity';
   import Building2 from '@lucide/svelte/icons/building-2';
   import Check from '@lucide/svelte/icons/check';
-  import FolderKanban from '@lucide/svelte/icons/folder-kanban';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
   import RefreshCw from '@lucide/svelte/icons/refresh-cw';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -16,6 +15,7 @@
   import { getDesktopHost } from '$lib/desktop-host';
   import BrandLockup from '$lib/components/brand/BrandLockup.svelte';
   import EntryPageLayout from '$lib/components/shell/EntryPageLayout.svelte';
+  import NewProjectFields from '$lib/components/workspace/NewProjectFields.svelte';
   import * as Alert from '$lib/components/ui/alert';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
@@ -72,9 +72,14 @@
   const desktopHost = getDesktopHost();
 
   // Seed the naming form from the current workspace when returning to rename;
-  // a first run starts empty so the server-provided placeholders are visible.
+  // a first run starts with the server-suggested organization name pre-filled
+  // so only the project name needs typing.
   let organizationName = $state(
-    untrack(() => (data.stage === 'workspace' ? data.organizationName : '')),
+    untrack(() =>
+      data.stage === 'workspace'
+        ? data.organizationName || data.organizationNamePlaceholder
+        : '',
+    ),
   );
   let projectName = $state(untrack(() => (data.stage === 'workspace' ? data.projectName : '')));
   let renderedIdentity = $state(untrack(() => stageProjectIdentity(data)));
@@ -127,7 +132,7 @@
     renderedIdentity = identity;
     ruleVerified = false;
     if (data.stage === 'workspace') {
-      organizationName = data.organizationName;
+      organizationName = data.organizationName || data.organizationNamePlaceholder;
       projectName = data.projectName;
       provisionError = null;
     } else {
@@ -169,13 +174,14 @@
     event.preventDefault();
     if (provisioning) return;
     if (data.stage !== 'workspace') return;
+    if (!projectName.trim()) return;
 
     provisioning = true;
     provisionError = null;
     try {
       const project = await provisionWorkspace(apiClient, {
         organizationName: organizationName.trim() || data.organizationNamePlaceholder,
-        projectName: projectName.trim() || data.projectNamePlaceholder,
+        projectName: projectName.trim(),
       });
       rememberProvisionedApiKey(project.id, project.apiKey?.secretKey);
       await navigateAfterWorkspaceProvision(postProvisionDestination(project));
@@ -188,7 +194,7 @@
 </script>
 
 <svelte:head>
-  <title>Set up your workspace · Provon</title>
+  <title>Set up your project · Provon</title>
 </svelte:head>
 
 {#snippet stepContent(label: string, stepNumber: number, active: boolean, complete: boolean)}
@@ -256,56 +262,60 @@
       {#key stageProjectIdentity(data)}
       {#if data.stage === 'workspace'}
         {@render stageHeading(
-          'Name your workspace',
-          'An organization holds your projects; each project holds its traces and tasks.',
+          'Create your first project',
+          'An organization holds your projects; each project holds its tasks, traces, and rules.',
         )}
 
         {#if provisionError}
           <Alert.Root variant="destructive" class="mb-4 px-3 py-2.5">
-            <Alert.Title>Workspace setup failed</Alert.Title>
+            <Alert.Title>Project setup failed</Alert.Title>
             <Alert.Description>{provisionError}</Alert.Description>
           </Alert.Root>
         {/if}
 
         <form method="POST" class="space-y-4" onsubmit={(event) => void handleProvision(event)}>
-          <div class="grid gap-2">
-            <label for="organizationName" class="text-label font-medium text-foreground">
-              Organization
-            </label>
-            <div class="relative">
-              <Building2
-                class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                id="organizationName"
-                name="organizationName"
-                bind:value={organizationName}
-                autocomplete="organization"
-                disabled={provisioning}
-                placeholder={data.organizationNamePlaceholder}
-                class={fieldInputClass}
-              />
-            </div>
-          </div>
+          <NewProjectFields
+            bind:name={projectName}
+            organizationName={organizationName}
+            previewMeta="Includes 2 baseline rules"
+            disabled={provisioning}
+            autofocus
+            inputClass="h-11 border-border"
+            showDescription={false}
+            idPrefix="onboarding-project"
+          >
+            {#snippet children()}
+              <div class="grid gap-2">
+                <label for="organizationName" class="text-label font-medium text-foreground">
+                  Organization
+                </label>
+                <div class="relative">
+                  <Building2
+                    class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
+                  />
+                  <Input
+                    id="organizationName"
+                    name="organizationName"
+                    bind:value={organizationName}
+                    autocomplete="organization"
+                    disabled={provisioning}
+                    placeholder={data.organizationNamePlaceholder}
+                    class={fieldInputClass}
+                  />
+                </div>
+                <p class="text-caption text-muted-foreground">
+                  Your projects live in this organization. You can rename it later in Organization
+                  settings.
+                </p>
+              </div>
+            {/snippet}
+          </NewProjectFields>
 
-          <div class="grid gap-2">
-            <label for="projectName" class="text-label font-medium text-foreground">Project</label>
-            <div class="relative">
-              <FolderKanban
-                class="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-muted-foreground"
-              />
-              <Input
-                id="projectName"
-                name="projectName"
-                bind:value={projectName}
-                disabled={provisioning}
-                placeholder={data.projectNamePlaceholder}
-                class={fieldInputClass}
-              />
-            </div>
-          </div>
-
-          <Button type="submit" disabled={provisioning} class="h-11 w-full gap-1.5 shadow-none">
+          <Button
+            type="submit"
+            disabled={provisioning || !projectName.trim()}
+            class="h-11 w-full gap-1.5 shadow-none"
+          >
             {#if provisioning}
               <LoaderCircle class="size-4 animate-spin" />
               Setting up…
@@ -325,6 +335,7 @@
 
         <ConnectSetup
           projectId={data.project.id}
+          organizationId={data.project.organizationId}
           gatewayBaseUrl={data.gatewayBaseUrl}
           apiBaseUrl={data.apiBaseUrl}
           apiKey={provisionedApiKey}

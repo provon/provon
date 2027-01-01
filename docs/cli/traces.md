@@ -6,8 +6,9 @@ updated: 2026-12-19
 # Traces
 
 `provon traces` reads the API-backed trace store: find a trace, inspect its spans, summarize
-bottlenecks, or export a bundle for offline check. Commands need a resolved project and a key
-with `telemetry:read`. Local-only analysis uses [`provon check`](./check.md) instead.
+bottlenecks, or export a bundle for offline use. Commands need a resolved project and a key
+with `telemetry:read`. Organization guides are printed separately with
+[`provon guides`](./guides.md).
 
 ```mermaid
 flowchart LR
@@ -15,7 +16,6 @@ flowchart LR
   O --> G["get / span"]
   O --> S["summarize"]
   G --> E["export bundle"]
-  E --> D["provon check"]
   C["conversations / users"] --> G
 ```
 
@@ -115,7 +115,7 @@ The Workbench equivalent is [Trace exploration](../tracing/explore.md).
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Check rules" icon="stethoscope" href="./check.md" desc="Print project check rules as context or skill."/>
+  <Card title="Guides" icon="stethoscope" href="./guides.md" desc="Print organization guides as context or skill."/>
   <Card title="Explore traces" icon="book-open" href="../tracing/explore.md" desc="The Sessions drawer and investigation workflow."/>
-  <Card title="Checks API" icon="route" href="../api/checks.md" desc="Read the agent-facing check context over HTTP."/>
+  <Card title="Guides API" icon="route" href="../api/guides.md" desc="Read the agent-facing guides context over HTTP."/>
 </CardGrid>

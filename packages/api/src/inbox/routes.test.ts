@@ -10,7 +10,6 @@ import type {
   TaskRunner,
 } from '@provon/tasks/tasks';
 import type { InboxActivity, InboxItemState } from '@provon/inbox/inbox';
-import type { InboxNotificationPreferences } from '@provon/inbox/inbox-notifications';
 import type {
   InboxStore,
   RecordInboxActivityInput,
@@ -65,28 +64,11 @@ function apiKeyResolver(): AuthResolver {
 }
 
 class MemoryInboxStore implements InboxStore {
-  preferences = new Map<string, InboxNotificationPreferences>();
   states = new Map<string, InboxItemState>();
   activities = new Map<string, InboxActivity>();
 
   private key(projectId: string, userId: string, taskId: string): string {
     return `${projectId}\u0000${userId}\u0000${taskId}`;
-  }
-
-  async getInboxNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<InboxNotificationPreferences | null> {
-    return this.preferences.get(`${projectId}\u0000${userId}`) ?? null;
-  }
-
-  async setInboxNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: InboxNotificationPreferences,
-  ): Promise<InboxNotificationPreferences> {
-    this.preferences.set(`${projectId}\u0000${userId}`, preferences);
-    return preferences;
   }
 
   async listInboxItemStates(
@@ -173,7 +155,16 @@ function runner(overrides: Partial<TaskRunner> = {}): TaskRunner {
     agent: 'claude',
     agent_version: '1.0.0',
     status: 'online',
-    capabilities: { models: [], session_resume: true },
+    capabilities: {
+      models: [],
+      model_discovery: { source: 'fallback', reason: 'Not reported.' },
+      session_resume: true,
+    },
+    accepting_tasks: true,
+    launch_profile: { command: null, arguments: [] },
+    credential_key_id: 'key-1',
+    agent_credential_key_id: 'agent-key-1',
+    disconnected_at: null,
     max_concurrent_tasks: 1,
     wake_seq: 0,
     last_seen_at: 9_000,
@@ -343,7 +334,7 @@ const json = (method: string, body: unknown) => ({
 });
 
 describe('inbox routes', () => {
-  it('lists derived inbox items for the preferred scope', async () => {
+  it('lists derived inbox items for the member who dispatched the task', async () => {
     const { member, admin } = setup();
     expect(await (await member.request(`${BASE}/inbox`)).json()).toMatchObject({
       items: [
@@ -365,15 +356,6 @@ describe('inbox routes', () => {
     expect(await (await admin.request(`${BASE}/inbox`)).json()).toEqual({
       items: [],
       counts: { inbox: 0, unread: 0, snoozed: 0, archived: 0 },
-    });
-
-    const updated = await admin.request(
-      `${BASE}/inbox/notifications`,
-      json('PUT', { scope: 'project' }),
-    );
-    expect(updated.status).toBe(200);
-    expect(await (await admin.request(`${BASE}/inbox`)).json()).toMatchObject({
-      items: [{ taskId: 'atask_1' }],
     });
   });
 
@@ -530,54 +512,21 @@ describe('inbox routes', () => {
     ).toBe(400);
   });
 
-  it('defaults notification preferences, rejects invalid input and refuses API keys', async () => {
-    const { member, apiKey } = setup();
-    expect(await (await member.request(`${BASE}/inbox/notifications`)).json()).toEqual({
-      preferences: {
-        scope: 'mine',
-        kinds: {
-          answer: true,
-          unblock: true,
-          reconnect: true,
-          decide: true,
-          review: true,
-          mention: true,
-          reply: true,
-          comment: true,
-        },
-        system: false,
-      },
-    });
-    const updated = await member.request(
-      `${BASE}/inbox/notifications`,
-      json('PUT', { scope: 'project', system: true, kinds: { review: false } }),
-    );
-    expect(updated.status).toBe(200);
-    expect(await updated.json()).toEqual({
-      preferences: {
-        scope: 'project',
-        kinds: {
-          answer: true,
-          unblock: true,
-          reconnect: true,
-          decide: true,
-          review: false,
-          mention: true,
-          reply: true,
-          comment: true,
-        },
-        system: true,
-      },
-    });
-    expect(
-      (await member.request(`${BASE}/inbox/notifications`, json('PUT', { scope: 'team' }))).status,
-    ).toBe(400);
+  it('refuses API keys', async () => {
+    const { apiKey } = setup();
     expect((await apiKey.request(`${BASE}/inbox`)).status).toBe(403);
-    expect((await apiKey.request(`${BASE}/inbox/notifications`)).status).toBe(403);
     expect(
       (
         await apiKey.request(
           `${BASE}/inbox/tasks/atask_1/read`,
+          json('POST', { item_id: 'atrn_1' }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await apiKey.request(
+          `${BASE}/inbox/tasks/atask_1/archive`,
           json('POST', { item_id: 'atrn_1' }),
         )
       ).status,
@@ -647,7 +596,7 @@ describe('inbox routes', () => {
       read: false,
     });
 
-    // Mentions reach a member even when their notification scope is "mine".
+    // Mentions reach a member even on tasks they did not dispatch.
     await store.recordInboxActivities([
       {
         projectId: PROJECT,

@@ -4,9 +4,7 @@ import {
   INBOX_KIND_META,
   formatInboxBadgeCount,
   formatSnoozeReturnLabel,
-  freshInboxEntries,
   inboxEntryGuidancePreview,
-  inboxNotificationTitle,
   inboxSnoozePresets,
   orderInboxEntries,
 } from './inbox-menu-view';
@@ -104,33 +102,8 @@ describe('inbox menu view', () => {
     expect(formatInboxBadgeCount(124)).toBe('99+');
   });
 
-  it('selects fresh entries that are unseen, recent and enabled', () => {
-    const entries = [
-      entry('old', 'answer', 1_000),
-      entry('seen', 'answer', 5_000),
-      entry('muted', 'review', 5_000),
-      entry('fresh', 'unblock', 5_000),
-    ];
-    const fresh = freshInboxEntries(entries, {
-      seen: new Set(['seen']),
-      kinds: {
-        answer: true,
-        unblock: true,
-        reconnect: true,
-        decide: true,
-        review: false,
-        mention: true,
-        reply: true,
-        comment: true,
-      },
-      cutoff: 4_000,
-    });
-    expect(fresh.map((candidate) => candidate.item.id)).toEqual(['fresh']);
-  });
-
-  it('names alerts and defines kind labels for every inbox item kind', () => {
+  it('defines kind labels for every inbox item kind', () => {
     for (const kind of INBOX_ITEM_KINDS) {
-      expect(inboxNotificationTitle(kind)).toBeTruthy();
       expect(INBOX_KIND_META[kind].label).toBeTruthy();
     }
   });

@@ -66,6 +66,8 @@
 
   let createDialogOpen = $state(false);
   let createName = $state('');
+  let createScope = $state<'org' | 'project'>('org');
+  let createProjectId = $state('');
   let createError = $state<string | null>(null);
 
   let editDialogOpen = $state(false);
@@ -185,7 +187,7 @@
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `${data.projectName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'provon'}-api-key.env`;
+    anchor.download = `${data.organizationName.toLowerCase().replace(/[^a-z0-9]+/g, '-') || 'provon'}-api-key.env`;
     anchor.click();
     URL.revokeObjectURL(url);
     secretCopied = true;
@@ -201,7 +203,7 @@
     const failures: string[] = [];
     for (const apiKey of apiKeys) {
       try {
-        await revokeProjectApiKey(apiClient.withProject(data.projectId), apiKey.id);
+        await revokeProjectApiKey(apiClient.withOrganization(data.organizationId), apiKey.id);
       } catch {
         failures.push(displayName(apiKey));
       }
@@ -216,6 +218,8 @@
 
   function openCreateDialog(): void {
     createName = '';
+    createScope = 'org';
+    createProjectId = data.projects[0]?.id ?? '';
     createError = null;
     createDialogOpen = true;
   }
@@ -229,6 +233,8 @@
     confirmingClose = false;
     secretDismissed = true;
     createName = '';
+    createScope = 'org';
+    createProjectId = '';
     createError = null;
   }
 
@@ -241,10 +247,17 @@
     event.preventDefault();
     if (!canManageApiKeys) return;
     createError = null;
+    if (createScope === 'project' && !createProjectId) {
+      createError = 'Choose a project to restrict this key to.';
+      createDialogOpen = true;
+      return;
+    }
     submittingAction = 'createApiKey';
     try {
-      const apiKey = await createProjectApiKey(apiClient.withProject(data.projectId), {
+      const apiKey = await createProjectApiKey(apiClient.withOrganization(data.organizationId), {
         name: createName.trim() || null,
+        scope: createScope,
+        ...(createScope === 'project' ? { projectId: createProjectId } : {}),
       });
       secretCopied = false;
       confirmingClose = false;
@@ -268,7 +281,7 @@
     editError = null;
     submittingAction = 'renameApiKey';
     try {
-      await renameProjectApiKey(apiClient.withProject(data.projectId), editTarget.id, {
+      await renameProjectApiKey(apiClient.withOrganization(data.organizationId), editTarget.id, {
         name: editName.trim() || null,
       });
       editDialogOpen = false;
@@ -289,7 +302,7 @@
     revokeError = null;
     submittingAction = 'revokeApiKey';
     try {
-      await revokeProjectApiKey(apiClient.withProject(data.projectId), revokeTarget.id);
+      await revokeProjectApiKey(apiClient.withOrganization(data.organizationId), revokeTarget.id);
       revokeDialogKeyId = null;
       revokeConfirmText = '';
       toast.success('API key revoked');
@@ -307,7 +320,7 @@
     createLimitError = null;
     submittingAction = 'createLimit';
     try {
-      await createProjectApiKeyUsagePolicy(apiClient.withProject(data.projectId), createLimitTarget.id, {
+      await createProjectApiKeyUsagePolicy(apiClient.withOrganization(data.organizationId), createLimitTarget.id, {
         enabled: true,
         model: createLimitScopeType === 'model_per_api_key' ? createLimitModel : null,
         metric: createLimitMetric,
@@ -335,7 +348,7 @@
     deleteLimitError = null;
     submittingAction = 'deleteLimit';
     try {
-      await deleteProjectApiKeyUsagePolicy(apiClient.withProject(data.projectId), deleteLimitKeyId, deleteLimitPolicyId);
+      await deleteProjectApiKeyUsagePolicy(apiClient.withOrganization(data.organizationId), deleteLimitKeyId, deleteLimitPolicyId);
       deleteLimitKeyId = null;
       deleteLimitPolicyId = null;
       toast.success('Limit deleted');
@@ -444,13 +457,13 @@
     <div class="shrink-0 rounded-lg border bg-card px-4 py-3">
       <div class="text-body font-medium">Read-only access</div>
       <p class="mt-0.5 text-label text-muted-foreground">
-        Only project Owners and Admins can create, rename, limit, or revoke API keys.
+        Only organization Owners and Admins can create, rename, limit, or revoke API keys.
       </p>
     </div>
   {/if}
 
   <ApiKeysConsole
-    projectId={data.projectId}
+    organizationId={data.organizationId}
     apiKeys={data.apiKeys}
     canManage={canManageApiKeys}
     newKeyId={lastCreatedKeyId}
@@ -574,6 +587,43 @@
             autocomplete="off"
             class="h-8 rounded-md text-body shadow-none"
           />
+          <Label for="create-scope" class="text-caption font-medium text-muted-foreground">Scope</Label>
+          <Select.Root
+            type="single"
+            value={createScope}
+            onValueChange={(value) => {
+              if (value === 'org' || value === 'project') createScope = value;
+            }}
+            disabled={submittingAction === 'createApiKey'}
+          >
+            <Select.Trigger id="create-scope" class="h-8 justify-between rounded-md text-body shadow-none">
+              {createScope === 'org' ? 'Organization — every project' : 'Project — one project only'}
+            </Select.Trigger>
+            <Select.Content class="rounded-md border-border">
+              <Select.Item value="org" class="text-label">Organization — every project</Select.Item>
+              <Select.Item value="project" class="text-label">Project — one project only</Select.Item>
+            </Select.Content>
+          </Select.Root>
+          {#if createScope === 'project'}
+            <Label for="create-project" class="text-caption font-medium text-muted-foreground">Project</Label>
+            <Select.Root
+              type="single"
+              value={createProjectId}
+              onValueChange={(value) => {
+                if (typeof value === 'string') createProjectId = value;
+              }}
+              disabled={submittingAction === 'createApiKey'}
+            >
+              <Select.Trigger id="create-project" class="h-8 justify-between rounded-md text-body shadow-none">
+                {data.projects.find((project) => project.id === createProjectId)?.name ?? 'Choose a project'}
+              </Select.Trigger>
+              <Select.Content class="rounded-md border-border">
+                {#each data.projects as project (project.id)}
+                  <Select.Item value={project.id} class="text-label">{project.name}</Select.Item>
+                {/each}
+              </Select.Content>
+            </Select.Root>
+          {/if}
           {#if createError}
             <p class="text-label text-destructive">{createError}</p>
           {/if}

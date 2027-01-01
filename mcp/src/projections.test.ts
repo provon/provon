@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type {
   ConversationSpanForestRow,
   ConversationSummaryRow,
-  CheckRuleRow,
+  GuideRow,
   GuardrailProfileRow,
   TraceOverviewRow,
   TraceStatsRow,
@@ -13,7 +13,7 @@ import {
   normalizeTraceStatus,
   projectConversationDetail,
   projectConversationSummary,
-  projectCheckRule,
+  projectGuide,
   projectGuardrailProfile,
   projectSpanContent,
   projectTraceDetail,
@@ -260,10 +260,10 @@ describe('guardrail projections', () => {
   });
 });
 
-describe('check rule projection', () => {
+describe('guide projection', () => {
   it('omits rule configuration unless requested', () => {
-    const rule: CheckRuleRow = {
-      id: 'ckrl_1',
+    const rule: GuideRow = {
+      id: 'gudf_1',
       key: 'file-naming',
       name: 'Code file naming',
       description: 'Check that source file names follow the naming convention.',
@@ -271,14 +271,14 @@ describe('check rule projection', () => {
       configuration: { key: 'file-naming', convention: 'kebab-case' },
     };
 
-    expect(projectCheckRule(rule)).toEqual({
-      id: 'ckrl_1',
+    expect(projectGuide(rule)).toEqual({
+      id: 'gudf_1',
       key: 'file-naming',
       name: 'Code file naming',
       description: 'Check that source file names follow the naming convention.',
       status: 'enabled',
     });
-    expect(projectCheckRule(rule, true).configuration).toEqual(rule.configuration);
+    expect(projectGuide(rule, true).configuration).toEqual(rule.configuration);
   });
 });
 

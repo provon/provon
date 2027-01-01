@@ -16,7 +16,7 @@ const envKeys = [
   'PI_CODING_AGENT_DIR',
   'OMP_CODING_AGENT_DIR',
   'PROVON_SESSION_STATE_FILE',
-  'PROVON_TRACE_CONFIG',
+  'PROVON_TASK_TRACE_CONFIG',
   'PROVON_TRACE_SYNC',
 ] as const;
 const previousEnv = new Map<string, string | undefined>();
@@ -57,9 +57,11 @@ describe('Pi nested session resolution', () => {
     for (const key of envKeys) previousEnv.set(key, process.env[key]);
     process.env.PI_CODING_AGENT_DIR = root;
     process.env.PROVON_SESSION_STATE_FILE = path.join(root, 'checkpoints.json');
-    process.env.PROVON_TRACE_CONFIG = JSON.stringify([
-      { project_id: 'p', api_url: 'https://api.example.test', api_key: 'k' },
-    ]);
+    process.env.PROVON_TASK_TRACE_CONFIG = JSON.stringify({
+      project_id: 'p',
+      api_url: 'https://api.example.test',
+      api_key: 'k',
+    });
     process.env.PROVON_TRACE_SYNC = '1';
 
     const found = findPiSessionFile(path.join(root, 'sessions'), sessionId);
@@ -90,9 +92,11 @@ describe('Pi nested session resolution', () => {
     process.env.PI_CODING_AGENT_DIR = root;
     process.env.OMP_CODING_AGENT_DIR = legacyRoot;
     process.env.PROVON_SESSION_STATE_FILE = path.join(root, 'omp-checkpoints.json');
-    process.env.PROVON_TRACE_CONFIG = JSON.stringify([
-      { project_id: 'p', api_url: 'https://api.example.test', api_key: 'k' },
-    ]);
+    process.env.PROVON_TASK_TRACE_CONFIG = JSON.stringify({
+      project_id: 'p',
+      api_url: 'https://api.example.test',
+      api_key: 'k',
+    });
     process.env.PROVON_TRACE_SYNC = '1';
 
     await dispatch(
@@ -118,9 +122,11 @@ describe('Pi nested session resolution', () => {
     delete process.env.PI_CODING_AGENT_DIR;
     process.env.OMP_CODING_AGENT_DIR = root;
     process.env.PROVON_SESSION_STATE_FILE = path.join(root, 'omp-legacy-checkpoints.json');
-    process.env.PROVON_TRACE_CONFIG = JSON.stringify([
-      { project_id: 'p', api_url: 'https://api.example.test', api_key: 'k' },
-    ]);
+    process.env.PROVON_TASK_TRACE_CONFIG = JSON.stringify({
+      project_id: 'p',
+      api_url: 'https://api.example.test',
+      api_key: 'k',
+    });
     process.env.PROVON_TRACE_SYNC = '1';
 
     await dispatch(

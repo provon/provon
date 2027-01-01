@@ -7,6 +7,7 @@ export interface AuthProfile {
   apiUrl: string;
   otelUrl?: string;
   projectId?: string;
+  organizationId?: string;
   credential?: AuthCredential;
 }
 
@@ -176,6 +177,9 @@ export async function updateAuthProfile(input: {
     apiUrl: existing.profile?.apiUrl ?? DEFAULT_API_URL,
     ...(existing.profile?.otelUrl ? { otelUrl: existing.profile.otelUrl } : {}),
     ...(existing.profile?.projectId ? { projectId: existing.profile.projectId } : {}),
+    ...(existing.profile?.organizationId
+      ? { organizationId: existing.profile.organizationId }
+      : {}),
     ...(existing.profile?.credential ? { credential: existing.profile.credential } : {}),
     ...input.update,
   };
@@ -251,11 +255,13 @@ function normalizeProfile(value: unknown): AuthProfile | null {
   const apiUrl = optionalString(record['apiUrl']) ?? DEFAULT_API_URL;
   const otelUrl = optionalString(record['otelUrl']);
   const projectId = optionalString(record['projectId']);
+  const organizationId = optionalString(record['organizationId']);
   const credential = normalizeCredential(record['credential']);
   return {
     apiUrl,
     ...(otelUrl ? { otelUrl } : {}),
     ...(projectId ? { projectId } : {}),
+    ...(organizationId ? { organizationId } : {}),
     ...(credential ? { credential } : {}),
   };
 }

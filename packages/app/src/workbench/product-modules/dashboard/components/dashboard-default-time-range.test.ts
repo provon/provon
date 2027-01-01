@@ -11,7 +11,7 @@ describe('dashboard default time range configuration', () => {
   it.each([undefined, '', '  '])(
     'defaults an unconfigured range to the recent window: %j',
     (value) => {
-      expect(resolveDashboardDefaultTimeRange(value)).toBe('24h');
+      expect(resolveDashboardDefaultTimeRange(value)).toBe('7d');
     },
   );
   it.each(['all', '7d', '24h'])('accepts a supported initial range: %s', (value) => {
@@ -23,7 +23,7 @@ describe('dashboard default time range configuration', () => {
     );
   });
   it('reads the injected range independently of API routing', () => {
-    expect(configuredDashboardDefaultTimeRange()).toBe('24h');
+    expect(configuredDashboardDefaultTimeRange()).toBe('7d');
     vi.stubGlobal('__PROVON_DASHBOARD_DEFAULT_TIME_RANGE__', 'all');
     vi.stubGlobal('__PROVON_API_ORIGIN__', 'https://api.example.test');
     expect(configuredDashboardDefaultTimeRange()).toBe('all');

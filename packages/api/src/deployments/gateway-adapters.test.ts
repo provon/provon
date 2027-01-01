@@ -29,13 +29,12 @@ describe('Gateway deployment Auto and official Provider assembly', () => {
     const credential = target.credentials[0]!;
     credential.secret = await encryptGatewayCredential({
       authSecret,
-      projectId,
+      organizationId: 'caller-org',
       credentialId: credential.id,
       secret: JSON.stringify({ apiKey: 'project-byok-secret' }),
     });
     const snapshot: GatewayProjectRuntimeSnapshot = {
       organizationId: 'caller-org',
-      projectId,
       enabled: true,
       config: { providers: [], autoRouter: { enabled: true } },
       targets: [target],

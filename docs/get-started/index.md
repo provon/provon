@@ -19,7 +19,7 @@ flowchart TB
   R --> T["Trace evidence"]
   S --> T
   T --> subgraph learn["2 · Learn (asynchronous)"]
-    M["Memories: durable project context"]
+    M["Memories: durable shared context"]
   end
   learn --> H["3 · Improve"]
   H -->|"new rules"| D
@@ -30,12 +30,12 @@ flowchart TB
 
 <CardGrid columns="3">
   <Card title="Enforce" icon="shield-check" href="../guardrails/index.md" desc="Synchronous guardrails: allow / deny / ask on tool calls and model requests. Deterministic rules need no model key."/>
-  <Card title="Guide" icon="stethoscope" href="../checks/index.md" desc="Deliver project check rules to agents as context or skills so they apply the rules that fit their task."/>
+  <Card title="Guide" icon="stethoscope" href="../guides/index.md" desc="Deliver organization guides to agents as context or skills so they apply the standards that fit their task."/>
   <Card title="Learn" icon="database" href="../memory/index.md" desc="Extract durable conventions, decisions, and preferences, then inject them into later sessions."/>
 </CardGrid>
 
-All three are configured on the same **Settings → Rules** surface and stored as one rule document
-with three owners: `enforce`, `guide`, and `learn`.
+All three are configured on the same **Organization Settings → Rules** surface and stored as one
+organization rule document with three owners: `enforce`, `guide`, and `learn`.
 
 ## Where Provon sits
 
@@ -51,20 +51,22 @@ with three owners: `enforce`, `guide`, and `learn`.
 
 <Steps>
   <Step title="Connect one path">
-    Install hooks, use an SDK, or add the DSH plugin. Authenticate with a project API key.
+    Install hooks, use an SDK, or add the DSH plugin. Authenticate with an organization or
+    project-scoped API key.
   </Step>
   <Step title="Add one rule">
-    Enable a deterministic term-block rule in **Settings → Rules → Enforce** — no model provider key needed.
+    Enable a deterministic term-block rule in **Organization Settings → Rules → Enforce** — no model provider key needed.
   </Step>
   <Step title="Enforce and capture">
     A matching call is denied before it runs; every decision is recorded as a trace span.
   </Step>
   <Step title="Guide and learn">
-    Enabled guide rules (check rules) are injected into agent sessions; the agent decides which
-    rules fit its task and checks its own work. Settled conversations also yield durable memories.
+    Enabled guides are injected into agent sessions; the agent decides which guides fit its task
+    and checks its own work. Settled conversations also yield durable memories.
   </Step>
   <Step title="Review and tune">
-    Edit memories in **Settings → Memories** and tune guide rules in **Settings → Rules → Guide**.
+    Edit memories in **Organization Settings → Memories** and tune guides in
+    **Organization Settings → Rules → Guide**.
   </Step>
   <Step title="Verify on new traces">
     Run the agent again. New evidence shows whether the change worked; rules and context improve

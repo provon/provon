@@ -53,7 +53,7 @@ const domainWorkerPackages: ReadonlyArray<{ name: string; label: string }> = [
     name: '@provon/observability',
     label: 'Observability dashboard/blob identity Workers isolate tests',
   },
-  { name: '@provon/checks', label: 'Checks business identity Workers isolate tests' },
+  { name: '@provon/guides', label: 'Guides identity Workers isolate tests' },
   { name: '@provon/mcp', label: 'MCP tool/credential identity Workers isolate tests' },
   { name: '@provon/metering-store', label: 'Metering fact identity Workers isolate tests' },
   { name: '@provon/model-pricing', label: 'Model pricing identity Workers isolate tests' },

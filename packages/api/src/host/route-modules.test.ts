@@ -109,6 +109,22 @@ describe('MCP route exposure gate', () => {
   });
 });
 
+describe('task organization session services', () => {
+  it('provides credential revocation to device disconnection routes', () => {
+    const projectApiKeys = { revokeAgentDevice: vi.fn() };
+    const modules = createApiHostRouteModules(
+      options(),
+      resources({
+        analysisStores: { taskStore: {} as never },
+        platformServices: { projectApiKeys } as never,
+        cookieSessionAuthResolver: {} as never,
+      }),
+    );
+
+    expect(modules.tasks?.sessionServices?.projectApiKeys).toBe(projectApiKeys);
+  });
+});
+
 describe('task question ledger bridge', () => {
   it('resumes a task when its open question is answered from the project ledger', async () => {
     const client = createClient({ url: 'file::memory:' });
@@ -123,13 +139,19 @@ describe('task question ledger bridge', () => {
     const questions = modules.questions!.service;
     const tasks = modules.tasks!.service!;
     const projectId = 'project-1';
+    const organizationId = 'org-1';
     const runner = await taskStore.registerRunner({
-      projectId,
+      organizationId,
       deviceId: 'device-1',
       deviceName: 'macbook',
       agent: 'claude',
       agentVersion: null,
-      capabilities: { models: [] },
+      capabilities: {
+        models: [],
+        model_discovery: { source: 'fallback', reason: 'Not reported.' },
+      },
+      credentialKeyId: 'key-1',
+      agentCredentialKeyId: 'agent-key-1',
       now: Date.now(),
     });
     await taskStore.setTaskSourceFolders(
@@ -150,7 +172,7 @@ describe('task question ledger bridge', () => {
     });
     const runId = task.latest_run!.id;
     await taskStore.claimNextRun({
-      projectId,
+      organizationId,
       runnerId: runner.id,
       now: Date.now(),
       leaseMs: 60_000,

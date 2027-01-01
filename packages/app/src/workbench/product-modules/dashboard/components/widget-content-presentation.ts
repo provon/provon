@@ -9,11 +9,12 @@ export interface WidgetContentPresentation {
  * Per-display layout chrome for the widget card body. Kept explicit
  * (no title/regex guessing) so new displays opt in here.
  */
-export function widgetContentPresentation(
-  display: WidgetDisplay | 'search' | 'system-topology',
-): WidgetContentPresentation {
-  if (display === 'system-topology') {
-    return { cardOverflow: 'overflow-hidden', contentClass: 'overflow-hidden p-3' };
+export function widgetContentPresentation(display: WidgetDisplay): WidgetContentPresentation {
+  if (display === 'distribution_trend') {
+    return {
+      cardOverflow: 'overflow-visible',
+      contentClass: 'justify-start overflow-visible px-5 pb-3 gap-1.5',
+    };
   }
   if (display === 'table') {
     return {

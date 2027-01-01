@@ -24,7 +24,7 @@ function invokeLayoutLoad(fetch: typeof fetch, depends: (resource: string) => vo
 describe('project layout task list data', () => {
   it('loads project tasks for the sidebar alongside project identity', async () => {
     const tasks = [{ id: 'attk_1', prompt: 'Ship it', stage: 'working' }];
-    const fetchMock = vi.fn(async () => Response.json({ tasks }));
+    const fetchMock = vi.fn(async () => Response.json({ tasks, next_cursor: 'cursor-page-2' }));
     const depends = vi.fn();
 
     const data = await invokeLayoutLoad(fetchMock as unknown as typeof fetch, depends);
@@ -35,6 +35,7 @@ describe('project layout task list data', () => {
       apiBaseUrl: 'https://app',
     });
     expect(data.tasks).toEqual(tasks);
+    expect(data.tasksNextCursor).toBe('cursor-page-2');
     expect(data.tasksError).toBeNull();
     expect(depends).toHaveBeenCalledWith('provon:tasks');
     expect(fetchMock).toHaveBeenCalledTimes(1);
@@ -55,6 +56,7 @@ describe('project layout task list data', () => {
     const data = await invokeLayoutLoad(fetchMock as unknown as typeof fetch);
 
     expect(data.tasks).toEqual([]);
+    expect(data.tasksNextCursor).toBeNull();
     expect(data.tasksError).toBe('Task list unavailable');
   });
 });

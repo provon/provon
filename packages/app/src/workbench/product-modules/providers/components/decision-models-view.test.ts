@@ -111,7 +111,6 @@ function providerKey(input: {
   return {
     id: keyId,
     organizationId: 'org_1',
-    projectId: 'project_1',
     provider: input.provider,
     displayName: input.displayName ?? `${input.provider} key`,
     enabled: input.enabled ?? true,
@@ -130,7 +129,6 @@ function providerKey(input: {
       {
         id: `credential_${input.provider}`,
         organizationId: 'org_1',
-        projectId: 'project_1',
         keyId,
         label: null,
         enabled: true,
@@ -145,7 +143,6 @@ function providerKey(input: {
     modelBindings: input.bindings.map((binding, index) => ({
       id: `binding_${input.provider}_${index}`,
       organizationId: 'org_1',
-      projectId: 'project_1',
       keyId,
       gatewayModelId: binding.gatewayModelId,
       normalizedGatewayModelId: binding.gatewayModelId.toLowerCase(),

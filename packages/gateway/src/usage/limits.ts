@@ -196,7 +196,8 @@ export interface GatewayUsagePolicyStore {
 export interface GatewayRuntimeUsagePolicyStore {
   listRuntimePolicies(input: {
     organizationId: string;
-    projectId: string;
+    /** When omitted the organization's whole policy set is returned. */
+    projectId?: string;
     nowMs: number;
   }): Promise<GatewayUsagePolicy[]>;
 }

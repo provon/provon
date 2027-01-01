@@ -3,6 +3,7 @@ import { type CreateProjectInput } from '@provon/tenancy/workspace-store';
 import { membershipRoleAtLeast } from '@provon/auth/access/roles';
 import { ForbiddenError } from '@provon/auth/resolver';
 import {
+  headerProjectId,
   isResponse,
   requireApiKeyCapability,
   resolveRequestContext,
@@ -28,6 +29,11 @@ import type { GatewaySettingsService } from '../gateway/settings/service.js';
 import type { ProjectApiKeyService } from '../api-keys/service.js';
 import type { ProjectSettingsService } from './service.js';
 
+interface CreateProjectRequestOptions {
+  /** Session callers may ask for the project's first API key in the create response. */
+  createDefaultApiKey?: boolean;
+}
+
 export interface ProjectRouteServices extends SessionRouteServices {
   projectSettings: ProjectSettingsService;
   projectApiKeys: ProjectApiKeyService;
@@ -48,6 +54,29 @@ export function createProjectRoutes(opts: ActorRouteOptions<ProjectRouteServices
     const sessionUser = await sessionUserForRequest(opts, c.req.raw);
     if (sessionUser) {
       return c.json(await opts.store.listProjects(sessionUser.id, c.req.query('organizationId')));
+    }
+    // Organization-scoped API keys have no project target: list the projects
+    // they can reach (the whole organization, or their single project).
+    if (!headerProjectId(c.req.raw) && opts.authResolver.resolveOrganization) {
+      try {
+        const orgContext = await opts.authResolver.resolveOrganization(c.req.raw);
+        if (orgContext.actor.type === 'api_key') {
+          const capabilityError = requireApiKeyCapability(orgContext, 'workspace:read');
+          if (capabilityError) return capabilityError;
+          const organizationId = c.req.query('organizationId');
+          if (organizationId && organizationId !== orgContext.organizationId) return c.json([]);
+          if (orgContext.actor.apiKeyScope.type === 'project') {
+            const project = await requireSystemCatalog(opts).getProject(
+              orgContext.actor.apiKeyScope.projectId,
+            );
+            return c.json(project ? [{ ...project, role: 'VIEWER' as const }] : []);
+          }
+          const projects = await requireSystemCatalog(opts).listProjects(orgContext.organizationId);
+          return c.json(projects.map((project) => ({ ...project, role: 'VIEWER' as const })));
+        }
+      } catch {
+        // Fall through to project-based resolution.
+      }
     }
     const requestContext = await resolveRequestContext(opts.authResolver, c.req.raw);
     if (isResponse(requestContext)) return requestContext;
@@ -84,7 +113,8 @@ export function createProjectRoutes(opts: ActorRouteOptions<ProjectRouteServices
       const policy: OperationPolicy = opts.operationPolicy ?? allowAllOperationPolicy;
       const sessionUser = await sessionUserForRequest(opts, c.req.raw);
       if (sessionUser) {
-        const data = (await c.req.json()) as Partial<CreateProjectInput>;
+        const data = (await c.req.json()) as Partial<CreateProjectInput> &
+          CreateProjectRequestOptions;
         const organizationId = data.organizationId ?? '';
         const organization = sessionUser.organizations.find(
           (candidate) => candidate.id === organizationId,
@@ -117,7 +147,11 @@ export function createProjectRoutes(opts: ActorRouteOptions<ProjectRouteServices
           projectId: project.id,
           actorUserId: sessionUser.id,
         });
-        return c.json(project, 201);
+        const apiKey =
+          data.createDefaultApiKey === true
+            ? await issueDefaultKey(opts.sessionServices, organizationId, sessionUser.id)
+            : undefined;
+        return c.json(apiKey ? { ...project, apiKey } : project, 201);
       }
       const requestContext = await resolveRequestContext(opts.authResolver, c.req.raw);
       if (isResponse(requestContext)) return requestContext;
@@ -172,6 +206,28 @@ export function createProjectRoutes(opts: ActorRouteOptions<ProjectRouteServices
     }
   }
 
+  /**
+   * Best-effort default organization key for a project that was just created.
+   * Keys are organization-scoped, so an organization with an active default
+   * key gets none (the secret cannot be shown again). A failure never rolls
+   * the project back; the Workbench Connect step can create a key on demand.
+   */
+  async function issueDefaultKey(
+    services: ProjectRouteServices | undefined,
+    organizationId: string,
+    createdByUserId: string,
+  ) {
+    if (!services) return undefined;
+    try {
+      return await services.projectApiKeys.createDefaultKeyForNewOrganization({
+        organizationId,
+        createdByUserId,
+      });
+    } catch {
+      return undefined;
+    }
+  }
+
   const services = opts.sessionServices;
   if (!services) return app;
 
@@ -187,8 +243,8 @@ export function createProjectRoutes(opts: ActorRouteOptions<ProjectRouteServices
     sessionRoute(c, services, async (user) => {
       const projectId = c.req.param('projectId') ?? '';
       const [apiKeys, gateway] = await Promise.all([
-        services.projectApiKeys.listForUser(user, projectId),
-        services.gateway.getForUser(user, projectId),
+        services.projectApiKeys.listForProjectUser(user, projectId),
+        services.gateway.getForProjectUser(user, projectId),
       ]);
       return c.json({
         maskedApiKey: apiKeys[0]?.maskedSecretKey ?? '',

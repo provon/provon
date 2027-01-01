@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
-  defaultCheckRuleConfiguration,
-  hashBuiltinCheckRuleId,
-  type CheckRule,
-  type CheckRuleKey,
-} from '@provon/checks/rules/definitions';
+  defaultGuideConfiguration,
+  hashBuiltinGuideId,
+  type Guide,
+  type GuideKey,
+} from '@provon/guides/definitions';
 import {
   createRuleConfigDraft,
   createRuleEditor,
@@ -14,18 +14,18 @@ import {
   validateRuleConfigDraft,
 } from './rule-config-draft';
 
-function rule(key: CheckRuleKey): CheckRule {
+function rule(key: GuideKey): Guide {
   return {
-    id: hashBuiltinCheckRuleId('project-1', key),
+    id: hashBuiltinGuideId('org-1', key),
     key,
     name: key,
     description: key,
     status: 'enabled',
-    configuration: defaultCheckRuleConfiguration(key),
+    configuration: defaultGuideConfiguration(key),
   };
 }
 
-describe('check rule config draft', () => {
+describe('guide config draft', () => {
   it('round-trips every built-in configuration without becoming dirty', () => {
     for (const key of [
       'file-naming',
@@ -68,6 +68,33 @@ describe('check rule config draft', () => {
     expect(draftToConfiguration(checkRule, editor.draft)).toMatchObject({
       key: 'docs-terminology',
       terms: [{ prefer: 'Provon', avoid: ['provon app', 'provon-cli'] }],
+    });
+  });
+
+  it('validates and round-trips a custom guide configuration', () => {
+    const custom: Guide = {
+      id: 'gudfcustomguide01',
+      key: 'custom',
+      name: 'Release notes',
+      description: 'Summarize user-visible changes.',
+      status: 'enabled',
+      configuration: {
+        key: 'custom',
+        title: 'Release notes',
+        instruction: 'Summarize user-visible changes.',
+        include: ['docs/**/*.md'],
+        exclude: [],
+      },
+    };
+    const draft = createRuleConfigDraft(custom);
+    expect(draftToConfiguration(custom, draft)).toEqual(custom.configuration);
+    expect(validateRuleConfigDraft(custom, draft)).toEqual({});
+
+    draft.title = '';
+    draft.instruction = '';
+    expect(validateRuleConfigDraft(custom, draft)).toMatchObject({
+      title: expect.any(String),
+      instruction: expect.any(String),
     });
   });
 });

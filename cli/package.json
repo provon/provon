@@ -2,7 +2,7 @@
   "name": "@provon/cli",
   "version": "0.0.2",
   "private": false,
-  "description": "Command-line interface for Provon: agent traces, project check rules, and guard/trace hook setup.",
+  "description": "Command-line interface for Provon: agent traces, organization guides, and guard/trace hook setup.",
   "license": "MIT",
   "type": "module",
   "bin": {

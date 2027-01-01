@@ -7,7 +7,6 @@ const config: Config = {
   apiOrigin: 'https://api.provon.dev',
   apiKey: '',
   apiKeyEnv: 'PROVON_API_KEY',
-  projectId: '',
   mode: 'observe',
   guardEnabled: true,
   traceEnabled: true,
@@ -81,7 +80,7 @@ describe('apply', () => {
 
     expect(context.context).toHaveBeenCalledTimes(2);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:memory', 'provon:checks']);
+    expect(names).toEqual(['provon:memory', 'provon:guides']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 
@@ -93,7 +92,7 @@ describe('apply', () => {
 
     expect(context.context).toHaveBeenCalledTimes(1);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:checks']);
+    expect(names).toEqual(['provon:guides']);
     expect(listeners.has('agent/pre-step')).toBe(true);
     expect(pendingInjects).toHaveLength(0);
   });
@@ -137,7 +136,7 @@ describe('apply', () => {
 
     expect(context.context).toHaveBeenCalledTimes(2);
     const names = context.context.mock.calls.map((call) => (call[0] as { name: string }).name);
-    expect(names).toEqual(['provon:memory', 'provon:checks']);
+    expect(names).toEqual(['provon:memory', 'provon:guides']);
     expect(listeners.has('agent/pre-step')).toBe(true);
   });
 

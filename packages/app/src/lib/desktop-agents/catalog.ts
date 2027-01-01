@@ -23,7 +23,7 @@ const definitionsById = new Map(DESKTOP_AGENTS.map((agent) => [agent.id, agent])
 
 export interface ConnectedDesktopAgent {
   definition: DesktopAgentDefinition;
-  projectId: string | null;
+  organizationId: string | null;
 }
 
 export interface DesktopAgentsChipSummary {
@@ -52,13 +52,13 @@ export function desktopAgentsChipSummary(
   for (const definition of DESKTOP_AGENTS) {
     const connection = byAgent.get(definition.id);
     if (!connection) continue;
-    ordered.push({ definition, projectId: connection.projectId });
+    ordered.push({ definition, organizationId: connection.organizationId });
     byAgent.delete(definition.id);
   }
   for (const connection of byAgent.values()) {
     ordered.push({
       definition: desktopAgentDefinition(connection.agent),
-      projectId: connection.projectId,
+      organizationId: connection.organizationId,
     });
   }
   const visible = ordered.slice(0, limit);

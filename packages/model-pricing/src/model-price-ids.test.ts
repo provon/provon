@@ -2,8 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   createPricingTierId,
   createPricingTierPriceId,
-  createProjectCustomModelPriceId,
-  createProjectModelPriceOverrideId,
+  createOrgCustomModelPriceId,
+  createOrgModelPriceOverrideId,
 } from './model-price-ids.js';
 
 /** Fixed test timestamp: 2025-01-01T00:00:00Z. */
@@ -24,11 +24,11 @@ function fixedOptions() {
 
 describe('Model-pricing identity IDs: fixed vector', () => {
   it('mpmd project custom price reproduces byte-for-byte', () => {
-    expect(createProjectCustomModelPriceId(fixedOptions())).toBe(`mpmd${FIXED_BODY}`);
+    expect(createOrgCustomModelPriceId(fixedOptions())).toBe(`mpmd${FIXED_BODY}`);
   });
 
   it('mpov project override reproduces byte-for-byte', () => {
-    expect(createProjectModelPriceOverrideId(fixedOptions())).toBe(`mpov${FIXED_BODY}`);
+    expect(createOrgModelPriceOverrideId(fixedOptions())).toBe(`mpov${FIXED_BODY}`);
   });
 
   it('mptr pricing tier reproduces byte-for-byte', () => {
@@ -40,15 +40,15 @@ describe('Model-pricing identity IDs: fixed vector', () => {
   });
 
   it('first 12 hex chars encode the millisecond timestamp', () => {
-    const id = createProjectModelPriceOverrideId(fixedOptions());
+    const id = createOrgModelPriceOverrideId(fixedOptions());
     expect(id.slice(4, 16)).toBe(FIXED_NOW_MS.toString(16).padStart(12, '0'));
   });
 });
 
 describe('Default runtime path (UUIDv7 layout shared by Node and Workers)', () => {
   const factories = [
-    ['createProjectCustomModelPriceId', createProjectCustomModelPriceId, 'mpmd'],
-    ['createProjectModelPriceOverrideId', createProjectModelPriceOverrideId, 'mpov'],
+    ['createOrgCustomModelPriceId', createOrgCustomModelPriceId, 'mpmd'],
+    ['createOrgModelPriceOverrideId', createOrgModelPriceOverrideId, 'mpov'],
     ['createPricingTierId', createPricingTierId, 'mptr'],
     ['createPricingTierPriceId', createPricingTierPriceId, 'mppr'],
   ] as const;
@@ -82,7 +82,7 @@ describe('Default runtime path (UUIDv7 layout shared by Node and Workers)', () =
 
   it('top 48 bits encode a millisecond timestamp near mint time', () => {
     const before = Date.now();
-    const body = createProjectCustomModelPriceId().slice(4);
+    const body = createOrgCustomModelPriceId().slice(4);
     const after = Date.now();
     const timeMs = Number.parseInt(body.slice(0, 12), 16);
     expect(timeMs).toBeGreaterThanOrEqual(before);

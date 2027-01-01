@@ -6,7 +6,9 @@
   import { apiClient } from '$lib/api/browser-client';
   import { getProjectSetupStatus } from '$lib/api/projects';
   import { getDesktopHost } from '$lib/desktop-host';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { page } from '$app/state';
+  import { organizationSlugForProject, workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import type { WorkspaceSummary } from '@provon/api/workbench/api-types';
   import Check from '@lucide/svelte/icons/check';
   import Copy from '@lucide/svelte/icons/copy';
   import ShieldCheck from '@lucide/svelte/icons/shield-check';
@@ -55,11 +57,22 @@
   let endpointCopyResetTimer: ReturnType<typeof setTimeout> | undefined;
   let statusLoadPromise: Promise<void> | undefined;
 
-  const apiKeysHref = $derived(workspaceProjectRoutes.apiKeys(projectId));
+  const organizationSlug = $derived(
+    organizationSlugForProject(
+      (page.data as { workspace?: WorkspaceSummary | null }).workspace,
+      projectId,
+    ),
+  );
+  const apiKeysHref = $derived(
+    organizationSlug ? workspaceOrganizationRoutes.apiKeys(organizationSlug) : null,
+  );
   const effectiveMaskedApiKey = $derived(maskedApiKey ?? loadedMaskedApiKey);
   const effectiveStatusChecks = $derived(
     statusChecks ?? [
-      apiKeySetupCheck(effectiveMaskedApiKey, { label: 'API key', href: apiKeysHref }),
+      apiKeySetupCheck(
+        effectiveMaskedApiKey,
+        apiKeysHref ? { label: 'API key', href: apiKeysHref } : undefined,
+      ),
       ...(projectActivatedAt !== undefined ? [projectTrafficSetupCheck(projectActivatedAt)] : []),
     ],
   );

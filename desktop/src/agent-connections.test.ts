@@ -11,6 +11,7 @@ import {
   listConnections,
   listDesktopManagedAgents,
   listLocalAgentConnections,
+  syncDeviceAgentConnections,
   type ConnectionDeps,
   type HookAgentStatus,
   type HookEditionStatus,
@@ -19,7 +20,9 @@ import { ConnectionStateStore } from './connection-state.js';
 
 interface KeyRecord {
   id: string;
-  projectId: string;
+  organizationId: string;
+  scope: 'org';
+  projectId: null;
   name: string;
   secretKey: string;
   capabilities: string[];
@@ -34,7 +37,7 @@ afterEach(async () => {
 interface DshProfileFixture {
   profile: string;
   installed: boolean;
-  projectId: string | null;
+  orgId: string | null;
   apiOrigin: string | null;
   keyConfigured: boolean;
   configPath: string;
@@ -74,6 +77,11 @@ async function fixture(
   );
   const cliConfigPath = join(root, 'cloud-cli', 'config.json');
   const stateStore = new ConnectionStateStore(join(root, 'agent-connections.json'));
+  const organizations = [
+    { id: 'org1', slug: 'org', name: 'Org', kind: 'standard', role: 'OWNER' },
+    { id: 'org2', slug: 'other', name: 'Other Org', kind: 'standard', role: 'OWNER' },
+  ];
+
   const dshProfiles = new Map<string, DshProfileFixture>();
   for (const profile of options.dshProfiles ?? []) {
     const dir = join(root, 'dsh', 'profiles', profile);
@@ -82,7 +90,7 @@ async function fixture(
     const entry: DshProfileFixture = {
       profile,
       installed,
-      projectId: installed ? 'p1' : null,
+      orgId: installed ? 'org1' : null,
       apiOrigin: installed ? 'https://api.provon.test' : null,
       keyConfigured: installed,
       configPath: join(dir, 'cordis.patch.yml'),
@@ -105,7 +113,7 @@ async function fixture(
     await writeFile(
       entry.configPath,
       installed
-        ? '- id: provon\n  config:\n    apiKey: sk_existing\n    apiOrigin: https://api.provon.test\n    projectId: p1\n'
+        ? '- id: provon\n  config:\n    apiKey: sk_existing\n    apiOrigin: https://api.provon.test\n    orgId: org1\n'
         : '[]\n',
     );
     dshProfiles.set(profile, entry);
@@ -114,10 +122,18 @@ async function fixture(
   const files = new Map<string, string>();
   const detected = new Set(['claude-code', 'codex']);
   const keys = new Map<string, KeyRecord>();
+  const keyRequests: Array<{ organizationId: string; body: Record<string, unknown> }> = [];
   const revoked: string[] = [];
+  const connectionReports: Array<{
+    keyId: string;
+    device_id: string;
+    deviceName: string;
+    agents: string[];
+  }> = [];
   let creations = 0;
   let nextKey = 1;
   const calls: string[][] = [];
+  const invocations: Array<{ args: string[]; env: Record<string, string> }> = [];
 
   const dshStatus = () => {
     const profiles = [...dshProfiles.values()].sort((a, b) => a.profile.localeCompare(b.profile));
@@ -135,7 +151,7 @@ async function fixture(
       bundleInstalled: selected?.installed ?? false,
       keyConfigured: selected?.keyConfigured ?? false,
       apiOrigin: selected?.apiOrigin ?? null,
-      projectId: selected?.projectId ?? null,
+      orgId: selected?.orgId ?? null,
       mode: selected?.installed ? 'protect' : null,
       guardFailMode: null,
       profileStatuses: profiles.map((entry) => ({
@@ -143,7 +159,7 @@ async function fixture(
         bundleInstalled: entry.installed,
         keyConfigured: entry.keyConfigured,
         apiOrigin: entry.apiOrigin,
-        projectId: entry.projectId,
+        orgId: entry.orgId,
         mode: entry.installed ? 'protect' : null,
         guardFailMode: null,
         configPath: entry.configPath,
@@ -156,45 +172,61 @@ async function fixture(
   const api = async (path: string, init?: RequestInit): Promise<Response> => {
     if (path === '/v1/workspace') {
       if (options.signedOut) return new Response('{"error":"unauthorized"}', { status: 401 });
-      return Response.json({
-        organizations: [{ id: 'org1', slug: 'org', name: 'Org', kind: 'standard', role: 'OWNER' }],
-        projects: [
-          { id: 'p1', slug: 'alpha', name: 'Alpha', organizationId: 'org1', role: 'OWNER' },
-          { id: 'p2', slug: 'beta', name: 'Beta', organizationId: 'org1', role: 'OWNER' },
-        ],
-      });
+      return Response.json({ organizations });
     }
-    const listMatch = /^\/v1\/projects\/([^/]+)\/api-keys$/.exec(path);
+    if (path === '/v1/agent-connections' && init?.method === 'PUT') {
+      const authorization = new Headers(init.headers).get('authorization');
+      const key = [...keys.values()].find((entry) => authorization === `Bearer ${entry.secretKey}`);
+      if (!key) return new Response(null, { status: 401 });
+      const payload = JSON.parse(String(init.body)) as {
+        device_id: string;
+        deviceName: string;
+        agents: string[];
+      };
+      connectionReports.push({ keyId: key.id, ...payload });
+      return new Response(null, { status: 204 });
+    }
+    const listMatch = /^\/v1\/organizations\/([^/]+)\/api-keys$/.exec(path);
     if (listMatch) {
-      const projectId = decodeURIComponent(listMatch[1]!);
+      const organizationId = decodeURIComponent(listMatch[1]!);
       if (init?.method === 'POST') {
         creations += 1;
         const id = `key_${nextKey++}`;
-        const body = JSON.parse(String(init.body)) as {
-          name?: string;
-          capabilities?: string[];
-        };
+        const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+        keyRequests.push({ organizationId, body });
         const record: KeyRecord = {
           id,
-          projectId,
-          name: body.name ?? 'Desktop Agent Hooks',
+          organizationId,
+          scope: 'org',
+          projectId: null,
+          name: typeof body.name === 'string' ? body.name : 'Desktop Agent Hooks',
           secretKey: `secret_${id}`,
-          capabilities: body.capabilities ?? [],
+          capabilities: Array.isArray(body.capabilities) ? (body.capabilities as string[]) : [],
         };
         keys.set(id, record);
         if (options.invalidCreatedKey) {
-          return Response.json({ id, projectId, name: record.name });
+          return Response.json({ id, organizationId, scope: 'org', name: record.name });
         }
         return Response.json(record, { status: 201 });
       }
+      const organization = organizations.find((entry) => entry.id === organizationId);
       return Response.json({
-        project: { id: projectId, organizationId: 'org1', name: projectId, role: 'OWNER' },
-        apiKeys: [...keys.values()].filter((key) => key.projectId === projectId),
+        organization: {
+          id: organizationId,
+          name: organization?.name ?? organizationId,
+          role: 'OWNER',
+        },
+        apiKeys: [...keys.values()].filter((key) => key.organizationId === organizationId),
       });
     }
-    const deleteMatch = /^\/v1\/projects\/([^/]+)\/api-keys\/([^/]+)$/.exec(path);
+    const deleteMatch = /^\/v1\/organizations\/([^/]+)\/api-keys\/([^/]+)$/.exec(path);
     if (deleteMatch && init?.method === 'DELETE') {
+      const organizationId = decodeURIComponent(deleteMatch[1]!);
       const id = decodeURIComponent(deleteMatch[2]!);
+      const key = keys.get(id);
+      if (!key || key.organizationId !== organizationId) {
+        return new Response('{}', { status: 404 });
+      }
       keys.delete(id);
       revoked.push(id);
       return Response.json({ ok: true });
@@ -204,15 +236,25 @@ async function fixture(
 
   const statusAgents = (): HookAgentStatus[] => {
     const hookInstallation = (path: string) => {
-      let binding: { projectId: string; apiUrl: string | null } | null = null;
+      let binding: {
+        orgId: string | null;
+        apiUrl: string | null;
+      } | null = null;
       const installed = existsSync(path);
       if (installed) {
         const parsed = JSON.parse(readFileSync(path, 'utf8')) as {
-          projectId?: string;
+          org_id?: string | null;
+          orgId?: string | null;
+          api_url?: string | null;
           apiUrl?: string | null;
         };
-        if (parsed.projectId)
-          binding = { projectId: parsed.projectId, apiUrl: parsed.apiUrl ?? null };
+        const orgId = parsed.org_id ?? parsed.orgId ?? null;
+        if (orgId) {
+          binding = {
+            orgId,
+            apiUrl: parsed.api_url ?? parsed.apiUrl ?? null,
+          };
+        }
       }
       return {
         guard: { installed, path },
@@ -278,7 +320,7 @@ async function fixture(
     }
     if (options.withHermes) {
       const content = existsSync(hermesConfigPath) ? readFileSync(hermesConfigPath, 'utf8') : '';
-      const binding = /projectId: (\S+)/.exec(content);
+      const orgBinding = /org_id: (\S+)/.exec(content);
       agents.push({
         agent: 'hermes',
         target: 'hermes',
@@ -286,7 +328,12 @@ async function fixture(
         connectable: true,
         guard: { installed: content.includes('pre_tool_call:'), path: hermesConfigPath },
         trace: { installed: content.includes('pre_llm_call:'), path: hermesConfigPath },
-        binding: binding ? { projectId: binding[1]!, apiUrl: null } : null,
+        binding: orgBinding
+          ? {
+              orgId: orgBinding[1]!,
+              apiUrl: null,
+            }
+          : null,
         editions: [],
         selectedEdition: null,
       });
@@ -306,6 +353,7 @@ async function fixture(
 
   const cli = async <T>(args: string[], env: Record<string, string> = {}): Promise<T> => {
     calls.push(args);
+    invocations.push({ args: [...args], env: { ...env } });
     if (failOn?.({ args, env })) throw new Error('simulated CLI failure');
     if (args[0] === 'plugin' && args[1] === 'status' && args[2] === 'dsh') {
       return { dsh: dshStatus() } as T;
@@ -324,7 +372,7 @@ async function fixture(
       const entry: DshProfileFixture = {
         profile,
         installed: true,
-        projectId: env['PROVON_PROJECT_ID'] ?? null,
+        orgId: env['PROVON_ORG_ID'] ?? null,
         apiOrigin: env['PROVON_API_URL'] ?? null,
         keyConfigured: Boolean(env['PROVON_API_KEY']),
         configPath: join(dir, 'cordis.patch.yml'),
@@ -333,7 +381,14 @@ async function fixture(
       };
       await writeFile(
         entry.configPath,
-        `- id: provon\n  config:\n    apiKey: ${env['PROVON_API_KEY']}\n    apiOrigin: ${entry.apiOrigin}\n    projectId: ${entry.projectId}\n`,
+        [
+          '- id: provon',
+          '  config:',
+          `    apiKey: ${env['PROVON_API_KEY']}`,
+          `    apiOrigin: ${entry.apiOrigin}`,
+          ...(entry.orgId ? [`    orgId: ${entry.orgId}`] : []),
+          '',
+        ].join('\n'),
       );
       await writeFile(
         entry.manifestPath,
@@ -366,7 +421,7 @@ async function fixture(
       const entry = dshProfiles.get(profile);
       if (entry) {
         entry.installed = false;
-        entry.projectId = null;
+        entry.orgId = null;
         entry.apiOrigin = null;
         entry.keyConfigured = false;
         await writeFile(entry.configPath, '[]\n');
@@ -384,7 +439,15 @@ async function fixture(
       const agents = (args[args.indexOf('--agent') + 1] ?? '').split(',').filter(Boolean);
       for (const [index, agent] of agents.entries()) {
         if (agent === 'hermes') {
-          const config = `hooks:\n  pre_tool_call:\n    - command: ${hermesGuardScript}\n  pre_llm_call:\n    - command: ${hermesTraceScript}\nprojectId: ${env['PROVON_PROJECT_ID']}\n`;
+          const config = [
+            'hooks:',
+            '  pre_tool_call:',
+            `    - command: ${hermesGuardScript}`,
+            '  pre_llm_call:',
+            `    - command: ${hermesTraceScript}`,
+            ...(env['PROVON_ORG_ID'] ? [`org_id: ${env['PROVON_ORG_ID']}`] : []),
+            '',
+          ].join('\n');
           await mkdir(dirname(hermesGuardScript), { recursive: true });
           await writeFile(hermesConfigPath, config);
           await writeFile(hermesGuardScript, `guard:${env['PROVON_API_KEY']}\n`, { mode: 0o755 });
@@ -392,15 +455,15 @@ async function fixture(
         } else {
           const path = hookPath(agent, args);
           const content = JSON.stringify({
-            projectId: env['PROVON_PROJECT_ID'],
-            apiKey: env['PROVON_API_KEY'],
-            apiUrl: env['PROVON_API_URL'] ?? null,
+            ...(env['PROVON_ORG_ID'] ? { org_id: env['PROVON_ORG_ID'] } : {}),
+            api_key: env['PROVON_API_KEY'],
+            api_url: env['PROVON_API_URL'] ?? null,
           });
           files.set(path, content);
           await mkdir(dirname(path), { recursive: true });
           await writeFile(path, content);
           if (agent === 'codex') {
-            await writeFile(codexTrustPath, `trusted:${env['PROVON_PROJECT_ID'] ?? ''}\n`);
+            await writeFile(codexTrustPath, `trusted:${env['PROVON_ORG_ID'] ?? ''}\n`);
           }
         }
         if (options.failAfterFirstHook && index === 0)
@@ -429,7 +492,7 @@ async function fixture(
       } as T;
     }
     if (args[0] === 'auth' && args[1] === 'token' && args[2] === 'set') {
-      const projectId = args[args.indexOf('--project') + 1] ?? '';
+      const organizationId = args.includes('--org') ? (args[args.indexOf('--org') + 1] ?? '') : '';
       await mkdir(join(root, 'cloud-cli'), { recursive: true });
       await writeFile(
         cliConfigPath,
@@ -439,8 +502,8 @@ async function fixture(
           profiles: {
             default: {
               apiUrl: env['PROVON_API_URL'],
-              projectId,
-              credential: { type: 'project_api_key', apiKey: env['PROVON_API_KEY'] },
+              organizationId,
+              credential: { type: 'organization_api_key', apiKey: env['PROVON_API_KEY'] },
             },
           },
         }),
@@ -451,8 +514,14 @@ async function fixture(
       await rm(cliConfigPath, { force: true });
       return { removed: true } as T;
     }
+    if (args[0] === 'runner' && args[1] === 'status') {
+      return { deviceId: 'device-local', deviceName: 'test-mac' } as T;
+    }
     if (args[0] === 'runner' && args[1] === 'start') {
       return { started: true, alreadyRunning: false } as T;
+    }
+    if (args[0] === 'runner' && args[1] === 'stop') {
+      return { stopped: true, running: false } as T;
     }
     throw new Error(`unexpected CLI call: ${args.join(' ')}`);
   };
@@ -479,8 +548,11 @@ async function fixture(
     workBuddyInstalledEditions,
     cliConfigPath,
     keys,
+    keyRequests,
+    connectionReports,
     revoked,
     calls,
+    invocations,
     files,
     dshProfiles,
     get creations() {
@@ -493,12 +565,34 @@ async function fixture(
 }
 
 describe('agent connections', () => {
+  it('publishes installed agents on connect and refresh, and removes them on disconnect', async () => {
+    const f = await fixture();
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code', 'codex'] });
+    expect(f.connectionReports.at(-1)).toEqual({
+      keyId: 'key_1',
+      device_id: 'device-local',
+      deviceName: 'test-mac',
+      agents: ['claude-code', 'codex'],
+    });
+
+    await disconnectAgents(f.deps, { organizationRef: 'org', agents: ['codex'] });
+    await syncDeviceAgentConnections(f.deps);
+    expect(f.connectionReports.slice(-2).map(({ agents }) => agents)).toEqual([
+      ['claude-code'],
+      ['claude-code'],
+    ]);
+
+    await disconnectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
+    expect(f.connectionReports.at(-1)?.agents).toEqual([]);
+    expect(f.revoked).toEqual(['key_1']);
+  });
+
   it('revokes a newly created key when the API returns an invalid payload', async () => {
     const f = await fixture({ invalidCreatedKey: true });
 
     await expect(
-      connectAgents(f.deps, { projectRef: 'beta', agents: ['claude-code'] }),
-    ).rejects.toThrow('Provon returned an invalid project key.');
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] }),
+    ).rejects.toThrow('Provon returned an invalid organization key.');
 
     expect(f.keys.size).toBe(0);
     expect(f.revoked).toEqual(['key_1']);
@@ -506,27 +600,34 @@ describe('agent connections', () => {
 
   it('grants tasks:run on the device key and starts the bundled task runner after connecting', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
 
     const key = [...f.keys.values()][0]!;
+    expect(key).toMatchObject({ organizationId: 'org1', scope: 'org', projectId: null });
     expect(key.capabilities).toEqual([
       'guard:invoke',
       'telemetry:ingest',
       'tasks:run',
       'memory:read',
       'memory:write',
-      'checks:read',
+      'guides:read',
+    ]);
+    expect(f.keyRequests).toEqual([
+      expect.objectContaining({
+        organizationId: 'org1',
+        body: expect.objectContaining({ scope: 'org' }),
+      }),
     ]);
     expect(f.calls).toContainEqual(['runner', 'start']);
   });
 
   it('replaces a stored device key that lacks tasks:run', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
     const legacyKey = [...f.keys.values()][0]!;
     legacyKey.capabilities = ['guard:invoke', 'telemetry:ingest'];
 
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
     expect(f.creations).toBe(2);
     const replacement = [...f.keys.values()].find((key) => key.id !== legacyKey.id);
     expect(replacement?.capabilities).toEqual([
@@ -535,23 +636,33 @@ describe('agent connections', () => {
       'tasks:run',
       'memory:read',
       'memory:write',
-      'checks:read',
+      'guides:read',
     ]);
     const state = await f.deps.stateStore.read();
-    expect(state.keys.p2?.keyId).toBe(replacement?.id);
+    expect(state.keys.org1?.keyId).toBe(replacement?.id);
   });
 
-  it('connects selected agents, reuses keys, and keeps per-agent bindings', async () => {
+  it('connects selected agents once to the organization and reuses the org key across organization references', async () => {
     const f = await fixture();
     const first = await connectAgents(f.deps, {
-      projectRef: 'beta',
+      organizationRef: 'org',
       agents: ['claude-code', 'codex'],
     });
     expect(f.creations).toBe(1);
-    expect(first.project).toMatchObject({ id: 'p2', name: 'Beta', organizationName: 'Org' });
+    expect(first.organization).toMatchObject({ id: 'org1', slug: 'org', name: 'Org' });
     expect(first.agents).toEqual([
-      expect.objectContaining({ agent: 'claude-code', installed: true, projectId: 'p2' }),
-      expect.objectContaining({ agent: 'codex', installed: true, projectId: 'p2' }),
+      expect.objectContaining({
+        agent: 'claude-code',
+        installed: true,
+        organizationId: 'org1',
+        apiUrl: 'https://api.provon.test',
+      }),
+      expect.objectContaining({
+        agent: 'codex',
+        installed: true,
+        organizationId: 'org1',
+        apiUrl: 'https://api.provon.test',
+      }),
       expect.objectContaining({
         agent: 'deepseek-harness',
         presence: 'not-found',
@@ -563,42 +674,89 @@ describe('agent connections', () => {
     expect(first.agents.find((agent) => agent.agent === 'claude-code')?.configPath).toBe(
       f.claudePath,
     );
-    expect(JSON.parse(await readFile(f.claudePath, 'utf8'))).toMatchObject({ projectId: 'p2' });
-    expect(JSON.parse(await readFile(f.codexPath, 'utf8'))).toMatchObject({ projectId: 'p2' });
-    expect(JSON.parse(await readFile(f.cliConfigPath, 'utf8')).profiles.default.projectId).toBe(
-      'p2',
+    const claudeConfig = JSON.parse(await readFile(f.claudePath, 'utf8')) as Record<
+      string,
+      unknown
+    >;
+    expect(claudeConfig).toMatchObject({
+      org_id: 'org1',
+      api_key: 'secret_key_1',
+      api_url: 'https://api.provon.test',
+    });
+    expect(claudeConfig).not.toHaveProperty('project_id');
+    expect(JSON.parse(await readFile(f.codexPath, 'utf8'))).toMatchObject({ org_id: 'org1' });
+    expect(f.calls).toContainEqual(['auth', 'token', 'set', '--org', 'org1']);
+    const cliProfile = JSON.parse(await readFile(f.cliConfigPath, 'utf8')).profiles.default;
+    expect(cliProfile).toMatchObject({ organizationId: 'org1' });
+    expect(cliProfile).not.toHaveProperty('projectId');
+    const state = await f.deps.stateStore.read();
+    expect(state.agents.sort()).toEqual(['claude-code', 'codex']);
+    expect(state.keys.org1).toMatchObject({ keyId: 'key_1', secret: 'secret_key_1' });
+    const hookInstall = f.invocations.find(
+      ({ args }) => args[0] === 'hook' && args[1] === 'install',
     );
-    expect((await f.deps.stateStore.read()).agents.sort()).toEqual(['claude-code', 'codex']);
+    expect(hookInstall?.env).toMatchObject({
+      PROVON_ORG_ID: 'org1',
+      PROVON_API_KEY: 'secret_key_1',
+      PROVON_API_URL: 'https://api.provon.test',
+    });
+    expect(hookInstall?.env).not.toHaveProperty('PROVON_PROJECT_ID');
 
-    const again = await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    const shared = await connectAgents(f.deps, { organizationRef: 'org1', agents: ['codex'] });
     expect(f.creations).toBe(1);
-    expect(again.agents.find((agent) => agent.agent === 'claude-code')?.projectId).toBe('p2');
+    expect(shared.organization).toMatchObject({ id: 'org1', slug: 'org', name: 'Org' });
+    expect(shared.agents.find((agent) => agent.agent === 'codex')).toMatchObject({
+      organizationId: 'org1',
+    });
+    expect(f.calls).toContainEqual(['auth', 'token', 'set', '--org', 'org1']);
+    expect(JSON.parse(await readFile(f.cliConfigPath, 'utf8')).profiles.default).toMatchObject({
+      organizationId: 'org1',
+    });
+
+    const again = await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
+    expect(f.creations).toBe(1);
+    expect(again.agents.find((agent) => agent.agent === 'claude-code')?.organizationId).toBe(
+      'org1',
+    );
   });
 
-  it('keeps the old key while another agent still reports to that project', async () => {
+  it('keeps the old key while another agent still reports to that organization', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code', 'codex'] });
-    const oldKey = [...f.keys.values()].find((key) => key.projectId === 'p2')!;
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code', 'codex'] });
+    const oldKey = [...f.keys.values()].find((key) => key.organizationId === 'org1')!;
 
-    const switched = await connectAgents(f.deps, { projectRef: 'p1', agents: ['claude-code'] });
-    expect(switched.agents.find((agent) => agent.agent === 'claude-code')?.projectId).toBe('p1');
-    expect(switched.agents.find((agent) => agent.agent === 'codex')?.projectId).toBe('p2');
+    const switched = await connectAgents(f.deps, {
+      organizationRef: 'other',
+      agents: ['claude-code'],
+    });
+    expect(f.creations).toBe(2);
+    expect(switched.organization).toMatchObject({ id: 'org2', slug: 'other', name: 'Other Org' });
+    expect(switched.agents.find((agent) => agent.agent === 'claude-code')?.organizationId).toBe(
+      'org2',
+    );
+    expect(switched.agents.find((agent) => agent.agent === 'codex')?.organizationId).toBe('org1');
     expect(f.keys.has(oldKey.id)).toBe(true);
+    let state = await f.deps.stateStore.read();
+    expect(state.keys.org1?.keyId).toBe(oldKey.id);
+    expect(state.keys.org2).toBeDefined();
 
-    const allOnAlpha = await connectAgents(f.deps, { projectRef: 'p1', agents: ['codex'] });
+    const allOnOther = await connectAgents(f.deps, { organizationRef: 'org2', agents: ['codex'] });
     expect(
-      allOnAlpha.agents
+      allOnOther.agents
         .filter((agent) => agent.agent !== 'deepseek-harness')
-        .every((agent) => agent.projectId === 'p1'),
+        .every((agent) => agent.organizationId === 'org2'),
     ).toBe(true);
     expect(f.keys.has(oldKey.id)).toBe(false);
     expect(f.revoked).toContain(oldKey.id);
+    state = await f.deps.stateStore.read();
+    expect(state.keys.org1).toBeUndefined();
+    expect(state.keys.org2).toBeDefined();
   });
 
-  it('rolls back local files and the new key when the profile write fails', async () => {
+  it('rolls back local files and the new organization key when the profile write fails', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['claude-code', 'codex'] });
-    const alphaKey = [...f.keys.values()].find((key) => key.projectId === 'p1')!;
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code', 'codex'] });
+    const alphaKey = [...f.keys.values()].find((key) => key.organizationId === 'org1')!;
     const claudeBefore = await readFile(f.claudePath, 'utf8');
     const codexBefore = await readFile(f.codexPath, 'utf8');
     const configBefore = await readFile(f.cliConfigPath, 'utf8');
@@ -606,7 +764,7 @@ describe('agent connections', () => {
 
     f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token' && args[2] === 'set');
     await expect(
-      connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] }),
+      connectAgents(f.deps, { organizationRef: 'other', agents: ['claude-code'] }),
     ).rejects.toThrow(/previous connection was kept/);
 
     expect(await readFile(f.claudePath, 'utf8')).toBe(claudeBefore);
@@ -614,21 +772,22 @@ describe('agent connections', () => {
     expect(await readFile(f.cliConfigPath, 'utf8')).toBe(configBefore);
     expect(await readFile(f.deps.stateStore.filePath, 'utf8')).toBe(stateBefore);
     expect(f.keys.has(alphaKey.id)).toBe(true);
-    expect([...f.keys.values()].filter((key) => key.projectId === 'p2')).toHaveLength(0);
+    expect([...f.keys.values()].filter((key) => key.organizationId === 'org2')).toHaveLength(0);
     expect(f.revoked).toHaveLength(1);
 
-    const after = await listConnections(f.deps, 'alpha');
+    const after = await listConnections(f.deps, 'org');
+    expect(after.organization).toMatchObject({ id: 'org1', slug: 'org', name: 'Org' });
     expect(
       after.agents
         .filter((agent) => agent.agent !== 'deepseek-harness')
-        .every((agent) => agent.projectId === 'p1'),
+        .every((agent) => agent.organizationId === 'org1'),
     ).toBe(true);
   });
 
   it('restores files when hook install fails partway through', async () => {
     const f = await fixture({ failAfterFirstHook: true });
     await expect(
-      connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code', 'codex'] }),
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code', 'codex'] }),
     ).rejects.toThrow(/partial hook install failure/);
     expect(existsSync(f.claudePath)).toBe(false);
     expect(existsSync(f.codexPath)).toBe(false);
@@ -638,28 +797,35 @@ describe('agent connections', () => {
 
   it('disconnects per agent, clears the profile, and revokes unreferenced keys', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code', 'codex'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code', 'codex'] });
     const key = [...f.keys.values()][0]!;
 
     const afterOne = await disconnectAgents(f.deps, { agents: ['claude-code'] });
     expect(afterOne.agents.find((agent) => agent.agent === 'claude-code')?.installed).toBe(false);
-    expect(afterOne.agents.find((agent) => agent.agent === 'codex')?.installed).toBe(true);
+    const codex = afterOne.agents.find((agent) => agent.agent === 'codex');
+    expect(codex?.installed).toBe(true);
+    expect(codex?.organizationId).toBe('org1');
     expect(f.keys.has(key.id)).toBe(true);
-    expect(JSON.parse(await readFile(f.cliConfigPath, 'utf8')).profiles.default.projectId).toBe(
-      'p2',
-    );
+    expect(f.calls.filter(([command]) => command === 'runner').at(-1)).toEqual(['runner', 'start']);
+    const cliProfile = JSON.parse(await readFile(f.cliConfigPath, 'utf8')).profiles.default;
+    expect(cliProfile).toMatchObject({ organizationId: 'org1' });
+    expect(cliProfile).not.toHaveProperty('projectId');
 
-    const afterAll = await disconnectAgents(f.deps, { agents: ['codex'], projectRef: 'beta' });
+    const afterAll = await disconnectAgents(f.deps, {
+      agents: ['codex'],
+      organizationRef: 'org',
+    });
     expect(afterAll.agents.every((agent) => !agent.installed)).toBe(true);
-    expect(afterAll.project).toMatchObject({ id: 'p2', name: 'Beta' });
+    expect(afterAll.organization).toMatchObject({ id: 'org1', slug: 'org', name: 'Org' });
     expect(f.keys.has(key.id)).toBe(false);
     expect(f.revoked).toContain(key.id);
     await expect(readFile(f.cliConfigPath, 'utf8')).rejects.toThrow();
+    expect(f.calls.filter(([command]) => command === 'runner').at(-1)).toEqual(['runner', 'stop']);
   });
 
   it('clears the CLI profile and tracked device keys after disconnecting managed agents', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
     const key = [...f.keys.values()][0]!;
     expect(await listDesktopManagedAgents(f.deps)).toEqual(['claude-code']);
 
@@ -675,9 +841,9 @@ describe('agent connections', () => {
 
   it('keeps device keys still referenced by terminal-installed hooks on sign out', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
     const key = [...f.keys.values()][0]!;
-    await writeFile(f.codexPath, JSON.stringify({ projectId: 'p2', apiUrl: null }));
+    await writeFile(f.codexPath, JSON.stringify({ org_id: 'org1', api_url: null }));
 
     await disconnectAgents(f.deps, { agents: ['claude-code'] });
     await clearDesktopCredentials(f.deps);
@@ -687,7 +853,7 @@ describe('agent connections', () => {
     expect(existsSync(f.codexPath)).toBe(true);
     const state = await f.deps.stateStore.read();
     expect(state.agents).toEqual([]);
-    expect(state.keys.p2).toEqual({
+    expect(state.keys.org1).toEqual({
       keyId: key.id,
       secret: key.secretKey,
       name: 'Desktop Agent Hooks (test-mac)',
@@ -697,15 +863,17 @@ describe('agent connections', () => {
 
   it('connects and disconnects newly supported hook agents such as Hermes', async () => {
     const f = await fixture({ withHermes: true });
-    const view = await connectAgents(f.deps, { projectRef: 'p2', agents: ['hermes'] });
+    const view = await connectAgents(f.deps, { organizationRef: 'org', agents: ['hermes'] });
     expect(f.calls).toContainEqual(['hook', 'install', '--agent', 'hermes']);
     expect(view.agents.find((agent) => agent.agent === 'hermes')).toMatchObject({
       presence: 'installed',
       connectable: true,
       installed: true,
-      projectId: 'p2',
+      organizationId: 'org1',
     });
-    expect(await readFile(f.hermesConfigPath, 'utf8')).toContain('projectId: p2');
+    const config = await readFile(f.hermesConfigPath, 'utf8');
+    expect(config).toContain('org_id: org1');
+    expect(config).not.toContain('project_id');
     expect(existsSync(f.hermesGuardScript)).toBe(true);
     expect(existsSync(f.hermesTraceScript)).toBe(true);
 
@@ -723,9 +891,9 @@ describe('agent connections', () => {
     await writeFile(f.hermesGuardScript, 'old-guard\n');
 
     f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token' && args[2] === 'set');
-    await expect(connectAgents(f.deps, { projectRef: 'p2', agents: ['hermes'] })).rejects.toThrow(
-      /previous connection was kept/,
-    );
+    await expect(
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['hermes'] }),
+    ).rejects.toThrow(/previous connection was kept/);
 
     expect(await readFile(f.hermesConfigPath, 'utf8')).toBe('old-config\n');
     expect(await readFile(f.hermesGuardScript, 'utf8')).toBe('old-guard\n');
@@ -735,17 +903,17 @@ describe('agent connections', () => {
 
   it('restores the Codex trust config when a switch fails', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['codex'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['codex'] });
     const trustedBefore = await readFile(f.codexTrustPath, 'utf8');
-    expect(trustedBefore).toContain('p1');
+    expect(trustedBefore).toContain('org1');
 
     f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token' && args[2] === 'set');
-    await expect(connectAgents(f.deps, { projectRef: 'p2', agents: ['codex'] })).rejects.toThrow(
-      /previous connection was kept/,
-    );
+    await expect(
+      connectAgents(f.deps, { organizationRef: 'other', agents: ['codex'] }),
+    ).rejects.toThrow(/previous connection was kept/);
 
     expect(await readFile(f.codexTrustPath, 'utf8')).toBe(trustedBefore);
-    expect(await readFile(f.codexPath, 'utf8')).toContain('"projectId":"p1"');
+    expect(await readFile(f.codexPath, 'utf8')).toContain('"org_id":"org1"');
   });
 
   it('keeps an already installed DeepSeek Harness profile when a switch fails', async () => {
@@ -753,7 +921,7 @@ describe('agent connections', () => {
     f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token' && args[2] === 'set');
     await expect(
       connectAgents(f.deps, {
-        projectRef: 'p2',
+        organizationRef: 'org',
         agents: ['deepseek-harness'],
         profiles: { 'deepseek-harness': 'web' },
       }),
@@ -761,14 +929,16 @@ describe('agent connections', () => {
 
     expect(f.calls).not.toContainEqual(['plugin', 'uninstall', 'dsh', '--dsh-profile', 'web']);
     expect(f.dshProfiles.get('web')?.installed).toBe(true);
-    expect(await readFile(f.dshProfiles.get('web')!.configPath, 'utf8')).toContain('projectId: p1');
+    const config = await readFile(f.dshProfiles.get('web')!.configPath, 'utf8');
+    expect(config).toContain('apiKey: sk_existing');
+    expect(config).toContain('orgId: org1');
     expect(f.keys.size).toBe(0);
   });
 
   it('reinstalls a DeepSeek Harness profile when a disconnect rollback runs', async () => {
     const f = await fixture({ dshProfiles: ['web'], dshInstalled: ['web'] });
     await connectAgents(f.deps, {
-      projectRef: 'p2',
+      organizationRef: 'org',
       agents: ['deepseek-harness'],
       profiles: { 'deepseek-harness': 'web' },
     });
@@ -781,30 +951,29 @@ describe('agent connections', () => {
     ).rejects.toThrow(/previous connection was kept/);
 
     expect(f.dshProfiles.get('web')?.installed).toBe(true);
-    expect(await readFile(f.dshProfiles.get('web')!.configPath, 'utf8')).toContain('projectId: p2');
-    expect(await readFile(f.dshProfiles.get('web')!.configPath, 'utf8')).toContain(
-      'apiKey: secret_key_1',
-    );
+    const config = await readFile(f.dshProfiles.get('web')!.configPath, 'utf8');
+    expect(config).toContain('orgId: org1');
+    expect(config).toContain('apiKey: secret_key_1');
     expect((await f.deps.stateStore.read()).agents).toEqual(['deepseek-harness']);
     expect(f.keys.size).toBe(1);
   });
 
   it('reports a signed-out workspace without surfacing a raw API error', async () => {
     const f = await fixture({ signedOut: true });
-    const view = await listConnections(f.deps, 'alpha');
+    const view = await listConnections(f.deps, 'org');
     expect(view.signedOut).toBe(true);
-    expect(view.project).toBeNull();
+    expect(view.organization).toBeNull();
     expect(view.workspaceError).toBeNull();
     await expect(
-      connectAgents(f.deps, { projectRef: 'alpha', agents: ['claude-code'] }),
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] }),
     ).rejects.toThrow('Sign in to Provon to connect agents.');
   });
 
   it('tracks only desktop-installed agents for sign-out cleanup', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
     // Hooks installed from a terminal are present on disk but not owned by the app.
-    await writeFile(f.codexPath, JSON.stringify({ projectId: 'p1', apiUrl: null }));
+    await writeFile(f.codexPath, JSON.stringify({ org_id: 'org1', api_url: null }));
     expect(await listDesktopManagedAgents(f.deps)).toEqual(['claude-code']);
     expect((await f.deps.stateStore.read()).agents).toEqual(['claude-code']);
 
@@ -816,61 +985,70 @@ describe('agent connections', () => {
 
   it('lists DeepSeek Harness profiles and connects through the plugin surface', async () => {
     const f = await fixture({ dshProfiles: ['desktop', 'web'], dshInstalled: ['web'] });
-    const listed = await listConnections(f.deps, 'alpha');
+    const listed = await listConnections(f.deps, 'org');
     const dsh = listed.agents.find((agent) => agent.agent === 'deepseek-harness');
     expect(dsh).toMatchObject({
       presence: 'installed',
       connectable: true,
       installed: true,
-      projectId: 'p1',
+      organizationId: 'org1',
       profile: 'web',
     });
     expect(dsh?.profiles).toEqual([
       expect.objectContaining({
         profile: 'desktop',
         installed: false,
-        projectId: null,
+        organizationId: null,
         apiUrl: null,
       }),
       expect.objectContaining({
         profile: 'web',
         installed: true,
-        projectId: 'p1',
+        organizationId: 'org1',
         apiUrl: 'https://api.provon.test',
       }),
     ]);
 
     const connected = await connectAgents(f.deps, {
-      projectRef: 'beta',
+      organizationRef: 'org1',
       agents: ['deepseek-harness'],
       profiles: { 'deepseek-harness': 'desktop' },
     });
     expect(f.calls).toContainEqual(['plugin', 'install', 'dsh', '--dsh-profile', 'desktop']);
-    expect(f.calls).toContainEqual(['auth', 'token', 'set', '--project', 'p2']);
+    expect(f.calls).toContainEqual(['auth', 'token', 'set', '--org', 'org1']);
+    const pluginInstall = f.invocations.find(
+      ({ args }) => args[0] === 'plugin' && args[1] === 'install' && args[2] === 'dsh',
+    );
+    expect(pluginInstall?.env).toMatchObject({
+      PROVON_ORG_ID: 'org1',
+      PROVON_API_KEY: 'secret_key_1',
+      PROVON_API_URL: 'https://api.provon.test',
+    });
+    expect(pluginInstall?.env).not.toHaveProperty('PROVON_PROJECT_ID');
     const connectedDsh = connected.agents.find((agent) => agent.agent === 'deepseek-harness');
     expect(connectedDsh).toMatchObject({
       installed: true,
-      projectId: 'p2',
+      organizationId: 'org1',
       profile: 'desktop',
     });
     expect(connectedDsh?.profiles).toEqual([
       expect.objectContaining({
         profile: 'desktop',
         installed: true,
-        projectId: 'p2',
+        organizationId: 'org1',
         apiUrl: 'https://api.provon.test',
       }),
       expect.objectContaining({
         profile: 'web',
         installed: true,
-        projectId: 'p1',
+        organizationId: 'org1',
         apiUrl: 'https://api.provon.test',
       }),
     ]);
     expect((await f.deps.stateStore.read()).profiles).toEqual({ 'deepseek-harness': ['desktop'] });
-    expect(await readFile(f.dshProfiles.get('desktop')!.configPath, 'utf8')).toContain(
-      'projectId: p2',
-    );
+    const desktopConfig = await readFile(f.dshProfiles.get('desktop')!.configPath, 'utf8');
+    expect(desktopConfig).toContain('orgId: org1');
+    expect(desktopConfig).not.toContain('projectId:');
 
     const disconnected = await disconnectAgents(f.deps, {
       agents: ['deepseek-harness'],
@@ -882,19 +1060,44 @@ describe('agent connections', () => {
       expect.objectContaining({
         profile: 'desktop',
         installed: false,
-        projectId: null,
+        organizationId: null,
         apiUrl: null,
       }),
       expect.objectContaining({
         profile: 'web',
         installed: true,
-        projectId: 'p1',
+        organizationId: 'org1',
         apiUrl: 'https://api.provon.test',
       }),
     ]);
     expect((await f.deps.stateStore.read()).profiles).toEqual({});
+    expect(f.keys.size).toBe(1);
+    expect(f.revoked).toEqual([]);
+
+    const disconnectedAll = await disconnectAgents(f.deps, {
+      agents: ['deepseek-harness'],
+      profiles: { 'deepseek-harness': 'web' },
+    });
+    expect(
+      disconnectedAll.agents.find((agent) => agent.agent === 'deepseek-harness')?.profiles,
+    ).toEqual([
+      expect.objectContaining({
+        profile: 'desktop',
+        installed: false,
+        organizationId: null,
+        apiUrl: null,
+      }),
+      expect.objectContaining({
+        profile: 'web',
+        installed: false,
+        organizationId: null,
+        apiUrl: null,
+      }),
+    ]);
+    expect((await f.deps.stateStore.read()).keys).toEqual({});
     expect(f.keys.size).toBe(0);
-    expect(f.revoked).toHaveLength(1);
+    expect(f.revoked).toEqual(['key_1']);
+    await expect(readFile(f.cliConfigPath, 'utf8')).rejects.toThrow();
   });
 
   it('rolls back DeepSeek Harness profile files when a later step fails', async () => {
@@ -907,7 +1110,7 @@ describe('agent connections', () => {
     f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token' && args[2] === 'set');
     await expect(
       connectAgents(f.deps, {
-        projectRef: 'p2',
+        organizationRef: 'org',
         agents: ['claude-code', 'deepseek-harness'],
         profiles: { 'deepseek-harness': 'web' },
       }),
@@ -924,7 +1127,7 @@ describe('agent connections', () => {
   it('disconnects desktop-connected DeepSeek Harness profiles during sign-out cleanup', async () => {
     const f = await fixture({ dshProfiles: ['web'] });
     await connectAgents(f.deps, {
-      projectRef: 'p2',
+      organizationRef: 'org',
       agents: ['deepseek-harness'],
       profiles: { 'deepseek-harness': 'web' },
     });
@@ -944,59 +1147,65 @@ describe('agent connections', () => {
     const f = await fixture({ dshProfiles: ['desktop'] });
     expect(await listLocalAgentConnections(f.deps)).toEqual([]);
 
-    await connectAgents(f.deps, { projectRef: 'beta', agents: ['claude-code'] });
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['deepseek-harness'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org1', agents: ['deepseek-harness'] });
 
+    expect(f.creations).toBe(1);
     expect(await listLocalAgentConnections(f.deps)).toEqual([
-      { agent: 'claude-code', projectId: 'p2' },
-      { agent: 'deepseek-harness', projectId: 'p1' },
+      { agent: 'claude-code', organizationId: 'org1' },
+      { agent: 'deepseek-harness', organizationId: 'org1' },
     ]);
   });
 
-  it('requires an explicit choice for ambiguous editions and tracks each project binding', async () => {
+  it('requires an explicit choice for ambiguous editions and tracks each organization binding', async () => {
     const f = await fixture({
       withWorkBuddy: true,
       workBuddyInstalledEditions: ['international', 'cn'],
     });
     await expect(
-      connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] }),
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['workbuddy'] }),
     ).rejects.toThrow('Choose an edition');
     expect(f.creations).toBe(0);
 
     await connectAgents(f.deps, {
-      projectRef: 'p1',
+      organizationRef: 'org1',
       agents: ['workbuddy'],
       editions: { workbuddy: 'international' },
     });
     const view = await connectAgents(f.deps, {
-      projectRef: 'p2',
+      organizationRef: 'other',
       agents: ['workbuddy'],
       editions: { workbuddy: 'cn' },
     });
+    expect(f.creations).toBe(2);
     const workbuddy = view.agents.find((agent) => agent.agent === 'workbuddy');
     expect(workbuddy?.edition).toBeNull();
     expect(workbuddy?.editions).toEqual([
-      expect.objectContaining({ edition: 'international', installed: true, projectId: 'p1' }),
-      expect.objectContaining({ edition: 'cn', installed: true, projectId: 'p2' }),
+      expect.objectContaining({
+        edition: 'international',
+        installed: true,
+        organizationId: 'org1',
+      }),
+      expect.objectContaining({ edition: 'cn', installed: true, organizationId: 'org2' }),
     ]);
     expect((await f.deps.stateStore.read()).editions).toEqual({
       workbuddy: ['international', 'cn'],
     });
     expect(f.revoked).toEqual([]);
     expect(await listLocalAgentConnections(f.deps)).toEqual([
-      { agent: 'workbuddy', projectId: 'p1' },
-      { agent: 'workbuddy', projectId: 'p2' },
+      { agent: 'workbuddy', organizationId: 'org1' },
+      { agent: 'workbuddy', organizationId: 'org2' },
     ]);
   });
 
   it('pins even an automatically selected edition and restores its files on failure', async () => {
     const f = await fixture({ withWorkBuddy: true });
     await mkdir(dirname(f.workBuddyPaths.cn), { recursive: true });
-    await writeFile(f.workBuddyPaths.cn, JSON.stringify({ projectId: 'p1' }));
+    await writeFile(f.workBuddyPaths.cn, JSON.stringify({ org_id: 'org1' }));
     const unrelated = await readFile(f.workBuddyPaths.cn, 'utf8');
     f.setFailOn(({ args }) => args[0] === 'auth' && args[1] === 'token');
     await expect(
-      connectAgents(f.deps, { projectRef: 'p2', agents: ['workbuddy'] }),
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['workbuddy'] }),
     ).rejects.toThrow(/previous connection was kept/);
 
     expect(f.calls).toContainEqual([
@@ -1014,10 +1223,10 @@ describe('agent connections', () => {
 
   it('signs out only the managed edition and retains the key used by a terminal-installed edition', async () => {
     const f = await fixture({ withWorkBuddy: true });
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    await connectAgents(f.deps, { organizationRef: 'org1', agents: ['workbuddy'] });
     const key = [...f.keys.values()][0]!;
     await mkdir(dirname(f.workBuddyPaths.cn), { recursive: true });
-    await writeFile(f.workBuddyPaths.cn, JSON.stringify({ projectId: 'p1' }));
+    await writeFile(f.workBuddyPaths.cn, JSON.stringify({ org_id: 'org1' }));
 
     f.workBuddyInstalledEditions.clear();
     expect(await listDesktopManagedAgents(f.deps)).toEqual(['workbuddy']);
@@ -1035,20 +1244,29 @@ describe('agent connections', () => {
     expect(existsSync(f.workBuddyPaths.international)).toBe(false);
     expect(existsSync(f.workBuddyPaths.cn)).toBe(true);
     expect(f.keys.has(key.id)).toBe(true);
-    expect((await f.deps.stateStore.read()).editions).toEqual({});
+    expect(f.revoked).not.toContain(key.id);
+    const state = await f.deps.stateStore.read();
+    expect(state.editions).toEqual({});
+    expect(state.agents).toEqual([]);
+    expect(state.keys.org1).toMatchObject({ keyId: key.id });
   });
 
   it('lets an explicitly selected edition disconnect when only a hook config remains', async () => {
     const f = await fixture({ withWorkBuddy: true });
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    await connectAgents(f.deps, { organizationRef: 'org1', agents: ['workbuddy'] });
     f.workBuddyInstalledEditions.clear();
     const status = (await listConnections(f.deps)).agents.find(
       (agent) => agent.agent === 'workbuddy',
     );
-    expect(status).toMatchObject({ presence: 'config-only', connectable: false, installed: true });
+    expect(status).toMatchObject({
+      presence: 'config-only',
+      connectable: false,
+      installed: true,
+      organizationId: 'org1',
+    });
     await expect(
       connectAgents(f.deps, {
-        projectRef: 'p1',
+        organizationRef: 'org1',
         agents: ['workbuddy'],
         editions: { workbuddy: 'international' },
       }),
@@ -1062,7 +1280,7 @@ describe('agent connections', () => {
 
   it('rolls back an edition unlink when hook uninstall reports skipped work', async () => {
     const f = await fixture({ withWorkBuddy: true, skipHookUninstall: true });
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['workbuddy'] });
     const initialConfig = await readFile(f.workBuddyPaths.international, 'utf8');
 
     await expect(disconnectAgents(f.deps, { agents: ['workbuddy'] })).rejects.toThrow(
@@ -1076,11 +1294,11 @@ describe('agent connections', () => {
 
   it('surfaces a partial scan without false missing rows or revoking keys', async () => {
     const f = await fixture();
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['claude-code'] });
     const oldKey = [...f.keys.values()][0]!;
     f.setFailOn(({ args }) => args[0] === 'plugin' && args[1] === 'status');
 
-    const view = await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    const view = await connectAgents(f.deps, { organizationRef: 'org1', agents: ['claude-code'] });
     expect(view.scanError).toContain('Could not scan DeepSeek Harness');
     expect(view.agents.map((row) => row.agent)).toEqual(['claude-code', 'codex']);
     expect(f.keys.has(oldKey.id)).toBe(true);
@@ -1088,13 +1306,13 @@ describe('agent connections', () => {
       'Could not scan DeepSeek Harness',
     );
     await expect(
-      connectAgents(f.deps, { projectRef: 'p1', agents: ['deepseek-harness'] }),
+      connectAgents(f.deps, { organizationRef: 'org', agents: ['deepseek-harness'] }),
     ).rejects.toThrow('Could not scan DeepSeek Harness');
   });
 
   it('does not forget ownership or revoke keys when a managed custom edition is no longer discoverable', async () => {
     const f = await fixture({ withWorkBuddy: true });
-    await connectAgents(f.deps, { projectRef: 'p1', agents: ['workbuddy'] });
+    await connectAgents(f.deps, { organizationRef: 'org', agents: ['workbuddy'] });
     const state = await f.deps.stateStore.read();
     // Simulate restarting outside the terminal that defined the custom config directory.
     await f.deps.stateStore.write({ ...state, editions: { workbuddy: ['custom'] } });
@@ -1103,10 +1321,12 @@ describe('agent connections', () => {
     await expect(listDesktopManagedAgents(f.deps)).rejects.toThrow(
       'managed workbuddy edition (custom)',
     );
-    await connectAgents(f.deps, { projectRef: 'p2', agents: ['claude-code'] });
+    await connectAgents(f.deps, { organizationRef: 'org1', agents: ['claude-code'] });
     await clearDesktopCredentials(f.deps);
 
     expect(f.revoked).toEqual([]);
-    expect((await f.deps.stateStore.read()).editions).toEqual({ workbuddy: ['custom'] });
+    const after = await f.deps.stateStore.read();
+    expect(after.editions).toEqual({ workbuddy: ['custom'] });
+    expect(after.keys.org1).toMatchObject({ keyId: state.keys.org1?.keyId });
   });
 });

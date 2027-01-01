@@ -1,4 +1,4 @@
-import { filterOperators, searchWidgetModes } from './definition.js';
+import { filterOperators } from './definition.js';
 import type {
   DashboardDefinition,
   DashboardViewId,
@@ -20,6 +20,8 @@ import type {
 } from './definition.js';
 import {
   maxDashboardWidgets,
+  maxAdditionalMetrics,
+  maxDistributionGroups,
   sortDirections,
   timeBuckets,
   widgetQueryShapes,
@@ -75,26 +77,6 @@ function normalizeWidget(input: unknown, index: number): WidgetDefinition {
   const layout = normalizeWidgetLayoutDefinition(input.layout, title);
   if (!isRecord(input.config)) throw new Error(`Widget ${title} config must be an object`);
   const config = input.config;
-  if (input.kind === 'system-topology') {
-    assertAllowedKeys(config, [], `Widget ${title} topology config`);
-    return { kind: 'system-topology', id, title, layout, config: {} };
-  }
-  if (input.kind === 'search') {
-    assertAllowedKeys(config, ['defaultMode'], `Widget ${title} search config`);
-    return {
-      kind: 'search',
-      id,
-      title,
-      layout,
-      config: {
-        defaultMode: normalizeAllowedValue(
-          config.defaultMode,
-          new Set(searchWidgetModes),
-          `Widget ${title} search mode`,
-        ),
-      },
-    };
-  }
   if (input.kind !== 'query') throw new Error(`Widget ${title} kind is invalid`);
   assertAllowedKeys(config, ['query', 'presentation'], `Widget ${title} query config`);
   const query = normalizeQueryDefinition(config.query, title);
@@ -142,7 +124,7 @@ function normalizeWidgetPresentationDefinition(
 
   assertAllowedKeys(
     input,
-    ['display', 'icon', 'seriesLayout', 'goal'],
+    ['display', 'icon', 'seriesLayout', 'goal', 'timeZone', 'distribution'],
     `Widget ${widgetTitle} presentation`,
   );
   const display = normalizeAllowedValue(
@@ -151,6 +133,29 @@ function normalizeWidgetPresentationDefinition(
     `Widget ${widgetTitle} display`,
   );
   const presentation: WidgetPresentationDefinition = { display };
+  if (input.timeZone !== undefined) {
+    if (input.timeZone !== 'UTC' || widgetQueryShapeByDisplay[display] !== 'timeseries') {
+      throw new Error(`Widget ${widgetTitle} timeZone must be UTC on a time series chart`);
+    }
+    presentation.timeZone = input.timeZone;
+  }
+  if (input.distribution !== undefined) {
+    if (display !== 'distribution_trend' || !isRecord(input.distribution)) {
+      throw new Error(`Widget ${widgetTitle} distribution labels require Distribution & Trend`);
+    }
+    const keys = ['shareTitle', 'trendTitle', 'totalLabel', 'remainderLabel'] as const;
+    assertAllowedKeys(input.distribution, keys, `Widget ${widgetTitle} distribution labels`);
+    presentation.distribution = {};
+    for (const key of keys) {
+      const value = input.distribution[key];
+      if (value !== undefined) {
+        presentation.distribution[key] = normalizeNonEmptyString(
+          value,
+          `Widget ${widgetTitle} ${key}`,
+        );
+      }
+    }
+  }
   if (input.icon !== undefined && input.icon !== null) {
     if (!isRecord(input.icon)) throw new Error(`Widget ${widgetTitle} icon must be an object`);
     presentation.icon = {
@@ -215,6 +220,38 @@ function normalizeQueryDefinition(input: unknown, widgetTitle: string): QueryDef
   );
 
   const query: QueryDefinition = { view, shape, metric };
+  if (input.additionalMetrics !== undefined) {
+    if (
+      !Array.isArray(input.additionalMetrics) ||
+      input.additionalMetrics.length > maxAdditionalMetrics
+    ) {
+      throw new Error(
+        `Widget ${widgetTitle} accepts up to ${maxAdditionalMetrics} additional metrics`,
+      );
+    }
+    const availableMetrics = new Set(Object.keys(declaration.metrics));
+    const additionalMetrics = input.additionalMetrics.map((value) =>
+      normalizeAllowedValue(value, availableMetrics, `Widget ${widgetTitle} additional metric`),
+    );
+    if (new Set([metric, ...additionalMetrics]).size !== additionalMetrics.length + 1) {
+      throw new Error(`Widget ${widgetTitle} metrics must be distinct`);
+    }
+    if (additionalMetrics.length) query.additionalMetrics = additionalMetrics;
+  }
+  if (input.autoTimeBucket !== undefined) {
+    if (input.autoTimeBucket !== true || shape !== 'timeseries' || input.timeBucket != null) {
+      throw new Error(
+        `Widget ${widgetTitle} automatic buckets require a time series without a fixed bucket`,
+      );
+    }
+    query.autoTimeBucket = true;
+  }
+  if (input.timeBasis !== undefined && input.timeBasis !== null) {
+    if (shape !== 'timeseries' || input.timeBasis !== 'span_start') {
+      throw new Error(`Widget ${widgetTitle} timeBasis must be span_start on a timeseries query`);
+    }
+    query.timeBasis = input.timeBasis;
+  }
 
   if (input.dimensions !== undefined && input.dimensions !== null) {
     if (!Array.isArray(input.dimensions)) {
@@ -299,7 +336,7 @@ function validateWidgetCompatibility(
     throw new Error(`Widget ${widgetTitle} single-value queries cannot include dimensions`);
   }
   if (query.shape === 'timeseries') {
-    query.timeBucket ??= 'day';
+    if (!query.autoTimeBucket) query.timeBucket ??= 'day';
   } else if (query.timeBucket !== undefined) {
     throw new Error(`Widget ${widgetTitle} time buckets require a timeseries query`);
   }
@@ -313,12 +350,44 @@ function validateWidgetCompatibility(
     presentation.display === 'area' ||
     presentation.display === 'summary' ||
     presentation.display === 'donut' ||
+    presentation.display === 'distribution_trend' ||
     presentation.seriesLayout === 'stacked' ||
     presentation.seriesLayout === 'normalized';
   if (additivePresentation && metric.aggregationKind !== 'additive') {
     throw new Error(
       `Widget ${widgetTitle} display ${presentation.display} requires an additive metric`,
     );
+  }
+
+  if (query.additionalMetrics?.length) {
+    if (!['line', 'area', 'bar'].includes(presentation.display) || dimensions.length) {
+      throw new Error(
+        `Widget ${widgetTitle} additional metrics require an ungrouped time series chart`,
+      );
+    }
+    for (const id of query.additionalMetrics) {
+      const extra = declaration.metrics[id]!;
+      if (
+        extra.valueFormat !== metric.valueFormat ||
+        (additivePresentation && extra.aggregationKind !== 'additive')
+      ) {
+        throw new Error(`Widget ${widgetTitle} has an incompatible additional metric: ${id}`);
+      }
+    }
+  }
+
+  if (presentation.display === 'distribution_trend') {
+    if (dimensions.length !== 1 || declaration.dimensions[dimensions[0]!]?.cardinality === 'high') {
+      throw new Error(
+        `Widget ${widgetTitle} distribution requires one low- or medium-cardinality dimension`,
+      );
+    }
+    query.limit ??= maxDistributionGroups;
+    if (query.limit > maxDistributionGroups || query.sort) {
+      throw new Error(
+        `Widget ${widgetTitle} distribution supports up to ${maxDistributionGroups} groups ranked by value`,
+      );
+    }
   }
 
   if (presentation.display === 'donut') {

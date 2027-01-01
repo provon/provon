@@ -1,0 +1,1 @@
+ALTER TABLE `agent_task_queued_follow_ups` ADD `selection` text;

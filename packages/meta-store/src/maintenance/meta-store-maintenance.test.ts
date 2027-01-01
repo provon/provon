@@ -114,7 +114,7 @@ describe('runMetaStoreMaintenance', () => {
       args: ['project_1', 'org_1', 'project-1', 'Project', oldDeletedAt],
     });
     await client.execute(
-      "INSERT INTO task_runners (project_id, id, device_id, device_name, agent, last_seen_at, created_at, updated_at) VALUES ('project_1', 'runner_1', 'device_1', 'Device', 'claude-code', 1, 1, 1)",
+      "INSERT INTO task_runners (organization_id, id, device_id, device_name, agent, last_seen_at, created_at, updated_at) VALUES ('org_1', 'runner_1', 'device_1', 'Device', 'claude-code', 1, 1, 1)",
     );
     await client.execute(
       "INSERT INTO agent_tasks (project_id, id, prompt, source_folders, stage, created_by_type, created_by_id, created_at, updated_at) VALUES ('project_1', 'task_1', 'Do work', '[]', 'review', 'user', 'user_1', 1, 1)",
@@ -153,10 +153,10 @@ describe('runMetaStoreMaintenance', () => {
       'agent_task_messages',
       'agent_task_comments',
       'agent_task_questions',
-      'task_runners',
     ]) {
       expect((await client.execute(`SELECT * FROM ${table}`)).rows).toHaveLength(0);
     }
+    expect((await client.execute('SELECT id FROM task_runners')).rows).toHaveLength(1);
     await client.close();
   });
 });

@@ -249,7 +249,7 @@ describe('shipProjectedIncremental', () => {
 describe('new host evidence dispatch', () => {
   function stubTraceTarget(): void {
     vi.stubEnv(
-      'PROVON_TRACE_CONFIG',
+      'PROVON_TASK_TRACE_CONFIG',
       JSON.stringify({
         project_id: 'proj_new_host',
         api_url: 'https://api.example.test',
@@ -525,15 +525,13 @@ describe('barrier shared deadline', () => {
       }),
     );
     vi.stubEnv(
-      'PROVON_TRACE_CONFIG',
-      JSON.stringify([
-        {
-          project_id: 'proj_barrier',
-          api_url: 'https://api.example.test',
-          otel_url: 'https://otel.example.test/v1',
-          api_key: 'sk_test',
-        },
-      ]),
+      'PROVON_TASK_TRACE_CONFIG',
+      JSON.stringify({
+        project_id: 'proj_barrier',
+        api_url: 'https://api.example.test',
+        otel_url: 'https://otel.example.test/v1',
+        api_key: 'sk_test',
+      }),
     );
     vi.stubEnv('PROVON_SESSION_STATE_FILE', path.join(dir, 'barrier-cp.json'));
     vi.stubEnv('PROVON_TRACE_SYNC', '1');

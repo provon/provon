@@ -93,6 +93,8 @@ export interface MemoryReconciliationExecutorOptions {
     'listConversationActivities' | 'conversationTrajectoryEvidence'
   >;
   model: MemoryExtractionModel | null;
+  /** Resolves the owning organization for the project's traces/rules/memories. */
+  projectOrganizations: { resolveOrganizationId(projectId: string): Promise<string> };
   spanSink?: MemoryReconciliationSpanSink;
   now?: () => number;
 }
@@ -112,8 +114,9 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
       input.sinceMs ?? startedAt - MEMORY_RECONCILIATION_DEFAULT_WINDOW_MS,
     );
     const result = emptyResult(projectId, apply, windowStartMs, windowEndMs);
+    const orgId = await this.opts.projectOrganizations.resolveOrganizationId(projectId);
 
-    const stored = await this.opts.ruleStore.listRules(projectId, {
+    const stored = await this.opts.ruleStore.listRules(orgId, {
       owner: LEARN_OWNER,
       enabled: true,
     });
@@ -127,7 +130,11 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
     result.focusPoints = config.focusPoints.length;
     result.modelRef = config.extractionModel;
 
-    const active = await this.opts.memoryService.list(projectId, { status: 'active', limit: 500 });
+    const active = await this.opts.memoryService.list(orgId, {
+      status: 'active',
+      limit: 500,
+      projectId,
+    });
     if (active.length === 0) {
       result.skipped.push('library_empty');
       return finalize(result);
@@ -190,11 +197,11 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
         Math.max(1, Math.floor(snapshot.length * MEMORY_RECONCILIATION_MAX_ARCHIVE_SHARE)),
       ),
     });
-    accepted = await this.dropStaleOperations(projectId, accepted, snapshotById, result.rejected);
+    accepted = await this.dropStaleOperations(orgId, accepted, snapshotById, result.rejected);
     result.operations = accepted.map((entry) => entry.operation);
 
     if (apply) {
-      await this.applyOperations(projectId, accepted, snapshotById, result, now());
+      await this.applyOperations(orgId, projectId, accepted, snapshotById, result, now());
     }
 
     finalize(result);
@@ -263,7 +270,7 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
   }
 
   private async dropStaleOperations(
-    projectId: string,
+    orgId: string,
     accepted: readonly ParsedMemoryReconciliationOperation[],
     snapshotById: ReadonlyMap<string, MemoryRecord>,
     rejected: MemoryReconciliationRejection[],
@@ -272,7 +279,7 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
     const cache = new Map<string, MemoryRecord | null>();
     const currentOf = async (memoryId: string): Promise<MemoryRecord | null> => {
       if (!cache.has(memoryId)) {
-        cache.set(memoryId, await this.opts.memoryService.get(projectId, memoryId));
+        cache.set(memoryId, await this.opts.memoryService.get(orgId, memoryId));
       }
       return cache.get(memoryId) ?? null;
     };
@@ -308,6 +315,7 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
   }
 
   private async applyOperations(
+    orgId: string,
     projectId: string,
     accepted: readonly ParsedMemoryReconciliationOperation[],
     snapshotById: ReadonlyMap<string, MemoryRecord>,
@@ -316,7 +324,7 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
   ): Promise<void> {
     for (const { operation } of accepted) {
       if (operation.op !== 'archive') continue;
-      const target = await this.opts.memoryService.get(projectId, operation.memoryId);
+      const target = await this.opts.memoryService.get(orgId, operation.memoryId);
       const original = snapshotById.get(operation.memoryId);
       if (
         !target ||
@@ -328,19 +336,19 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
         continue;
       }
       if (operation.duplicateOf) {
-        const keeper = await this.opts.memoryService.get(projectId, operation.duplicateOf);
+        const keeper = await this.opts.memoryService.get(orgId, operation.duplicateOf);
         if (!keeper || keeper.status !== 'active') continue;
         const mergedCitations = mergeMemoryCitations(keeper.citations, target.citations);
         const mergedTopics = normalizeMemoryTopics([...keeper.topics, ...target.topics]);
         await this.opts.memoryService.revise(
-          projectId,
+          orgId,
           keeper.id,
           { citations: mergedCitations, topics: mergedTopics },
           appliedAt,
         );
       }
       await this.opts.memoryService.revise(
-        projectId,
+        orgId,
         operation.memoryId,
         { status: 'archived' },
         appliedAt,
@@ -355,7 +363,10 @@ export class MemoryReconciliationExecutor implements MemoryReconciler {
       }
     }
     if (creates.length > 0) {
-      const applied = await this.opts.memoryService.applyCandidates(projectId, creates);
+      const applied = await this.opts.memoryService.applyCandidates(orgId, creates, {
+        visibility: 'project',
+        projectId,
+      });
       result.created += applied.created;
       result.updated += applied.updated;
     }

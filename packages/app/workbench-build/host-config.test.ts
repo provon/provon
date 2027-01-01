@@ -129,7 +129,7 @@ describe('Workbench Vite host config', () => {
   it('uses ordinary defaults and rejects invalid presentation values at build time', () => {
     const options = { hostRoot: '/tmp/provon-node-workbench', hostName: 'node' };
     const config = createWorkbenchViteConfig(options);
-    expect(config.define?.__PROVON_DASHBOARD_DEFAULT_TIME_RANGE__).toBe('"24h"');
+    expect(config.define?.__PROVON_DASHBOARD_DEFAULT_TIME_RANGE__).toBe('"7d"');
     expect(config.define?.__PROVON_SIGN_IN_NOTICE__).toBe('null');
     expect(config.define?.__PROVON_SIGN_IN_PREFILL__).toBe('null');
     expect(() =>

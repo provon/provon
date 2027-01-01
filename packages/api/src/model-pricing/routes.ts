@@ -1,6 +1,5 @@
 import { Hono, type Context } from 'hono';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
-import type { RequestContext } from '@provon/auth/request-context';
 import {
   isResponse,
   requireApiKeyCapability,
@@ -8,12 +7,14 @@ import {
   requirePublicApiKey,
   resolveRequestContext,
 } from '../auth/request-authorization.js';
+import { organizationSessionRoute } from '../session/organization-session-route.js';
+import type { SessionRouteServices } from '../session/route-options.js';
 import { badRequestResponse } from '../http/hono/responses.js';
 import { readJsonObject } from '../http/request/payload.js';
 import {
   findModelPrice,
   listDefaultModelPrices,
-  resolveProjectModelPrices,
+  resolveOrganizationModelPrices,
 } from '@provon/model-pricing/service';
 import {
   type ModelPricingStore,
@@ -26,34 +27,61 @@ import {
 
 export interface ModelPricingRoutesOptions {
   authResolver?: AuthResolver;
+  sessionServices?: SessionRouteServices;
   store?: ModelPricingStore;
 }
 
-type ModelPricePayload = Omit<ModelPriceUpsertInput, 'id' | 'organizationId' | 'projectId'>;
-type ModelPricingRouteGroup = 'publicApi' | 'workspaceApi';
+type ModelPricePayload = Omit<ModelPriceUpsertInput, 'id' | 'organizationId'>;
+type ModelPricingRouteGroup = 'publicApi' | 'workspaceApi' | 'organizationApi';
+
+interface ModelPricingScope {
+  organizationId: string;
+}
 
 export function createModelPricingRoutes(opts: ModelPricingRoutesOptions = {}): Hono {
   const app = new Hono();
   const authResolver = opts.authResolver ?? defaultAuthResolver();
-  const handlers = createModelPricingRouteHandlers({ authResolver, store: opts.store });
+  const handlers = createModelPricingRouteHandlers({
+    authResolver,
+    sessionServices: opts.sessionServices,
+    store: opts.store,
+  });
 
   app.get('/v1/model-prices', (c) => handlers.list(c, 'publicApi'));
   app.get('/v1/projects/:projectId/model-prices', (c) => handlers.list(c, 'workspaceApi'));
+  app.get('/v1/organizations/:organizationId/model-prices', (c) =>
+    handlers.list(c, 'organizationApi'),
+  );
   app.get('/v1/model-price-matches', (c) => handlers.match(c, 'publicApi'));
   app.get('/v1/projects/:projectId/model-price-matches', (c) => handlers.match(c, 'workspaceApi'));
+  app.get('/v1/organizations/:organizationId/model-price-matches', (c) =>
+    handlers.match(c, 'organizationApi'),
+  );
   app.post('/v1/model-prices', (c) => handlers.upsert(c, 'publicApi'));
   app.post('/v1/projects/:projectId/model-prices', (c) => handlers.upsert(c, 'workspaceApi'));
+  app.post('/v1/organizations/:organizationId/model-prices', (c) =>
+    handlers.upsert(c, 'organizationApi'),
+  );
   app.patch('/v1/model-prices/:modelPriceId', (c) => handlers.update(c, 'publicApi'));
   app.patch('/v1/projects/:projectId/model-prices/:modelPriceId', (c) =>
     handlers.update(c, 'workspaceApi'),
+  );
+  app.patch('/v1/organizations/:organizationId/model-prices/:modelPriceId', (c) =>
+    handlers.update(c, 'organizationApi'),
   );
   app.delete('/v1/model-prices/:modelPriceId/override', (c) => handlers.reset(c, 'publicApi'));
   app.delete('/v1/projects/:projectId/model-prices/:modelPriceId/override', (c) =>
     handlers.reset(c, 'workspaceApi'),
   );
+  app.delete('/v1/organizations/:organizationId/model-prices/:modelPriceId/override', (c) =>
+    handlers.reset(c, 'organizationApi'),
+  );
   app.delete('/v1/model-prices/:modelPriceId', (c) => handlers.delete(c, 'publicApi'));
   app.delete('/v1/projects/:projectId/model-prices/:modelPriceId', (c) =>
     handlers.delete(c, 'workspaceApi'),
+  );
+  app.delete('/v1/organizations/:organizationId/model-prices/:modelPriceId', (c) =>
+    handlers.delete(c, 'organizationApi'),
   );
 
   return app;
@@ -61,144 +89,124 @@ export function createModelPricingRoutes(opts: ModelPricingRoutesOptions = {}): 
 
 function createModelPricingRouteHandlers(input: {
   authResolver: AuthResolver;
+  sessionServices?: SessionRouteServices;
   store?: ModelPricingStore;
 }) {
-  const { authResolver, store } = input;
+  const { authResolver, sessionServices, store } = input;
+
+  async function withScope(
+    c: Context,
+    routeGroup: ModelPricingRouteGroup,
+    write: boolean,
+    handler: (scope: ModelPricingScope) => Promise<Response>,
+  ): Promise<Response> {
+    if (routeGroup === 'organizationApi') {
+      const organizationId = c.req.param('organizationId') ?? '';
+      return organizationSessionRoute(
+        c,
+        sessionServices,
+        organizationId,
+        write ? 'organization:update' : 'organization:read',
+        () => handler({ organizationId }),
+      );
+    }
+    const requestContext = await resolveRequestContext(
+      authResolver,
+      c.req.raw,
+      routeGroup === 'workspaceApi' ? c.req.param('projectId') : undefined,
+    );
+    if (isResponse(requestContext)) return requestContext;
+    if (routeGroup === 'publicApi') {
+      const publicApiKeyError = requirePublicApiKey(requestContext);
+      if (publicApiKeyError) return publicApiKeyError;
+    }
+    if (requestContext.actor.type === 'api_key') {
+      const capabilityError = requireApiKeyCapability(
+        requestContext,
+        write ? 'model-pricing:write' : 'model-pricing:read',
+      );
+      if (capabilityError) return capabilityError;
+    } else if (write) {
+      const permissionError = requireProjectPermission(requestContext, 'project:update');
+      if (permissionError) return permissionError;
+    }
+    return handler({ organizationId: requestContext.organizationId });
+  }
+
   return {
-    list: async (c: Context, routeGroup: ModelPricingRouteGroup) => {
-      const requestContext = await resolveModelPricingRead(authResolver, c, routeGroup);
-      if (isResponse(requestContext)) return requestContext;
-      const models = await listResolvedModels(store, requestContext);
-      return c.json({ models });
-    },
-    match: async (c: Context, routeGroup: ModelPricingRouteGroup) => {
-      const requestContext = await resolveModelPricingRead(authResolver, c, routeGroup);
-      if (isResponse(requestContext)) return requestContext;
-      const model = c.req.query('model')?.trim();
-      if (!model) return badRequestResponse('model is required');
-      const models = await listResolvedModels(store, requestContext);
-      const match = findModelPrice(model, {
-        providerId: c.req.query('providerId')?.trim() || null,
-        models,
-      });
-      return c.json({ match });
-    },
-    upsert: async (c: Context, routeGroup: ModelPricingRouteGroup) => {
-      const requestContext = await resolveModelPricingWrite(authResolver, c, routeGroup);
-      if (isResponse(requestContext)) return requestContext;
-      if (!store) return modelPricingUnavailableResponse();
-      const payload = await readJsonObject(c.req.raw);
-      if (isResponse(payload)) return payload;
-      const input = modelPricePayload(payload);
-      if (isResponse(input)) return input;
-      const model = await store.upsert({
-        organizationId: requestContext.organizationId,
-        projectId: requestContext.projectId,
-        ...input,
-      });
-      return c.json({ model }, 201);
-    },
-    update: async (c: Context, routeGroup: ModelPricingRouteGroup) => {
-      const requestContext = await resolveModelPricingWrite(authResolver, c, routeGroup);
-      if (isResponse(requestContext)) return requestContext;
-      if (!store) return modelPricingUnavailableResponse();
-      const payload = await readJsonObject(c.req.raw);
-      if (isResponse(payload)) return payload;
-      const input = modelPricePayload(payload);
-      if (isResponse(input)) return input;
-      const model = await store.upsert({
-        organizationId: requestContext.organizationId,
-        projectId: requestContext.projectId,
-        id: routeParam(c, 'modelPriceId'),
-        ...input,
-      });
-      return c.json({ model });
-    },
-    reset: async (c: Context, routeGroup: ModelPricingRouteGroup) => {
-      const requestContext = await resolveModelPricingWrite(authResolver, c, routeGroup);
-      if (isResponse(requestContext)) return requestContext;
-      if (!store) return modelPricingUnavailableResponse();
-      await store.reset({
-        organizationId: requestContext.organizationId,
-        projectId: requestContext.projectId,
-        id: routeParam(c, 'modelPriceId'),
-      });
-      return c.json({ ok: true });
-    },
-    delete: async (c: Context, routeGroup: ModelPricingRouteGroup) => {
-      const requestContext = await resolveModelPricingWrite(authResolver, c, routeGroup);
-      if (isResponse(requestContext)) return requestContext;
-      if (!store) return modelPricingUnavailableResponse();
-      await store.delete({
-        organizationId: requestContext.organizationId,
-        projectId: requestContext.projectId,
-        id: routeParam(c, 'modelPriceId'),
-      });
-      return c.json({ ok: true });
-    },
+    list: (c: Context, routeGroup: ModelPricingRouteGroup) =>
+      withScope(c, routeGroup, false, async (scope) =>
+        c.json({ models: await listResolvedModels(store, scope) }),
+      ),
+    match: (c: Context, routeGroup: ModelPricingRouteGroup) =>
+      withScope(c, routeGroup, false, async (scope) => {
+        const model = c.req.query('model')?.trim();
+        if (!model) return badRequestResponse('model is required');
+        const models = await listResolvedModels(store, scope);
+        const match = findModelPrice(model, {
+          providerId: c.req.query('providerId')?.trim() || null,
+          models,
+        });
+        return c.json({ match });
+      }),
+    upsert: (c: Context, routeGroup: ModelPricingRouteGroup) =>
+      withScope(c, routeGroup, true, async (scope) => {
+        if (!store) return modelPricingUnavailableResponse();
+        const payload = await readJsonObject(c.req.raw);
+        if (payload instanceof Response) return payload;
+        const input = modelPricePayload(payload);
+        if (isResponse(input)) return input;
+        const model = await store.upsert({
+          organizationId: scope.organizationId,
+          ...input,
+        });
+        return c.json({ model }, 201);
+      }),
+    update: (c: Context, routeGroup: ModelPricingRouteGroup) =>
+      withScope(c, routeGroup, true, async (scope) => {
+        if (!store) return modelPricingUnavailableResponse();
+        const payload = await readJsonObject(c.req.raw);
+        if (payload instanceof Response) return payload;
+        const input = modelPricePayload(payload);
+        if (isResponse(input)) return input;
+        const model = await store.upsert({
+          organizationId: scope.organizationId,
+          id: routeParam(c, 'modelPriceId'),
+          ...input,
+        });
+        return c.json({ model });
+      }),
+    reset: (c: Context, routeGroup: ModelPricingRouteGroup) =>
+      withScope(c, routeGroup, true, async (scope) => {
+        if (!store) return modelPricingUnavailableResponse();
+        await store.reset({
+          organizationId: scope.organizationId,
+          id: routeParam(c, 'modelPriceId'),
+        });
+        return c.json({ ok: true });
+      }),
+    delete: (c: Context, routeGroup: ModelPricingRouteGroup) =>
+      withScope(c, routeGroup, true, async (scope) => {
+        if (!store) return modelPricingUnavailableResponse();
+        await store.delete({
+          organizationId: scope.organizationId,
+          id: routeParam(c, 'modelPriceId'),
+        });
+        return c.json({ ok: true });
+      }),
   };
 }
 
 async function listResolvedModels(
   store: ModelPricingStore | undefined,
-  requestContext: Pick<RequestContext, 'organizationId' | 'projectId'>,
+  scope: ModelPricingScope,
 ): Promise<readonly ModelPrice[]> {
-  const projectModels = store
-    ? await store.list({
-        organizationId: requestContext.organizationId,
-        projectId: requestContext.projectId,
-      })
+  const organizationModels = store
+    ? await store.list({ organizationId: scope.organizationId })
     : [];
-  return resolveProjectModelPrices(projectModels, { defaults: listDefaultModelPrices() });
-}
-
-async function resolveModelPricingRead(
-  authResolver: AuthResolver,
-  c: Context,
-  routeGroup: ModelPricingRouteGroup,
-): Promise<RequestContext | Response> {
-  const requestContext = await resolveRequestContext(
-    authResolver,
-    c.req.raw,
-    routeGroup === 'workspaceApi' ? c.req.param('projectId') : undefined,
-  );
-  if (isResponse(requestContext)) return requestContext;
-  if (routeGroup === 'publicApi') {
-    const publicApiKeyError = requirePublicApiKey(requestContext);
-    if (publicApiKeyError) return publicApiKeyError;
-  }
-  return requireApiKeyCapability(requestContext, 'model-pricing:read') ?? requestContext;
-}
-
-async function resolveModelPricingWrite(
-  authResolver: AuthResolver,
-  c: Context,
-  routeGroup: ModelPricingRouteGroup,
-): Promise<RequestContext | Response> {
-  const requestContext = await requireModelPricingWrite(
-    authResolver,
-    c.req.raw,
-    routeGroup === 'workspaceApi' ? c.req.param('projectId') : undefined,
-  );
-  if (isResponse(requestContext)) return requestContext;
-  if (routeGroup === 'publicApi') {
-    const publicApiKeyError = requirePublicApiKey(requestContext);
-    if (publicApiKeyError) return publicApiKeyError;
-  }
-  return requestContext;
-}
-
-async function requireModelPricingWrite(
-  authResolver: AuthResolver,
-  request: Request,
-  projectId?: string,
-) {
-  const requestContext = await resolveRequestContext(authResolver, request, projectId);
-  if (isResponse(requestContext)) return requestContext;
-  if (requestContext.actor.type === 'api_key') {
-    return requireApiKeyCapability(requestContext, 'model-pricing:write') ?? requestContext;
-  }
-  return requireProjectPermission(requestContext, 'project:update') ?? requestContext;
+  return resolveOrganizationModelPrices(organizationModels, {
+    defaults: listDefaultModelPrices(),
+  });
 }
 
 function modelPricePayload(value: Record<string, unknown>): ModelPricePayload | Response {

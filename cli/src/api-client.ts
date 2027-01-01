@@ -5,7 +5,7 @@ import {
   type RawRequestInit,
 } from './api-client/base-client.js';
 import { WorkspaceApiClient } from './api-client/workspace-client.js';
-import { ChecksApiClient } from './api-client/checks-client.js';
+import { GuidesApiClient } from './api-client/guides-client.js';
 import { MemoryApiClient } from './api-client/memory-client.js';
 import { GatewayApiClient } from './api-client/gateway-client.js';
 import { TelemetryApiClient } from './api-client/telemetry-client.js';
@@ -26,7 +26,7 @@ export { resolveApiClientOptions };
  */
 export class CliApiClient extends BaseApiClient {
   readonly workspace = new WorkspaceApiClient(this.opts);
-  readonly checks = new ChecksApiClient(this.opts);
+  readonly guides = new GuidesApiClient(this.opts);
   readonly memory = new MemoryApiClient(this.opts);
   readonly gateway = new GatewayApiClient(this.opts);
   readonly telemetry = new TelemetryApiClient(this.opts);
@@ -107,14 +107,10 @@ export class CliApiClient extends BaseApiClient {
     return this.workspace.removeProjectMemberRole<T>(projectId, userId);
   }
 
-  // --- Checks -----------------------------------------------------------
+  // --- Guides -----------------------------------------------------------
 
-  getCheckContext<T>(): Promise<T> {
-    return this.checks.getCheckContext<T>();
-  }
-
-  updateCheckRule<T>(ruleId: string, body: Record<string, unknown>): Promise<T> {
-    return this.checks.updateCheckRule<T>(ruleId, body);
+  getGuidesContext<T>(): Promise<T> {
+    return this.guides.getGuidesContext<T>();
   }
 
   // --- Gateway --------------------------------------------------------------

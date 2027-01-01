@@ -1,6 +1,6 @@
 ---
-description: The vocabulary of Provon — project, task, trace, conversation, rule, decision, check rule, and memory — and how they relate.
-updated: 2026-12-30
+description: The vocabulary of Provon — organization, project, task, trace, conversation, rule, decision, guide, and memory — and how they relate.
+updated: 2026-12-31
 ---
 
 # Core concepts
@@ -12,22 +12,27 @@ the vocabulary; each concept links to its detailed guide.
 
 ```mermaid
 flowchart LR
-  P["Project"] --> K["API keys"]
-  P --> R["Rules<br/>guardrails · checks · memory"]
+  O["Organization"] --> K["API keys"]
+  O --> R["Rules<br/>guardrails · guides · memory"]
+  O --> M["Memory library<br/>org / project visibility"]
+  O --> P["Project"]
   P --> TK["Task"] --> C["Conversation"]
+  P --> CN["Connectors · source folders"]
   C --> T1["Trace"]
   C --> T2["Trace"]
   T1 --> S["Spans: model · tool · guard decision"]
   T2 --> S
-  S --> M["Memory"]
-  R -->|"check rules as context / skill"| A["User's agent applies the rules that fit its task"]
+  S --> M
+  R -->|"guides as context / skill"| A["User's agent applies the rules that fit its task"]
   M -->|"injected into"| C
 ```
 
-One project owns its keys, rules, tasks, traces, and memories. A **task** is a unit of dispatched
-agent work whose runs can each carry a conversation. A **conversation** groups many **traces**
-through a stable conversation id; a trace holds causally ordered **spans** for model calls, tool
-calls, and guard decisions.
+An organization owns shared configuration — API keys, Rules (Enforce/Guide/Learn), Models, and the
+memory library — and every project in it uses that configuration. A project scopes data and
+evidence: tasks, traces, connectors, and source folders. There is no project inheritance layer. A
+**task** is a unit of dispatched agent work whose runs can each carry a conversation. A
+**conversation** groups many **traces** through a stable conversation id; a trace holds causally
+ordered **spans** for model calls, tool calls, and guard decisions.
 
 ## Decision
 
@@ -45,13 +50,13 @@ See [Agent hooks](../connect/agent-hooks.md), the [SDKs](../connect/sdks.md), an
 
 A **Rule** is a typed statement: when it triggers, what it matches, how it is evaluated, and what
 action it produces. The same rule kernel backs three families, named for the guarantee the platform
-provides and all managed in **Settings → Rules**:
+provides and all managed in **Organization Settings → Rules**:
 
-| Family      | Backed by               | Timing                                   | Produces                     | Guide                                |
-| ----------- | ----------------------- | ---------------------------------------- | ---------------------------- | ------------------------------------ |
-| **Enforce** | Guardrails              | Synchronous, before the action           | allow / deny / ask / redact  | [Guardrails](../guardrails/index.md) |
-| **Guide**   | Check rules             | Delivered to the agent as context/skill  | Agent applies relevant rules | [Checks](../checks/index.md)         |
-| **Learn**   | Memory extraction rules | Asynchronous, after conversations settle | Durable memory records       | [Memory rules](../memory/rules.md)   |
+| Family      | Backed by               | Timing                                   | Produces                      | Guide                                |
+| ----------- | ----------------------- | ---------------------------------------- | ----------------------------- | ------------------------------------ |
+| **Enforce** | Guardrails              | Synchronous, before the action           | allow / deny / ask / redact   | [Guardrails](../guardrails/index.md) |
+| **Guide**   | Guides                  | Delivered to the agent as context/skill  | Agent applies relevant guides | [Guides](../guides/index.md)         |
+| **Learn**   | Memory extraction rules | Asynchronous, after conversations settle | Durable memory records        | [Memory rules](../memory/rules.md)   |
 
 ## Task
 
@@ -66,21 +71,24 @@ latency, tokens, cost, and errors. Stable conversation identity lets Provon judg
 outcomes rather than isolated requests. Open traces from a task run, a Dashboard widget, or a
 guardrail rule's hits in the Sessions drawer. See the [trace model](../tracing/trace-model.md).
 
-## Guide rule
+## Guide
 
-A **Guide rule** (`CheckRule`) is a project standard rendered into agent context or a skill
-document — file naming, required files, terminology, document headings, or a visual rubric. The
-agent decides which delivered rules fit its current task and checks its own work; Provon does not
-evaluate the work or collect results. See [Checks](../checks/index.md).
+A **Guide** is an organization standard rendered into agent context or a skill document — built-in
+guides cover file naming, required files, terminology, document headings, and a visual rubric, and
+organizations can add custom guides. The agent decides which delivered guides fit its current task
+and checks its own work; Provon does not evaluate the work or collect results. See
+[Guides](../guides/index.md).
 
 ## Learn rule (Memory)
 
-A **Memory** is a durable, project-scoped fact extracted from settled conversations — or added by
-a teammate — such as a convention, preference, architecture decision, environment fact, or
-workflow. Every member of the project shares the same Memory library. Memories are **derived data,
-not instructions**, never feed the synchronous guard decision, and can be edited, archived, or
-deleted in **Settings → Memories**. They reach later sessions as one bounded session-start context block
-through the DSH plugin or session-start hook injection. See [Memory](../memory/index.md).
+A **Memory** is a durable fact extracted from settled conversations — or added by a teammate — such
+as a convention, preference, architecture decision, environment fact, or workflow. Every memory
+belongs to the organization with `org` visibility (available in every project) or `project`
+visibility (consumed only in its origin project), and the organization memory library lists every
+record. Memories are **derived data, not instructions**, never feed the synchronous guard decision,
+and can be edited, archived, or deleted in **Organization Settings → Memories**. They reach later
+sessions as one bounded session-start context block through the DSH plugin or session-start hook
+injection when the session has a project. See [Memory](../memory/index.md).
 
 ## Evidence and provenance
 

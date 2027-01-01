@@ -5,8 +5,71 @@
     {
       "idx": 0,
       "version": "6",
-      "when": 1798646433356,
-      "tag": "0000_overrated_the_renegades",
+      "when": 1798728322104,
+      "tag": "0000_baseline",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1798742385256,
+      "tag": "0001_task-follow-up-selection",
+      "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798782609798,
+      "tag": "0002_device-agent-connections",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1798783905025,
+      "tag": "0003_disabled-agent-providers",
+      "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798784400000,
+      "tag": "0004_task_first_overview",
+      "breakpoints": true
+    },
+    {
+      "idx": 5,
+      "version": "6",
+      "when": 1798787705000,
+      "tag": "0005_remove_dashboard_task_handoffs",
+      "breakpoints": true
+    },
+    {
+      "idx": 6,
+      "version": "6",
+      "when": 1798788682000,
+      "tag": "0006_remove_dashboard_usage_activity",
+      "breakpoints": true
+    },
+    {
+      "idx": 7,
+      "version": "6",
+      "when": 1798789210000,
+      "tag": "0007_unify_dashboard_charts",
+      "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798790100000,
+      "tag": "0008_configure_dashboard_usage_charts",
+      "breakpoints": true
+    },
+    {
+      "idx": 9,
+      "version": "6",
+      "when": 1798819498588,
+      "tag": "0009_icy_hammerhead",
       "breakpoints": true
     }
   ]

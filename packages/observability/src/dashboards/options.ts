@@ -18,6 +18,7 @@ export const widgetDisplayOptions = [
   { value: 'table', label: 'Table Breakdown', shape: 'breakdown' },
   { value: 'summary', label: 'Breakdown Summary', shape: 'breakdown' },
   { value: 'list', label: 'Ranked List', shape: 'breakdown' },
+  { value: 'distribution_trend', label: 'Distribution & Trend', shape: 'timeseries' },
 ] satisfies Array<{
   value: WidgetDisplay;
   label: string;

@@ -16,6 +16,22 @@ export const TASK_RUN_ID_ENV = 'PROVON_TASK_RUN_ID';
 /** JSON trace-target override supplied by the task runner for its agent process. */
 export const TASK_TRACE_CONFIG_ENV = 'PROVON_TASK_TRACE_CONFIG';
 
+export function taskTraceConfigFromEnv(
+  env: Record<string, string | undefined>,
+): (Record<string, unknown> & { project_id: string }) | undefined {
+  const raw = env[TASK_TRACE_CONFIG_ENV];
+  if (!raw) return undefined;
+  try {
+    const parsed: unknown = JSON.parse(raw);
+    if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return undefined;
+    const config = parsed as Record<string, unknown>;
+    const projectId = typeof config.project_id === 'string' ? config.project_id.trim() : '';
+    if (projectId) return { ...config, project_id: projectId };
+  } catch {
+    return undefined;
+  }
+}
+
 export function taskRunSpanAttributes(task: {
   taskId?: string | null;
   runId?: string | null;

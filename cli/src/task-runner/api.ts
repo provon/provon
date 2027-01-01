@@ -1,5 +1,9 @@
 import type {
   TaskRunnerCapabilities,
+  TaskRunnerCheck,
+  TaskRunnerCheckResult,
+  TaskRunnerLaunchProfile,
+  TaskRunnerModelDiscovery,
   TaskRunnerView,
   AgentTaskRun,
   AgentTaskRunClaim,
@@ -13,18 +17,29 @@ export interface RunnerApiOptions {
   fetchImpl: typeof fetch;
 }
 
+export type RunnerLaunchProfile = TaskRunnerLaunchProfile;
+export type RunnerModelDiscovery = TaskRunnerModelDiscovery;
+export type RunnerCapabilities = TaskRunnerCapabilities;
+export type RunnerCheck = TaskRunnerCheck;
+export type RegisteredRunnerView = TaskRunnerView;
+export type RunnerCheckResult = TaskRunnerCheckResult;
+
+/** Claims always carry the launch snapshot active when work was dispatched. */
+export type ClaimedAgentTaskRun = AgentTaskRunClaim;
+
 export interface RunnerRegistration {
-  runner: TaskRunnerView;
+  runner: RegisteredRunnerView;
 }
 
 export interface RunnerHeartbeat {
-  runner: TaskRunnerView;
+  runner: RegisteredRunnerView;
   cancel_run_ids: string[];
   next_heartbeat_ms: number;
+  check: RunnerCheck | null;
 }
 
 export interface RunnerClaimResponse {
-  runs: AgentTaskRunClaim[];
+  runs: ClaimedAgentTaskRun[];
   wake_seq: number;
 }
 
@@ -43,17 +58,16 @@ export interface RunnerMessagePayload {
   payload: Record<string, unknown>;
 }
 
-export interface CreatedProjectKey {
+export interface CreatedOrganizationKey {
   id: string;
   secretKey: string;
-  projectId: string;
+  organizationId: string;
+  scope: string;
 }
 
 /**
- * HTTP client used by the runner. Every call carries the runner's own
- * project API key (`tasks:run`, plus `guard:invoke`, `telemetry:ingest`,
- * `memory:read`, and `checks:read` for the agent's Provon integration) except
- * key provisioning, which uses the profile's user credential once.
+ * Runner requests carry the organization API key with `tasks:run`.
+ * Key provisioning uses the profile's user credential.
  */
 export class RunnerApi {
   private readonly baseUrl: string;
@@ -66,41 +80,48 @@ export class RunnerApi {
 
   registerRunner(
     token: string,
-    projectId: string,
     body: {
       device_id: string;
       device_name: string;
       agent: string;
       agent_version: string | null;
-      capabilities: TaskRunnerCapabilities;
+      capabilities: RunnerCapabilities;
+      agent_credential_key_id: string | null;
     },
   ): Promise<RunnerRegistration> {
-    return this.request('POST', this.projectPath(projectId, '/runners/register'), token, {
+    return this.request('POST', '/v1/runners/register', token, {
       json: body,
     });
   }
 
-  heartbeat(token: string, projectId: string, runnerId: string): Promise<RunnerHeartbeat> {
+  heartbeat(token: string, runnerId: string): Promise<RunnerHeartbeat> {
+    return this.request('POST', `/v1/runners/${encodeURIComponent(runnerId)}/heartbeat`, token, {
+      json: {},
+    });
+  }
+
+  reportCheckResult(
+    token: string,
+    runnerId: string,
+    checkId: string,
+    body: { result: RunnerCheckResult | null; error: string | null },
+  ): Promise<{ check: RunnerCheck }> {
     return this.request(
       'POST',
-      this.projectPath(projectId, `/runners/${encodeURIComponent(runnerId)}/heartbeat`),
+      `/v1/runners/${encodeURIComponent(runnerId)}/checks/${encodeURIComponent(checkId)}/result`,
       token,
-      { json: {} },
+      { json: body },
     );
   }
 
-  deregister(token: string, projectId: string, runnerId: string): Promise<{ ok: boolean }> {
-    return this.request(
-      'POST',
-      this.projectPath(projectId, `/runners/${encodeURIComponent(runnerId)}/deregister`),
-      token,
-      { json: {} },
-    );
+  deregister(token: string, runnerId: string): Promise<{ ok: boolean }> {
+    return this.request('POST', `/v1/runners/${encodeURIComponent(runnerId)}/deregister`, token, {
+      json: {},
+    });
   }
 
   claimRuns(
     token: string,
-    projectId: string,
     runnerId: string,
     body: {
       max_runs: number;
@@ -110,12 +131,10 @@ export class RunnerApi {
     },
     signal?: AbortSignal,
   ): Promise<RunnerClaimResponse> {
-    return this.request(
-      'POST',
-      this.projectPath(projectId, `/runners/${encodeURIComponent(runnerId)}/runs/claim`),
-      token,
-      { json: body, ...(signal ? { signal } : {}) },
-    );
+    return this.request('POST', `/v1/runners/${encodeURIComponent(runnerId)}/runs/claim`, token, {
+      json: body,
+      ...(signal ? { signal } : {}),
+    });
   }
 
   startRun(
@@ -251,21 +270,31 @@ export class RunnerApi {
     };
   }
 
-  createProjectApiKey(
+  createOrganizationApiKey(
     token: string,
-    projectId: string,
-    body: { name: string; capabilities: string[] },
-  ): Promise<CreatedProjectKey> {
-    return this.request('POST', this.projectPath(projectId, '/api-keys'), token, { json: body });
+    organizationId: string,
+    body: { name: string; capabilities: string[]; scope: 'org' },
+  ): Promise<CreatedOrganizationKey> {
+    return this.request('POST', this.organizationPath(organizationId, '/api-keys'), token, {
+      json: body,
+    });
   }
 
-  revokeProjectApiKey(token: string, projectId: string, keyId: string): Promise<{ ok: boolean }> {
+  revokeOrganizationApiKey(
+    token: string,
+    organizationId: string,
+    keyId: string,
+  ): Promise<{ ok: boolean }> {
     return this.request(
       'DELETE',
-      this.projectPath(projectId, `/api-keys/${encodeURIComponent(keyId)}`),
+      this.organizationPath(organizationId, `/api-keys/${encodeURIComponent(keyId)}`),
       token,
       {},
     );
+  }
+
+  private organizationPath(organizationId: string, suffix: string): string {
+    return `/v1/organizations/${encodeURIComponent(organizationId)}${suffix}`;
   }
 
   private projectPath(projectId: string, suffix: string): string {

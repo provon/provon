@@ -64,7 +64,7 @@ const manifest = new URL('../package.json', import.meta.resolve('@provon/cli'));
   it('ignores specifiers in comments', () => {
     const source = `
 // import nope from '@provon/telemetry-schema';
-/* export { x } from '@provon/checks'; */
+/* export { x } from '@provon/guides'; */
 const note = 'see @provon/guardrails docs';
 `;
 

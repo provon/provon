@@ -51,9 +51,9 @@ export const ID_PREFIX_DOMAINS: readonly IdPrefixDomain[] = [
     ],
   },
   {
-    code: 'ck',
-    domain: 'Checks',
-    entities: [{ entity: 'rule definition', prefix: 'ckrl', kind: 'hash' }],
+    code: 'gu',
+    domain: 'Guides',
+    entities: [{ entity: 'guide definition', prefix: 'gudf', kind: 'mixed' }],
   },
   {
     code: 'tn',
@@ -136,6 +136,7 @@ export const ID_PREFIX_DOMAINS: readonly IdPrefixDomain[] = [
       { entity: 'agent task comment', prefix: 'atcm', kind: 'random' },
       { entity: 'agent task comment attachment', prefix: 'atca', kind: 'random' },
       { entity: 'agent task question', prefix: 'atqu', kind: 'random' },
+      { entity: 'agent task queued follow-up', prefix: 'atfu', kind: 'random' },
     ],
   },
   {

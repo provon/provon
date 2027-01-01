@@ -43,7 +43,7 @@ export function registerProjectCommands(program: Command, runtime: CliRuntime): 
         store: runtime.authStore,
         env: runtime.env,
         profileName: name,
-        update: { projectId: selected.id },
+        update: { projectId: selected.id, organizationId: selected.organizationId },
       });
       writeSuccess(runtime, {
         profile: name,

@@ -429,14 +429,14 @@ describe('ProvonClient', () => {
     expect(body.resourceSpans).toHaveLength(1);
   });
 
-  it('discovers the project behind the key', async () => {
+  it('checks the key without adopting a project from the response', async () => {
     const fetchMock = vi.fn(async () =>
       jsonResponse([{ id: 'project-1', slug: 'demo', name: 'Demo' }]),
     );
     vi.stubGlobal('fetch', fetchMock);
 
-    const probe = await client().probe();
-    expect(probe).toEqual({ projectId: 'project-1', projectSlug: 'demo', projectName: 'Demo' });
+    await expect(client().probe()).resolves.toBeUndefined();
+    expect(fetchMock).toHaveBeenCalledOnce();
   });
 
   it('surfaces authorization failures as a typed error', async () => {

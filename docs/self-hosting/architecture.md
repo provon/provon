@@ -79,7 +79,7 @@ flowchart TB
 | Deployment                   | Role                                                            | Key backing resources                                                                      |
 | ---------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
 | Pages Workbench              | SvelteKit UI; calls the API origin                              | Static Pages output and a thin session gate                                                |
-| API Worker                   | Sessions, control API, telemetry reads, check context           | Meta D1, metering D1, blob R2, rate-limit bindings; Gateway/MCP/warehouse service bindings |
+| API Worker                   | Sessions, control API, telemetry reads, guides context          | Meta D1, metering D1, blob R2, rate-limit bindings; Gateway/MCP/warehouse service bindings |
 | Gateway Worker               | Model traffic, routing, policy, guardrails, usage state         | Meta D1, cache KV, blob R2, gateway-telemetry queue, two Durable Objects                   |
 | MCP Worker                   | Streamable-HTTP MCP ingress and hosted tool state               | Meta D1, runtime-state DO; Gateway and warehouse service bindings                          |
 | OTLP Worker                  | Auth, validation, staging, queueing                             | Meta D1, blob R2, ingest and summary producers                                             |
@@ -97,7 +97,7 @@ Internal Worker-to-Worker traffic uses Service Bindings, never public routes.
 
 ```mermaid
 flowchart LR
-  Review["Guard review or agent check context"] --> Policy["Load routing and guardrail policy"]
+  Review["Guard review or model-backed guardrail"] --> Policy["Load routing and guardrail policy"]
   Policy --> Decrypt["Decrypt provider credential"]
   Decrypt --> Provider["Model provider (external)"]
   Provider --> Response["Provider-compatible response"]
@@ -135,8 +135,8 @@ actions and OAuth handshakes make outbound requests to the configured external s
 | ---------------- | ------------------------------------------------------------------------------- | ---------------------------------- | ---------------------------------------- |
 | Metadata         | Users, projects, keys, Rules, settings, encrypted secrets                       | libSQL/SQLite file                 | Meta D1                                  |
 | Usage aggregates | `usage_fact_daily` / `usage_fact_period` accumulators and `usage_fact_receipts` | Separate libSQL file               | Separate metering D1                     |
-| Raw usage facts  | Per-record `usage_facts` (the five meters), rebuild source of truth             | DuckDB file                        | Warehouse Container / Basin Iceberg      |
-| Telemetry        | Spans, logs, metrics, summaries, agent-reported check results                   | DuckDB file                        | Basin Catalog / Iceberg; Basin SQL reads |
+| Raw usage facts  | Per-record `usage_facts` (the four meters), rebuild source of truth             | DuckDB file                        | Warehouse Container / Basin Iceberg      |
+| Telemetry        | Spans, logs, metrics, summaries                                                 | DuckDB file                        | Basin Catalog / Iceberg; Basin SQL reads |
 | Blobs            | OTLP staging, attachments, staged Gateway payloads                              | Local filesystem directory         | Blob R2 bucket                           |
 | Runtime state    | Queued jobs, summary work, Gateway usage/target state, leases                   | Persistent files and SQLite queues | Queues, KV, Durable Objects              |
 
@@ -154,11 +154,11 @@ receipts prune after the replay window.
 
 Required inbound paths depend on enabled features:
 
-| Caller        | Endpoint                                                             |
-| ------------- | -------------------------------------------------------------------- |
-| Browser       | Workbench and authentication callbacks (`/auth/*`)                   |
-| OTel exporter | `/v1/traces`, `/v1/logs`, `/v1/metrics`                              |
-| API client    | `/v1/*` routes allowed by its project key, including Guard decisions |
+| Caller        | Endpoint                                                         |
+| ------------- | ---------------------------------------------------------------- |
+| Browser       | Workbench and authentication callbacks (`/auth/*`)               |
+| OTel exporter | `/v1/traces`, `/v1/logs`, `/v1/metrics`                          |
+| API client    | `/v1/*` routes allowed by its API key, including Guard decisions |
 
 On Node these share one public origin behind a reverse proxy. On Cloudflare they split across
 Pages, API, and OTLP origins; pipeline, maintenance, and warehouse are reached only

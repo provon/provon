@@ -1,6 +1,6 @@
 ---
 description: Natural-language semantic policies, JSON Schema output validation, and input/token/history budget rules — fields, bounds, enforcement semantics, and streaming behavior.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Semantic, output, and budget rules
@@ -29,7 +29,7 @@ flowchart LR
 | ---------------- | ------------------------------------------------------------------------------------------------------------------------------- |
 | `id`             | Unique non-empty policy id; stored as match category.                                                                           |
 | `action`         | `audit`/`block`; `transform` rejected `400` (whole candidate required).                                                         |
-| `model`          | Text/decision route from **Settings → Models**; unset = Auto Router; checker calls skip guardrails.                             |
+| `model`          | Text/decision route from **Organization Settings → Models**; unset = Auto Router; checker calls skip guardrails.                |
 | `policy`         | Admin-written policy text handed to the checker verbatim.                                                                       |
 | `directions`     | `input`, `output`, or both (default both).                                                                                      |
 | `categories`     | Closed category list for the checker.                                                                                           |
@@ -84,5 +84,5 @@ copy. Same bounds/rules as [tool arguments](./tool-governance.md#tool-argument-v
 Input tokens are estimates; API-key token policies do their own admission reservation and settle
 against provider-reported usage — complementary, not replacements. `max-completion-tokens` is the
 only budget rule with **Transform**, rewriting the completion parameter to the cap. Hard resource
-ceilings and rate/spend budgets belong under **Settings → API keys → Limits**; see
+ceilings and rate/spend budgets belong under **Organization Settings → API keys → Limits**; see
 [API keys CLI](../cli/api-keys.md#usage-policies).

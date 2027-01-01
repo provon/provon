@@ -1,22 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { production } from './remote-config.js';
-import { internalWorkbenchPath, navigation, projectOnPage } from './workbench.js';
+import { internalWorkbenchPath, navigation } from './workbench.js';
 
 const { workbench } = production;
 
 describe('workbench page helpers', () => {
-  it('recognizes project routes and the onboarding connect step', () => {
-    expect(projectOnPage(`${workbench}/projects/demo/traces`, workbench)).toBe('demo');
-    expect(projectOnPage(`${workbench}/settings/projects/demo/keys`, workbench)).toBe('demo');
-    expect(projectOnPage(`${workbench}/onboarding?step=connect&project=guided`, workbench)).toBe(
-      'guided',
-    );
-    expect(projectOnPage(`${workbench}/onboarding`, workbench)).toBeNull();
-    expect(projectOnPage(`${workbench}/projects/%E0%A4%A`, workbench)).toBeNull();
-    expect(projectOnPage(`${workbench}/settings/projects/%ZZ/keys`, workbench)).toBeNull();
-    expect(projectOnPage('https://elsewhere.test/projects/demo', workbench)).toBeNull();
-  });
-
   it('accepts only same-origin paths for post-sign-in navigation', () => {
     expect(internalWorkbenchPath('/projects/demo/traces?tab=1#top', workbench)).toBe(
       '/projects/demo/traces?tab=1#top',

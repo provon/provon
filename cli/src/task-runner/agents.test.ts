@@ -17,7 +17,7 @@ describe('dispatchable agent registry', () => {
     expect(dispatchableAgent('codex')?.label).toBe('Codex');
     expect(dispatchableAgent('deepseek-harness')?.label).toBe('DeepSeek Harness');
     expect(dispatchableAgent('unknown')).toBeNull();
-    expect(DISPATCHABLE_AGENTS.every((adapter) => adapter.models.length > 0)).toBe(true);
+    expect(DISPATCHABLE_AGENTS.every((adapter) => adapter.fallbackModels.length > 0)).toBe(true);
   });
 
   it('derives every adapter from its catalog launch profile', () => {
@@ -31,15 +31,15 @@ describe('dispatchable agent registry', () => {
       expect(adapter.target).toBe(entry.target);
       expect(adapter.label).toBe(entry.label);
       expect(adapter.launch).toEqual(entry.launch);
-      expect(adapter.models).toEqual(
-        entry.launch!.models.map((model) => ({
+      expect(adapter.fallbackModels).toEqual(
+        entry.launch!.fallbackModels.map((model) => ({
           id: model.id,
           label: model.label,
           reasoning_efforts: [...model.reasoningEfforts],
         })),
       );
     }
-    expect(dispatchableAgent('codex')?.models).toEqual([
+    expect(dispatchableAgent('codex')?.fallbackModels).toEqual([
       { id: 'gpt-5.1-codex', label: 'GPT-5.1 Codex', reasoning_efforts: ['low', 'medium', 'high'] },
       {
         id: 'gpt-5.1-codex-mini',
@@ -200,13 +200,14 @@ describe('agent invocations', () => {
       command: '/opt/claude',
       prompt: 'p',
       model: 'sonnet',
-      reasoningEffort: null,
+      reasoningEffort: 'high',
       workspaceDir: '/tmp',
     });
     expect(claudeArgs.command).toBe('/opt/claude');
     expect(claudeArgs.args).toContain('--permission-mode');
     expect(claudeArgs.args[claudeArgs.args.indexOf('--permission-mode') + 1]).toBe('acceptEdits');
-    expect(claudeArgs.args).toContain('--model');
+    expect(claudeArgs.args[claudeArgs.args.indexOf('--model') + 1]).toBe('sonnet');
+    expect(claudeArgs.args[claudeArgs.args.indexOf('--effort') + 1]).toBe('high');
 
     const codex = dispatchableAgent('codex')!;
     const codexArgs = codex.buildInvocation({
@@ -262,7 +263,6 @@ describe('agent invocations', () => {
       dsh.provonPluginConfig?.({
         apiUrl: 'https://api.example.test',
         apiKey: 'sk_provon_secret',
-        projectId: 'project-1',
       }),
     ).toBe(
       [
@@ -270,7 +270,6 @@ describe('agent invocations', () => {
         '  config:',
         '    apiOrigin: "https://api.example.test"',
         '    apiKey: "sk_provon_secret"',
-        '    projectId: "project-1"',
         '    mode: protect',
         '    memoryMode: inject',
         '',
@@ -297,6 +296,47 @@ describe('agent invocations', () => {
       expect(env?.PATH).toBe('/usr/bin');
     } finally {
       fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+});
+
+describe('additional launch arguments', () => {
+  it('places structured additions before every adapter-owned invocation', () => {
+    for (const adapter of DISPATCHABLE_AGENTS) {
+      const invocation = adapter.buildInvocation({
+        command: '/opt/agent',
+        additionalArguments: ['--custom-option', 'custom-value'],
+        prompt: 'task prompt',
+        model: 'chosen-model',
+        reasoningEffort: 'high',
+        workspaceDir: '/tmp',
+      });
+      expect(invocation.args.slice(0, 2), adapter.id).toEqual(['--custom-option', 'custom-value']);
+      expect(invocation.args, adapter.id).toContain('task prompt');
+    }
+  });
+
+  it('rejects arguments reserved for adapter-owned behavior', () => {
+    const claude = dispatchableAgent('claude-code')!;
+    for (const args of [
+      ['--model=other'],
+      ['--effort', 'low'],
+      ['--output-format', 'text'],
+      ['--resume', 'other-session'],
+      ['--permission-mode', 'bypassPermissions'],
+      ['-p', 'other prompt'],
+      ['-pother-prompt'],
+    ]) {
+      expect(() =>
+        claude.buildInvocation({
+          command: '/opt/claude',
+          additionalArguments: args,
+          prompt: 'task prompt',
+          model: 'chosen-model',
+          reasoningEffort: 'high',
+          workspaceDir: '/tmp',
+        }),
+      ).toThrow('reserved by the runner');
     }
   });
 });

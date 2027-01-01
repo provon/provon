@@ -1,7 +1,7 @@
 import type { WorkspaceProject } from '@provon/api/workbench/api-types';
 
 export const ONBOARDING_STEPS = [
-  { id: 'workspace', label: 'Workspace' },
+  { id: 'workspace', label: 'Project' },
   { id: 'connect', label: 'Connect' },
   { id: 'rule', label: 'Rule' },
 ] as const;

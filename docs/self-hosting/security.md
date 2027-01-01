@@ -1,6 +1,6 @@
 ---
 description: Security boundary for self-hosted Provon — TLS and network policy, secrets and encryption, identity and sessions, API-key scopes, SSRF controls, evidence privacy, and runtime-specific hardening.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Self-hosting security
@@ -74,17 +74,18 @@ boundary.
 
 Keep these separate:
 
-| Credential           | Used by                               | Storage rule                                |
-| -------------------- | ------------------------------------- | ------------------------------------------- |
-| `PROVON_AUTH_SECRET` | Sessions and stored-secret encryption | Secret manager plus protected recovery copy |
-| User session         | Workbench browser                     | Secure, HTTP-only cookie policy             |
-| Project API key      | OTLP and API clients                  | Workload secret store                       |
-| Provider credential  | Server-side model requests            | Encrypted project metadata                  |
-| Connector credential | OAuth and external actions            | Encrypted project metadata                  |
-| Deployment API token | Cloud/infrastructure provisioning     | CI or operator secret store                 |
-| Storage credential   | Basin SQL / Catalog access            | Runtime-specific secret binding             |
+| Credential             | Used by                               | Storage rule                                |
+| ---------------------- | ------------------------------------- | ------------------------------------------- |
+| `PROVON_AUTH_SECRET`   | Sessions and stored-secret encryption | Secret manager plus protected recovery copy |
+| User session           | Workbench browser                     | Secure, HTTP-only cookie policy             |
+| Organization API key   | OTLP and API clients across the org   | Workload secret store                       |
+| Project-scoped API key | OTLP and API clients for one project  | Workload secret store                       |
+| Provider credential    | Server-side model requests            | Encrypted organization metadata             |
+| Connector credential   | OAuth and external actions            | Encrypted project metadata                  |
+| Deployment API token   | Cloud/infrastructure provisioning     | CI or operator secret store                 |
+| Storage credential     | Basin SQL / Catalog access            | Runtime-specific secret binding             |
 
-Never reuse a project API key as a provider or Connector credential. Never place credentials in
+Never reuse an API key as a provider or Connector credential. Never place credentials in
 connector configuration fields, trace attributes, Issue bodies, or application logs.
 
 ## Encryption
@@ -121,9 +122,11 @@ Email/password remains available when social/enterprise providers are not the so
 include it in access reviews and incident procedures. See
 [Authentication](../api/authentication.md).
 
-## Project API keys
+## API keys
 
-Use one key per application and environment, granting only required capabilities:
+Use one key per application and environment, granting only required capabilities and choosing the
+narrowest reach: organization keys reach every project in the organization (and need an explicit
+project target on project-attributed routes), while project-scoped keys stay within one project.
 
 - telemetry ingest for exporters;
 - telemetry/workspace read only for clients that query it;
@@ -136,8 +139,8 @@ only at creation: create the new key, verify the workload, then revoke the old o
 
 ## Provider and endpoint security
 
-Provider credentials stay server-side; applications authenticate to Provon with project API
-keys. For custom OpenAI-compatible targets, Provon rejects credentials embedded in URL userinfo,
+Provider credentials stay server-side; applications authenticate to Provon with API keys. For
+custom OpenAI-compatible targets, Provon rejects credentials embedded in URL userinfo,
 query strings, or fragments, and rejects non-public upstream hosts. Blocked hostnames include
 `localhost`, `.localhost`, `internal`, `.internal`, `metadata`, and `.metadata`, plus loopback,
 private, link-local, and reserved IP literals. A non-literal hostname that resolves only to

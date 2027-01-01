@@ -9,7 +9,7 @@ import * as modelPricingSchema from '../schema/model-pricing.js';
 import * as observabilitySchema from '../schema/observability.js';
 import * as playgroundSchema from '../schema/playground.js';
 import * as projectConnectorsSchema from '../schema/connectors.js';
-import * as projectGatewaySettingsSchema from '../schema/project-gateway-settings.js';
+import * as organizationGatewaySettingsSchema from '../schema/organization-gateway-settings.js';
 import * as questionsSchema from '../schema/questions.js';
 import * as rulesSchema from '../schema/rules.js';
 import * as memorySchema from '../schema/memory.js';
@@ -51,7 +51,7 @@ export const dashboardScope = { ...tenancyScope };
 export const gatewayScope = {
   ...gatewayProviderKeysSchema,
   ...gatewayUsageLimitsSchema,
-  ...projectGatewaySettingsSchema,
+  ...organizationGatewaySettingsSchema,
 };
 export const integrationsScope = { ...projectConnectorsSchema };
 export const mcpScope = { ...mcpSchema, ...tenancyScope };

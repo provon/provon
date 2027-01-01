@@ -2,8 +2,8 @@ import type { Context } from './dsh-types.js';
 import type { Config } from './config.js';
 import { errorMessage } from './content.js';
 import {
-  CHECKS_CONTEXT_NAME,
-  CHECKS_CONTEXT_ORDER,
+  GUIDES_CONTEXT_NAME,
+  GUIDES_CONTEXT_ORDER,
   MEMORY_CONTEXT_NAME,
   MEMORY_CONTEXT_ORDER,
   preStepSessionId,
@@ -70,7 +70,7 @@ export function apply(ctx: Context, config: Config): void {
 }
 
 /**
- * Wire session-start context delivery (project memories and check rules) into
+ * Wire session-start context delivery (project memories and guides) into
  * the host's dynamic context. The `agent/pre-step` waterfall freezes each
  * server-rendered block once per session before request admission re-evaluates
  * the `systemPrompt.context()` provider, so the stable prefix stays cacheable.
@@ -99,10 +99,10 @@ function registerSessionContextInjection(ctx: Context, runtime: ProvonRuntime): 
 
     scope.effect(() =>
       systemPrompt.context({
-        name: CHECKS_CONTEXT_NAME,
-        order: CHECKS_CONTEXT_ORDER,
+        name: GUIDES_CONTEXT_NAME,
+        order: GUIDES_CONTEXT_ORDER,
         interpolate: false,
-        text: (assembly) => runtime.checksContext.textFor(assembly?.session?.id),
+        text: (assembly) => runtime.guidesContext.textFor(assembly?.session?.id),
       }),
     );
 
@@ -110,7 +110,7 @@ function registerSessionContextInjection(ctx: Context, runtime: ProvonRuntime): 
       const sessionId = preStepSessionId(payload);
       const warming = [
         runtime.memoryContext.warm(sessionId),
-        runtime.checksContext.warm(sessionId),
+        runtime.guidesContext.warm(sessionId),
       ];
       try {
         return await next();

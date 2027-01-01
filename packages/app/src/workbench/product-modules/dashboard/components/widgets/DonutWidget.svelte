@@ -9,14 +9,19 @@
     widget,
     rows,
     onDrillDown,
+    centerLabel = 'Total',
+    compact = false,
   } = $props<{
     widget: QueryWidgetDefinition;
     rows: Record<string, unknown>[];
-    onDrillDown: (row?: Record<string, unknown>) => void;
+    onDrillDown?: (row?: Record<string, unknown>) => void;
+    centerLabel?: string;
+    compact?: boolean;
   }>();
 
   const metric = $derived(widget.config.query.metric);
   const model = $derived(createBreakdownModel(rows));
+  const formatAmount = (value: unknown) => formatValue(value, metric);
 </script>
 
 {#snippet tooltipValue({
@@ -28,7 +33,7 @@
 })}
   <div class="flex min-w-36 items-center justify-between gap-4">
     <span class="truncate text-muted-foreground">{name}</span>
-    <span class="font-mono font-medium tabular-nums">{formatValue(value, metric)}</span>
+    <span class="font-mono font-medium tabular-nums">{formatAmount(value)}</span>
   </div>
 {/snippet}
 
@@ -36,10 +41,10 @@
   <Chart.Tooltip hideLabel formatter={tooltipValue} />
 {/snippet}
 
-<div class="grid min-h-44 grid-cols-[minmax(0,1fr)_minmax(7rem,0.8fr)] items-center gap-3">
+<div class="grid items-center gap-3 {compact ? 'min-h-32 grid-cols-[minmax(0,1fr)_minmax(6rem,0.8fr)]' : 'min-h-44 grid-cols-[minmax(0,1fr)_minmax(7rem,0.8fr)]'}">
   <Chart.Container
     config={model.config}
-    class="relative h-40 w-full aspect-auto"
+    class="relative w-full aspect-auto {compact ? 'h-32' : 'h-40'}"
     aria-label={`${widget.title} composition`}
   >
     <PieChart
@@ -53,25 +58,21 @@
       cornerRadius={4}
       padAngle={0.02}
       tooltip={chartTooltip}
-      onArcClick={(_event, detail) => onDrillDown(detail.data.source)}
+      onArcClick={onDrillDown ? (_event, detail) => onDrillDown?.(detail.data.source) : undefined}
     />
     <div class="pointer-events-none absolute inset-0 flex flex-col items-center justify-center">
-      <span class="font-mono text-title-lg font-semibold text-foreground">
-        {formatValue(model.total, metric)}
+      <span class="text-caption font-medium text-muted-foreground {compact ? '' : 'order-last'}">
+        {centerLabel}
       </span>
-      <span class="text-caption font-medium text-muted-foreground">
-        Total
+      <span class="font-mono font-semibold text-foreground {compact ? 'text-title' : 'text-title-lg'}">
+        {formatAmount(model.total)}
       </span>
     </div>
   </Chart.Container>
 
   <div class="space-y-1.5">
     {#each model.points as point}
-      <button
-        type="button"
-        class="flex w-full items-center justify-between gap-2 text-left text-caption hover:text-primary"
-        onclick={() => onDrillDown(point.source)}
-      >
+      {#snippet legendEntry()}
         <span class="flex min-w-0 items-center gap-1.5">
           <span class="size-2.5 shrink-0 rounded-sm" style={`background:${point.color}`}></span>
           <span class="truncate text-muted-foreground">{point.label}</span>
@@ -79,7 +80,20 @@
         <span class="shrink-0 font-mono font-medium tabular-nums text-foreground">
           {point.percent.toFixed(1)}%
         </span>
-      </button>
+      {/snippet}
+      {#if onDrillDown}
+        <button
+          type="button"
+          class="flex w-full items-center justify-between gap-2 text-left text-caption hover:text-primary"
+          onclick={() => onDrillDown?.(point.source)}
+        >
+          {@render legendEntry()}
+        </button>
+      {:else}
+        <div class="flex items-center justify-between gap-2 text-caption" title={point.label}>
+          {@render legendEntry()}
+        </div>
+      {/if}
     {/each}
   </div>
 </div>

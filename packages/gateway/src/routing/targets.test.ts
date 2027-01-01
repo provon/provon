@@ -4,7 +4,7 @@ import type { GatewayProjectRuntimeSnapshot } from './types.js';
 const context = { organizationId: 'org', projectId: 'project', actor: { type: 'system' as const } };
 function snapshot(): GatewayProjectRuntimeSnapshot {
   return {
-    ...context,
+    organizationId: context.organizationId,
     enabled: true,
     config: { providers: [] },
     observability: {},
@@ -128,10 +128,10 @@ describe('snapshot upstream resolver', () => {
     expect(first[0]!.credential!.id).not.toEqual(second[0]!.credential!.id);
     expect(second[0]!.routingPriority).toBeLessThan(second[1]!.routingPriority!);
   });
-  it('does not let caller context select a different supply snapshot', async () => {
+  it('does not let caller context select a different organization snapshot', async () => {
     const resolveCredential = vi.fn(() => ({ apiKey: 'key' }));
     const project = snapshot();
-    project.projectId = 'another';
+    project.organizationId = 'another-org';
     expect(
       await createGatewaySnapshotUpstreamResolver({ resolveCredential })(input(project)),
     ).toBeNull();

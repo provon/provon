@@ -21,18 +21,18 @@ describe('seedModelPricing', () => {
         await applyMetaDbMigrations(client);
         await seedWorkspace(db, organizationId, projectId);
 
-        const result = await seedModelPricing(db, organizationId, projectId, anchorMs);
+        const result = await seedModelPricing(db, organizationId, anchorMs);
         expect(result.definitions).toBe(4);
 
         const definitions = await db.select().from(metaSchema.modelPricingDefinitions);
         expect(definitions).toHaveLength(4);
-        const profileIds = seedModelPricingProfileIds(projectId);
+        const profileIds = seedModelPricingProfileIds(organizationId);
         expect(new Set(definitions.map((row) => row.id))).toEqual(
           new Set(Object.values(profileIds)),
         );
 
         for (const definition of definitions) {
-          expect(definition.source).toBe('project_override');
+          expect(definition.source).toBe('org_override');
           expect(definition.baseModelPriceId).toBeTruthy();
           expect(definition.normalizedModelId).toBe(
             definition.normalizedModelId.trim().toLowerCase(),

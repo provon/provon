@@ -104,13 +104,13 @@ describe('createGatewayByokResolver', () => {
     const authSecret = 'test-auth-secret';
     const encryptedSecret = await encryptGatewayCredential({
       authSecret,
-      projectId: 'project_1',
+      organizationId: 'org_1',
       credentialId: 'credential_1',
       secret: JSON.stringify({ apiKey: 'sk-key', headers: { 'x-key': 'yes' } }),
     });
     const embeddingsEncryptedSecret = await encryptGatewayCredential({
       authSecret,
-      projectId: 'project_1',
+      organizationId: 'org_1',
       credentialId: 'credential_2',
       secret: JSON.stringify({ apiKey: 'sk-embeddings-target' }),
     });
@@ -243,7 +243,7 @@ describe('createGatewayByokResolver', () => {
     const authSecret = 'test-auth-secret';
     const encryptedSecret = await encryptGatewayCredential({
       authSecret,
-      projectId: 'project_1',
+      organizationId: 'org_1',
       credentialId: 'credential_openrouter',
       secret: JSON.stringify({ apiKey: 'sk-openrouter' }),
     });
@@ -301,7 +301,7 @@ describe('createGatewayByokResolver', () => {
     const authSecret = 'test-auth-secret';
     const encryptedSecret = await encryptGatewayCredential({
       authSecret,
-      projectId: 'project_1',
+      organizationId: 'org_1',
       credentialId: 'credential_1',
       secret: JSON.stringify({ apiKey: 'sk-key' }),
     });
@@ -381,7 +381,7 @@ describe('createGatewayByokResolver', () => {
     const authSecret = 'test-auth-secret';
     const encryptedSecret = await encryptGatewayCredential({
       authSecret,
-      projectId: 'project_1',
+      organizationId: 'org_1',
       credentialId: 'credential_1',
       secret: JSON.stringify({ apiKey: 'sk-key' }),
     });
@@ -486,7 +486,7 @@ describe('createGatewayProjectRuntimeResolver', () => {
     const authSecret = 'test-auth-secret';
     const encryptedSecret = await encryptGatewayCredential({
       authSecret,
-      projectId: 'project_1',
+      organizationId: 'org_1',
       credentialId: 'credential_snapshot',
       secret: JSON.stringify({ apiKey: 'sk-snapshot-secret' }),
     });
@@ -526,8 +526,8 @@ describe('createGatewayProjectRuntimeResolver', () => {
 
     expect(runtimeTargetQuery).toMatchObject({
       organizationId: 'org_1',
-      projectId: 'project_1',
     });
+    expect(runtimeTargetQuery).not.toHaveProperty('projectId');
     expect(runtimeTargetQuery).not.toHaveProperty('authType');
     expect(snapshot?.targets).toEqual([
       expect.objectContaining({
@@ -686,7 +686,6 @@ function gatewayTarget(input: {
   return {
     id: input.id,
     organizationId: 'org_1',
-    projectId: 'project_1',
     provider,
     driverId: provider,
     providerKind: 'preset',
@@ -709,7 +708,6 @@ function gatewayTarget(input: {
       {
         id: input.credentialId,
         organizationId: 'org_1',
-        projectId: 'project_1',
         keyId: input.id,
         label: null,
         encryptedSecret: input.encryptedSecret,
@@ -724,7 +722,6 @@ function gatewayTarget(input: {
       {
         id: `${input.id}:binding`,
         organizationId: 'org_1',
-        projectId: 'project_1',
         keyId: input.id,
         gatewayModelId,
         normalizedGatewayModelId: gatewayModelId.toLowerCase(),
@@ -752,8 +749,6 @@ function usagePolicy(id: string, limitValue: number): GatewayUsagePolicy {
     organizationId: 'org_1',
     projectId: 'project_1',
     apiKeyId: 'key_1',
-    scopeType: 'api_key',
-    scopeId: 'key_1',
     model: 'gpt-4o',
     metric: 'cost_usd',
     mode: 'budget',
@@ -762,7 +757,6 @@ function usagePolicy(id: string, limitValue: number): GatewayUsagePolicy {
     customWindowSeconds: null,
     timezone: 'UTC',
     enabled: true,
-    action: 'block',
     createdAt: 1,
     updatedAt: 1,
     deletedAt: null,
@@ -790,7 +784,6 @@ function requestContext() {
 function runtimeSnapshot() {
   return {
     organizationId: 'org_1',
-    projectId: 'project_1',
     enabled: true,
     config: normalizeGatewayConfig({}),
     observability: {},
@@ -808,13 +801,10 @@ const emptyRuleStore = {
 
 function gatewaySettingsDb(configJson: Record<string, unknown>) {
   const row = {
-    projectId: 'project_1',
-    kind: 'gateway',
+    orgId: 'org_1',
     enabled: true,
-    status: 'configured',
     configJson,
     encryptedSecret: null,
-    lastSyncAt: null,
     lastError: null,
     createdAt: 1,
     updatedAt: 1,

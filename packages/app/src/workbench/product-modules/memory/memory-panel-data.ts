@@ -2,14 +2,14 @@ import type { ApiClient } from '$lib/api/client';
 import { listAllMemories, type MemoryRecord } from '$lib/api/memories';
 
 export interface MemoryPanelData {
-  projectId: string;
+  organizationId: string;
   memories: MemoryRecord[];
 }
 
 export async function loadMemoryPanelData(
   client: ApiClient,
-  project: { id: string },
+  organization: { id: string },
 ): Promise<MemoryPanelData> {
   const memories = await listAllMemories(client);
-  return { projectId: project.id, memories };
+  return { organizationId: organization.id, memories };
 }

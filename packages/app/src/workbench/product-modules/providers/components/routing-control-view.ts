@@ -2,7 +2,7 @@ import type { GatewayProviderEndpoint } from '@provon/gateway/providers/types';
 import type { GatewayProviderKeyManagementRecord } from '@provon/gateway/providers/keys';
 
 /**
- * Routing targets are endpoint-agnostic: one project-wide policy tree serves
+ * Routing targets are endpoint-agnostic: one organization-wide policy tree serves
  * every gateway endpoint. The capability label only tells the operator which
  * endpoint families a target's bindings can actually serve; the resolver
  * enforces the same constraint per request.

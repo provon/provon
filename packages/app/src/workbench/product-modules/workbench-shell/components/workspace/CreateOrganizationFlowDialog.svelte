@@ -10,6 +10,8 @@
   import { toast } from 'svelte-sonner';
   import type { CreatedOrganizationInvitation, MembershipRole } from '@provon/api/workbench/api-types';
   import { MEMBERSHIP_ROLES } from '@provon/auth/access/roles';
+  import NewProjectFields from '$lib/components/workspace/NewProjectFields.svelte';
+  import { continueNewProjectSetup } from '../../../onboarding/new-project-handoff';
 
   import {
     createOrganizationInvitation as createOrganizationInvitationRequest,
@@ -18,16 +20,9 @@
     isUnauthorizedError,
     signInHref,
     type Organization,
-    type Project,
   } from '$lib/workspace/state';
 
-  let {
-    open = $bindable(false),
-    onProjectCreated,
-  } = $props<{
-    open?: boolean;
-    onProjectCreated?: (project: Project) => void;
-  }>();
+  let { open = $bindable(false) }: { open?: boolean } = $props();
 
   let step = $state(1);
   let isSubmitting = $state(false);
@@ -53,7 +48,7 @@
   const flowSteps = [
     { value: 1, label: 'Create Organization' },
     { value: 2, label: 'Invite Members' },
-    { value: 3, label: 'Create Project' },
+    { value: 3, label: 'New project' },
   ] as const;
 
   const inviteEmails = $derived(parseInviteEmails(emails));
@@ -177,17 +172,17 @@
     isSubmitting = true;
     clearError();
     try {
-      const project = await createProjectRequest({
+      const created = await createProjectRequest({
         organizationId: createdOrganization.id,
         name: projectName,
         description,
       });
-      onProjectCreated?.(project);
-      toast.success('Project created.', {
-        description: `${project.name} is ready to use.`,
+      toast.success('Project created', {
+        description: `${createdOrganization.name} / ${created.project.slug}`,
       });
       reset();
       open = false;
+      await continueNewProjectSetup(created.project, created.apiKey?.secretKey ?? null);
     } catch (error) {
       applyError(error, 'Failed to create project');
     } finally {
@@ -337,24 +332,24 @@
       {:else if step === 3}
         <div class="space-y-4">
           <div>
-            <h2 class="text-heading font-semibold tracking-tight">Create Project</h2>
+            <h2 class="text-heading font-semibold tracking-tight">New project</h2>
             <p class="text-subhead text-muted-foreground mt-1">Create the first project in {createdOrganization?.name}.</p>
           </div>
-          
-          <form onsubmit={createProject} class="space-y-6 pt-4">
-            <div class="space-y-2">
-              <Label for="projectName" class="text-title font-medium">Project name</Label>
-              <Input id="projectName" bind:value={projectName} placeholder="my-first-project" required class="h-10" />
-            </div>
-            
-            <div class="space-y-2">
-              <Label for="description" class="text-title font-medium">Description</Label>
-              <Input id="description" bind:value={description} placeholder="Project description" class="h-10" />
-            </div>
-            
+
+          <form onsubmit={createProject} class="space-y-6 pt-2">
+            <NewProjectFields
+              bind:name={projectName}
+              bind:description={description}
+              organizationName={createdOrganization?.name ?? null}
+              previewMeta="Includes 2 baseline rules · Opens agent setup next"
+              disabled={isSubmitting}
+              autofocus
+              idPrefix="organization-flow-project"
+            />
+
             <div class="pt-2 flex gap-3">
               <Button type="submit" disabled={isSubmitting || !projectName.trim() || showSignInAction} size="lg">
-                {isSubmitting ? 'Creating...' : 'Create Project'}
+                {isSubmitting ? 'Creating…' : 'Create project'}
               </Button>
             </div>
           </form>

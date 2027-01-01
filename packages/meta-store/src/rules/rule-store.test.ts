@@ -13,8 +13,8 @@ import {
 import { createMetaDb } from '../db/meta-db.js';
 import { DrizzleRuleStore } from './rule-store.js';
 
-const projectA = 'project-a';
-const projectB = 'project-b';
+const orgA = 'org-a';
+const orgB = 'org-b';
 
 function makeRule(overrides: Partial<Rule> = {}): Rule {
   return {
@@ -60,71 +60,80 @@ describe('DrizzleRuleStore', () => {
   });
 
   it('inserts and reads rules with their full statement', async () => {
-    await store.ensureRules(projectA, [makeStored()]);
-    const list = await store.listRules(projectA);
+    await store.ensureRules(orgA, [makeStored()]);
+    const list = await store.listRules(orgA);
     expect(list).toHaveLength(1);
     expect(list[0]?.rule.key).toBe('sample-key');
     expect(list[0]?.rule.adjudication.minConfidence).toBe(0.5);
-    expect(await store.getRule(projectA, 'rule-1')).not.toBeNull();
-    expect(await store.getRuleByKey(projectA, 'guide', 'sample-key')).not.toBeNull();
+    expect(await store.getRule(orgA, 'rule-1')).not.toBeNull();
+    expect(await store.getRuleByKey(orgA, 'guide', 'sample-key')).not.toBeNull();
   });
 
   it('seeds more rules than one D1 statement can bind', async () => {
     const seeded = Array.from({ length: 23 }, (_, index) =>
       makeStored({ rule: makeRule({ id: `rule-${index}`, key: `key-${index}` }) }),
     );
-    await store.ensureRules(projectA, seeded);
-    expect(await store.listRules(projectA)).toHaveLength(seeded.length);
+    await store.ensureRules(orgA, seeded);
+    expect(await store.listRules(orgA)).toHaveLength(seeded.length);
   });
 
-  it('keeps projects isolated', async () => {
-    await store.ensureRules(projectA, [makeStored()]);
-    expect(await store.listRules(projectB)).toEqual([]);
-    expect(await store.getRule(projectB, 'rule-1')).toBeNull();
-    expect(await store.getRuleByKey(projectB, 'guide', 'sample-key')).toBeNull();
+  it('keeps organizations isolated', async () => {
+    await store.ensureRules(orgA, [makeStored()]);
+    expect(await store.listRules(orgB)).toEqual([]);
+    expect(await store.getRule(orgB, 'rule-1')).toBeNull();
+    expect(await store.getRuleByKey(orgB, 'guide', 'sample-key')).toBeNull();
   });
 
   it('makes ensureRules idempotent on the natural key and keeps edits', async () => {
-    await store.ensureRules(projectA, [makeStored()]);
+    await store.ensureRules(orgA, [makeStored()]);
     const edited = makeRule({ enabled: false });
-    await store.updateRule(projectA, 'rule-1', edited);
+    await store.updateRule(orgA, 'rule-1', edited);
 
-    await store.ensureRules(projectA, [makeStored()]);
-    const list = await store.listRules(projectA);
+    await store.ensureRules(orgA, [makeStored()]);
+    const list = await store.listRules(orgA);
     expect(list).toHaveLength(1);
     expect(list[0]?.rule.enabled).toBe(false);
     expect(list[0]?.revision).toBe(2);
   });
 
   it('increments revision on update and enforces optimistic concurrency', async () => {
-    await store.ensureRules(projectA, [makeStored()]);
-    const updated = await store.updateRule(projectA, 'rule-1', makeRule({ enabled: false }), {
+    await store.ensureRules(orgA, [makeStored()]);
+    const updated = await store.updateRule(orgA, 'rule-1', makeRule({ enabled: false }), {
       expectedRevision: 1,
     });
     expect(updated?.revision).toBe(2);
 
     await expect(
-      store.updateRule(projectA, 'rule-1', makeRule({ enabled: true }), {
+      store.updateRule(orgA, 'rule-1', makeRule({ enabled: true }), {
         expectedRevision: 1,
       }),
     ).rejects.toBeInstanceOf(RuleRevisionConflictError);
 
-    const latest = await store.getRule(projectA, 'rule-1');
+    const latest = await store.getRule(orgA, 'rule-1');
     expect(latest?.revision).toBe(2);
     expect(latest?.rule.enabled).toBe(false);
   });
 
   it('returns null when updating a missing rule', async () => {
-    expect(await store.updateRule(projectA, 'missing', makeRule())).toBeNull();
+    expect(await store.updateRule(orgA, 'missing', makeRule())).toBeNull();
+  });
+
+  it('deletes a rule by organization and id', async () => {
+    await store.ensureRules(orgA, [makeStored()]);
+    expect(await store.deleteRule(orgA, 'missing')).toBe(false);
+    expect(await store.deleteRule(orgB, 'rule-1')).toBe(false);
+    expect(await store.deleteRule(orgA, 'rule-1')).toBe(true);
+    expect(await store.getRule(orgA, 'rule-1')).toBeNull();
+    expect(await store.deleteRule(orgA, 'rule-1')).toBe(false);
   });
 
   it('serializes concurrent updates carrying the same revision so only one wins', async () => {
-    await store.ensureRules(projectA, [makeStored()]);
+    await store.ensureRules(orgA, [makeStored()]);
     const results = await Promise.allSettled([
-      store.updateRule(projectA, 'rule-1', makeRule({ enabled: false }), {
+      store.updateRule(orgA, 'rule-1', makeRule({ enabled: false }), {
         expectedRevision: 1,
       }),
-      store.updateRule(projectA, 'rule-1', makeRule({ enabled: true }), {
+      store.updateRule(orgA, 'rule-1', makeRule({ enabled: true }), {
         expectedRevision: 1,
       }),
     ]);
@@ -140,21 +149,21 @@ describe('DrizzleRuleStore', () => {
     expect(rejected).toHaveLength(1);
     expect(rejected[0]?.reason).toBeInstanceOf(RuleRevisionConflictError);
 
-    const latest = await store.getRule(projectA, 'rule-1');
+    const latest = await store.getRule(orgA, 'rule-1');
     expect(latest?.revision).toBe(2);
   });
 
   it('filters by owner and enabled', async () => {
-    await store.ensureRules(projectA, [
+    await store.ensureRules(orgA, [
       makeStored({ owner: 'enforce', bindingId: 'enforce-gate' }),
       makeStored({
         owner: 'guide',
         rule: makeRule({ id: 'rule-2', key: 'diag-2', enabled: false }),
       }),
     ]);
-    expect(await store.listRules(projectA, { owner: 'enforce' })).toHaveLength(1);
-    expect(await store.listRules(projectA, { enabled: false })).toHaveLength(1);
-    expect(await store.listRules(projectA, { enabled: true })).toHaveLength(1);
+    expect(await store.listRules(orgA, { owner: 'enforce' })).toHaveLength(1);
+    expect(await store.listRules(orgA, { enabled: false })).toHaveLength(1);
+    expect(await store.listRules(orgA, { enabled: true })).toHaveLength(1);
   });
 
   it('persists and updates family settings', async () => {
@@ -163,20 +172,20 @@ describe('DrizzleRuleStore', () => {
       failurePolicy: 'ask',
       extensions: { parallelChecks: true },
     };
-    expect(await store.getFamilySettings(projectA, 'enforce')).toBeNull();
-    await store.putFamilySettings(projectA, 'enforce', settings);
-    expect(await store.getFamilySettings(projectA, 'enforce')).toEqual(settings);
+    expect(await store.getFamilySettings(orgA, 'enforce')).toBeNull();
+    await store.putFamilySettings(orgA, 'enforce', settings);
+    expect(await store.getFamilySettings(orgA, 'enforce')).toEqual(settings);
 
-    await store.putFamilySettings(projectA, 'enforce', { globalMode: 'audit' });
-    expect(await store.getFamilySettings(projectA, 'enforce')).toEqual({
+    await store.putFamilySettings(orgA, 'enforce', { globalMode: 'audit' });
+    expect(await store.getFamilySettings(orgA, 'enforce')).toEqual({
       globalMode: 'audit',
     });
 
-    await store.ensureFamilySettings(projectA, {
+    await store.ensureFamilySettings(orgA, {
       enforce: settings,
       guide: { scheduling: { enabled: true } },
     });
-    const all = await store.listFamilySettings(projectA);
+    const all = await store.listFamilySettings(orgA);
     expect(all.guide).toEqual({ scheduling: { enabled: true } });
     // Existing enforce document is not overwritten by ensure.
     expect(all.enforce).toEqual({ globalMode: 'audit' });
@@ -186,17 +195,15 @@ describe('DrizzleRuleStore', () => {
 async function createSchema(client: Client): Promise<void> {
   await client.executeMultiple(`
     PRAGMA foreign_keys = ON;
-    CREATE TABLE projects (
-      id TEXT PRIMARY KEY NOT NULL,
-      org_id TEXT NOT NULL,
-      deleted_at INTEGER
+    CREATE TABLE organizations (
+      id TEXT PRIMARY KEY NOT NULL
     );
-    INSERT INTO projects (id, org_id) VALUES ('project-a', 'org-1');
-    INSERT INTO projects (id, org_id) VALUES ('project-b', 'org-1');
+    INSERT INTO organizations (id) VALUES ('org-a');
+    INSERT INTO organizations (id) VALUES ('org-b');
 
     CREATE TABLE rules (
       id TEXT NOT NULL,
-      project_id TEXT NOT NULL,
+      org_id TEXT NOT NULL,
       owner TEXT NOT NULL,
       binding_id TEXT NOT NULL,
       rule_key TEXT NOT NULL,
@@ -205,20 +212,20 @@ async function createSchema(client: Client): Promise<void> {
       rule_json TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      PRIMARY KEY (project_id, id),
-      UNIQUE (project_id, owner, rule_key),
-      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+      PRIMARY KEY (org_id, id),
+      UNIQUE (org_id, owner, rule_key),
+      FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
     );
-    CREATE INDEX idx_rules_project_owner ON rules (project_id, owner);
+    CREATE INDEX idx_rules_org_owner ON rules (org_id, owner);
 
     CREATE TABLE rule_family_settings (
-      project_id TEXT NOT NULL,
+      org_id TEXT NOT NULL,
       owner TEXT NOT NULL,
       settings_json TEXT NOT NULL,
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
-      PRIMARY KEY (project_id, owner),
-      FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+      PRIMARY KEY (org_id, owner),
+      FOREIGN KEY (org_id) REFERENCES organizations(id) ON DELETE CASCADE
     );
   `);
 }

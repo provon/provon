@@ -95,7 +95,7 @@ export interface GatewayIntegrationSecret {
 }
 
 export interface GatewaySettingsRecord<TConfig = GatewayIntegrationConfig> {
-  projectId: string;
+  organizationId: string;
   enabled: boolean;
   config: TConfig;
   hasSecret: boolean;

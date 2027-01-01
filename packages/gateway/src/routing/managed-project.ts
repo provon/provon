@@ -74,7 +74,6 @@ function validateSnapshot(value: unknown): GatewayProjectRuntimeSnapshot {
   if (
     !project ||
     !project.organizationId ||
-    !project.projectId ||
     typeof project.enabled !== 'boolean' ||
     !project.config ||
     !Array.isArray(project.targets) ||

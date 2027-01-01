@@ -57,7 +57,7 @@
   type TableHandle = { resetColumnSizing: () => void };
 
   let {
-    projectId,
+    organizationId,
     apiKeys,
     canManage,
     newKeyId = null,
@@ -69,7 +69,7 @@
     onDeleteLimit,
     onReload,
   } = $props<{
-    projectId: string;
+    organizationId: string;
     apiKeys: ProjectApiKey[];
     canManage: boolean;
     newKeyId?: string | null;
@@ -323,6 +323,9 @@
           <div class="w-full min-w-0">
             <div class="flex min-w-0 items-center gap-2">
               <span class="min-w-0 truncate font-medium text-foreground" title={row.name}>{row.name}</span>
+              <Badge variant="outline" class="h-4 shrink-0 rounded-md px-1.5 py-0 text-micro font-medium">
+                {row.apiKey.scope === 'org' ? 'Organization' : 'Project'}
+              </Badge>
               {#if row.key === newKeyId}
                 <Badge variant="success" class="h-4 shrink-0 rounded-md px-1.5 py-0 text-micro font-medium">New</Badge>
               {/if}
@@ -463,7 +466,7 @@
             <div class="grid gap-3">
               {#each selectedRow.apiKey.usagePolicies as entry (entry.policy.id)}
                 <LimitEditor
-                  {projectId}
+                  {organizationId}
                   keyId={selectedRow.apiKey.id}
                   {entry}
                   canManage={canManage}

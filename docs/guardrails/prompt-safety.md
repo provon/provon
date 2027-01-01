@@ -55,15 +55,15 @@ flowchart TB
 recursion). Text models get a JSON verdict prompt; decision models get typed `choice` questions.
 Verdicts are content-hash cached unless `caching: false`.
 
-| Setting                                | Default     | Meaning                                                                                                                               |
-| -------------------------------------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `model`                                | Auto Router | Checker route from **Settings → Models**; when Auto Router or the pinned model is unavailable, escalation follows the failure policy. |
-| `onCheckerError`                       | `closed`    | `closed` blocks on unavailable/timeout/unparseable; `open` records and allows.                                                        |
-| `checkerTimeoutMs`                     | `15000`     | Hard abort timeout per call.                                                                                                          |
-| `maxCheckerOutputTokens`               | `256`       | Checker output cap.                                                                                                                   |
-| `caching`                              | `true`      | Content-hash verdict cache.                                                                                                           |
-| `scanUserMessages` / `scanToolResults` | —           | Select inspected surfaces.                                                                                                            |
-| `categories`                           | all         | Allowlist restricting firing heuristics.                                                                                              |
+| Setting                                | Default     | Meaning                                                                                                                                            |
+| -------------------------------------- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `model`                                | Auto Router | Checker route from **Organization Settings → Models**; when Auto Router or the pinned model is unavailable, escalation follows the failure policy. |
+| `onCheckerError`                       | `closed`    | `closed` blocks on unavailable/timeout/unparseable; `open` records and allows.                                                                     |
+| `checkerTimeoutMs`                     | `15000`     | Hard abort timeout per call.                                                                                                                       |
+| `maxCheckerOutputTokens`               | `256`       | Checker output cap.                                                                                                                                |
+| `caching`                              | `true`      | Content-hash verdict cache.                                                                                                                        |
+| `scanUserMessages` / `scanToolResults` | —           | Select inspected surfaces.                                                                                                                         |
+| `categories`                           | all         | Allowlist restricting firing heuristics.                                                                                                           |
 
 ### Untrusted tool results
 

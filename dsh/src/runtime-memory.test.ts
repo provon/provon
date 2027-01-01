@@ -27,7 +27,6 @@ function runtimeConfig(dir: string, origin: string, over: Partial<Config> = {}):
     apiOrigin: origin,
     apiKey: 'test-key',
     apiKeyEnv: 'PROVON_RUNTIME_TEST_UNSET',
-    projectId: 'p1',
     mode: 'observe',
     guardEnabled: false,
     traceEnabled: false,
@@ -43,7 +42,9 @@ function runtimeConfig(dir: string, origin: string, over: Partial<Config> = {}):
 
 function runtimeFor(dir: string, origin: string, over?: Partial<Config>): ProvonRuntime {
   const ctx = { logger: () => ({ info() {}, warn() {}, debug() {} }) } as never;
-  return new ProvonRuntime(ctx, runtimeConfig(dir, origin, over));
+  return new ProvonRuntime(ctx, runtimeConfig(dir, origin, over), {
+    PROVON_TASK_TRACE_CONFIG: JSON.stringify({ project_id: 'p1' }),
+  });
 }
 
 function startMock(): Promise<{

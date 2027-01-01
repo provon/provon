@@ -12,9 +12,14 @@ export const load = (async ({ params, parent, fetch, url, depends }) => {
   const { projectId, projectSlug, project } = requirePageProject(parentData, url, params.projectId);
   const client = new ApiClient({ fetch }).withProject(projectId);
   const tasksResult = await listAgentTasks(client, { limit: 50 })
-    .then((result) => ({ tasks: result.tasks, error: null as string | null }))
+    .then((result) => ({
+      tasks: result.tasks,
+      nextCursor: result.next_cursor,
+      error: null as string | null,
+    }))
     .catch((cause: unknown) => ({
       tasks: [],
+      nextCursor: null as string | null,
       error: cause instanceof Error ? cause.message : 'Failed to load tasks.',
     }));
 
@@ -23,6 +28,7 @@ export const load = (async ({ params, parent, fetch, url, depends }) => {
     projectSlug,
     project,
     tasks: tasksResult.tasks,
+    tasksNextCursor: tasksResult.nextCursor,
     tasksError: tasksResult.error,
     projectQuickstart: {
       projectId,

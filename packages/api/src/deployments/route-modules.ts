@@ -9,7 +9,7 @@ import type { PlaygroundRoutesOptions } from '../playground/routes.js';
 import type { TelemetryRoutesOptions } from '../observability/telemetry/routes.js';
 import type { TraceRoutesOptions } from '../observability/traces/routes.js';
 import type { WorkspaceRoutesOptions } from './routes/workspace.js';
-import type { ChecksRoutesOptions } from '../checks/routes.js';
+import type { GuidesRoutesOptions } from '../guide/routes.js';
 import type { RulesRoutesOptions } from '../rules/routes.js';
 import type { McpManagementRoutesOptions } from '../mcp/management/routes.js';
 import type { McpProxyRoutesOptions } from '../mcp/proxy/routes.js';
@@ -40,7 +40,7 @@ export interface ApiRouteModules {
   gatewayManagement?: GatewayManagementRoutesOptions;
   gatewayProxy?: GatewayServiceRoutesOptions;
   workspace?: WorkspaceRoutesOptions;
-  checks?: ChecksRoutesOptions;
+  guides?: GuidesRoutesOptions;
   rules?: RulesRoutesOptions;
   playground?: PlaygroundRoutesOptions;
   /** Project-scoped MCP management routes. Mounted by both Node and Worker. */
@@ -57,7 +57,7 @@ export interface ApiRouteModules {
   memory?: MemoryRoutesOptions;
   /** Project-scoped agent runtimes and dispatched tasks. */
   tasks?: TaskRoutesOptions;
-  /** Project-scoped inbox: tasks that need the member, handling state and notifications. */
+  /** Project-scoped inbox: tasks that need the member and their handling state. */
   inbox?: InboxRoutesOptions;
   /** Project-scoped questions agents ask their team, evidence-backed answers and overrides. */
   questions?: QuestionRoutesOptions;

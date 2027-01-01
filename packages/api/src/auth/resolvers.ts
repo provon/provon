@@ -1,5 +1,5 @@
 import { ForbiddenError, UnauthorizedError, type AuthResolver } from '@provon/auth/resolver';
-import type { RequestContext } from '@provon/auth/request-context';
+import type { OrganizationRequestContext, RequestContext } from '@provon/auth/request-context';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import { resolveSessionRequestContext } from '@provon/tenancy/session-context';
 import { hasBearerAuthorization } from '../http/request/authorization.js';
@@ -55,6 +55,19 @@ export class BearerTokenAuthResolver implements AuthResolver {
     }
     return this.credentials.resolve(request, requestedProjectId, runBackgroundTask);
   }
+
+  async resolveOrganization(
+    request: Request,
+    runBackgroundTask?: (task: Promise<void>) => void,
+  ): Promise<OrganizationRequestContext> {
+    if (!hasBearerAuthorization(request)) {
+      throw new UnauthorizedError('Bearer token required');
+    }
+    if (!this.credentials.resolveOrganization) {
+      throw new UnauthorizedError('organization-scoped resolution is not configured');
+    }
+    return this.credentials.resolveOrganization(request, runBackgroundTask);
+  }
 }
 
 /**
@@ -82,5 +95,18 @@ export class AuthenticationRouter implements AuthResolver {
       return this.bearerAuthenticator.resolve(request, requestedProjectId, runBackgroundTask);
     }
     return this.cookieAuthenticator.resolve(request, requestedProjectId, runBackgroundTask);
+  }
+
+  async resolveOrganization(
+    request: Request,
+    runBackgroundTask?: (task: Promise<void>) => void,
+  ): Promise<OrganizationRequestContext> {
+    if (!hasBearerAuthorization(request)) {
+      throw new UnauthorizedError('API key authentication is required for public API requests');
+    }
+    if (!this.bearerAuthenticator?.resolveOrganization) {
+      throw new UnauthorizedError('organization-scoped resolution is not configured');
+    }
+    return this.bearerAuthenticator.resolveOrganization(request, runBackgroundTask);
   }
 }

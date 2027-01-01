@@ -1,7 +1,7 @@
 import { actionHash } from '@provon/guardrails/agent-tool-evidence';
 import { checkAgentToolCall, type ToolCheckResult } from '@provon/guardrails/tool-checks';
 import type { AgentToolEvidence, ToolCallConversation } from '@provon/guardrails/types';
-import type { RequestContext } from '@provon/auth/request-context';
+import type { OrganizationRequestContext, RequestContext } from '@provon/auth/request-context';
 import {
   GUARDRAIL_MATCH_EVENT,
   GUARDRAIL_PLUGIN_ID_ATTRIBUTE,
@@ -16,6 +16,16 @@ import {
   type GuardrailEvaluationFailure,
   type GuardrailEvaluationResponseBody,
 } from './tool-call-decision.js';
+
+/**
+ * Guard evaluation scope. Rules are organization configuration, so any valid
+ * API key can evaluate them; `projectId` is present when the session is
+ * attributed to a project (a task-dispatched session) and absent for
+ * organization-only interactive sessions.
+ */
+export interface GuardEvaluationScope extends OrganizationRequestContext {
+  projectId?: string;
+}
 
 /**
  * The server budget stays below every shipped hook timeout (CLI 8s, DSH 8s),
@@ -57,7 +67,7 @@ export interface AgentHookModelReviewTrace {
 }
 
 export interface ToolCallPreEvaluationInput {
-  context: RequestContext;
+  context: GuardEvaluationScope;
   evidence: AgentToolEvidence;
   traceHeaders: { traceId?: string; parentSpanId?: string };
   /**
@@ -94,13 +104,14 @@ export async function evaluateToolCallPre(
   const hash = await actionHash(evidence.pendingToolCall);
   const callId = evidence.pendingToolCall.callId ?? hash;
   const conversationId = evidence.conversationId ?? 'unknown';
+  const projectId = context.projectId;
   const decisionTrace =
-    input.recordDecision === true
+    input.recordDecision === true && projectId
       ? await decisionTraceContext(
           input.traceHeaders.traceId,
           input.traceHeaders.parentSpanId,
           context.organizationId,
-          context.projectId,
+          projectId,
           conversationId,
         )
       : null;
@@ -111,13 +122,18 @@ export async function evaluateToolCallPre(
 
   let policy;
   try {
-    policy = await options.settings.get({ projectId: context.projectId });
+    policy = await options.settings.get({ organizationId: context.organizationId });
   } catch {
-    // Without project settings there is no mode and no failure policy, so the
-    // hook must apply its own fail mode instead of receiving a fake allow.
+    // Without organization settings there is no mode and no failure policy, so
+    // the hook must apply its own fail mode instead of receiving a fake allow.
     throw new ToolCallPolicyUnavailableError();
   }
   const onEvaluationFailure = policy.config.onEvaluationFailure ?? 'ask';
+  // Model-backed rules need a project-attributable gateway request; without a
+  // project (an organization-only interactive session) only deterministic
+  // rules participate.
+  const modelProjectContext =
+    projectId && options.modelClient ? requestModelContext(context, projectId) : null;
 
   let result: ToolCheckResult | null = null;
   let failure: GuardrailEvaluationFailure | null = null;
@@ -141,21 +157,25 @@ export async function evaluateToolCallPre(
       toolName: evidence.pendingToolCall.name,
       evidence,
       services: {
-        ...guardrailModelCapabilities({
-          ...(options.modelClient ? { modelClient: options.modelClient } : {}),
-          requestContext: () => requestModelContext(context),
-          ...(reviewTrace
-            ? {
-                trace: {
-                  traceId: reviewTrace.traceId,
-                  parentSpanId: reviewTrace.parentSpanId,
-                  purpose: 'guardrail' as const,
-                },
-              }
-            : {}),
-          onTraceSpans: (spans) => reviewSpans.push(...spans),
-        }),
-        verdictCache: guardrailVerdictCache(`${context.organizationId}:${context.projectId}`),
+        ...(options.modelClient && modelProjectContext
+          ? guardrailModelCapabilities({
+              modelClient: options.modelClient,
+              requestContext: () => modelProjectContext,
+              ...(reviewTrace
+                ? {
+                    trace: {
+                      traceId: reviewTrace.traceId,
+                      parentSpanId: reviewTrace.parentSpanId,
+                      purpose: 'guardrail' as const,
+                    },
+                  }
+                : {}),
+              onTraceSpans: (spans) => reviewSpans.push(...spans),
+            })
+          : {}),
+        verdictCache: guardrailVerdictCache(
+          `${context.organizationId}:${projectId ?? 'organization'}`,
+        ),
         signal: reviewSignal,
         now,
       },
@@ -184,19 +204,20 @@ export async function evaluateToolCallPre(
   });
 
   const endedAt = now();
-  const decisionSpan = decisionTrace
-    ? buildDecisionSpan({
-        trace: decisionTrace,
-        startedAtMs: startedAt,
-        endedAtMs: endedAt,
-        projectId: context.projectId,
-        conversationId,
-        source: evidence.source,
-        toolName: evidence.pendingToolCall.name,
-        cwd: evidence.pendingToolCall.cwd,
-        response: responseBody,
-      })
-    : null;
+  const decisionSpan =
+    decisionTrace && projectId
+      ? buildDecisionSpan({
+          trace: decisionTrace,
+          startedAtMs: startedAt,
+          endedAtMs: endedAt,
+          projectId,
+          conversationId,
+          source: evidence.source,
+          toolName: evidence.pendingToolCall.name,
+          cwd: evidence.pendingToolCall.cwd,
+          response: responseBody,
+        })
+      : null;
   const traceSpans: OTelSpan[] = [...(decisionSpan ? [decisionSpan] : []), ...reviewSpans];
   const writeReviewTrace =
     !decisionSpan &&
@@ -204,14 +225,19 @@ export async function evaluateToolCallPre(
     (responseBody.decision === 'deny' || responseBody.decision === 'ask');
   // Without an opt-in decision span only blocked/ask reviews keep the reviewer
   // call record. With it, every decision is recorded for the guard funnel.
-  if (options.writeModelReviewTrace && reviewTrace && (decisionSpan || writeReviewTrace)) {
+  if (
+    options.writeModelReviewTrace &&
+    reviewTrace &&
+    projectId &&
+    (decisionSpan || writeReviewTrace)
+  ) {
     // Trace persistence is evidence, not the decision. Schedule it without
     // awaiting so a slow/degraded trace store cannot push the response past
     // the hook client timeout (CLI 8s vs the 7s review budget). Workers keep
     // the task alive with waitUntil; Node detaches it. Failures are logged.
     const write = options.writeModelReviewTrace({
       organizationId: context.organizationId,
-      projectId: context.projectId,
+      projectId,
       traceId: reviewTrace.traceId,
       spans: traceSpans,
       startedAtMs: startedAt,
@@ -385,10 +411,13 @@ function hookTraceContext(
   return { traceId: trace.toLowerCase(), parentSpanId: parent.toLowerCase() };
 }
 
-function requestModelContext(requestContext: RequestContext): RequestContext {
+function requestModelContext(
+  requestContext: OrganizationRequestContext,
+  projectId: string,
+): RequestContext {
   return {
     organizationId: requestContext.organizationId,
-    projectId: requestContext.projectId,
+    projectId,
     actor: { type: 'system' },
   };
 }

@@ -44,6 +44,6 @@ describe('loadTraceConfig task runner override', () => {
       JSON.stringify({ project_id: 'installed-project', api_key: 'installed-key' }),
     );
 
-    expect(traceConfigElements().map((target) => target.projectId)).toEqual(['installed-project']);
+    expect(traceConfigElements()[0]).toMatchObject({ projectId: '', apiKey: 'installed-key' });
   });
 });

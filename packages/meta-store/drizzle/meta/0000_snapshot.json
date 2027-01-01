@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "a92f1e61-2593-46a8-a699-4d57dc9d0f74",
+  "id": "5bd218a2-9dcc-4155-8e43-d0c698ffd3cb",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "background_coordinator_leases": {
@@ -374,6 +374,101 @@
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
+    "agent_task_queued_follow_ups": {
+      "name": "agent_task_queued_follow_ups",
+      "columns": {
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "id": {
+          "name": "id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "task_id": {
+          "name": "task_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "author_type": {
+          "name": "author_type",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "author_id": {
+          "name": "author_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "body": {
+          "name": "body",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "attachments": {
+          "name": "attachments",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'[]'"
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "updated_at": {
+          "name": "updated_at",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "idx_agent_task_queued_follow_ups_task_created": {
+          "name": "idx_agent_task_queued_follow_ups_task_created",
+          "columns": ["project_id", "task_id", "created_at"],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "agent_task_queued_follow_ups_project_id_task_id_agent_tasks_project_id_id_fk": {
+          "name": "agent_task_queued_follow_ups_project_id_task_id_agent_tasks_project_id_id_fk",
+          "tableFrom": "agent_task_queued_follow_ups",
+          "tableTo": "agent_tasks",
+          "columnsFrom": ["project_id", "task_id"],
+          "columnsTo": ["project_id", "id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "agent_task_queued_follow_ups_project_id_id_pk": {
+          "columns": ["project_id", "id"],
+          "name": "agent_task_queued_follow_ups_project_id_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
     "agent_task_runs": {
       "name": "agent_task_runs",
       "columns": {
@@ -537,7 +632,7 @@
       "indexes": {
         "idx_agent_task_runs_runner_status_created": {
           "name": "idx_agent_task_runs_runner_status_created",
-          "columns": ["project_id", "runner_id", "status", "created_at"],
+          "columns": ["runner_id", "status", "created_at"],
           "isUnique": false
         },
         "idx_agent_task_runs_task_created": {
@@ -556,12 +651,12 @@
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
-        "agent_task_runs_project_id_runner_id_task_runners_project_id_id_fk": {
-          "name": "agent_task_runs_project_id_runner_id_task_runners_project_id_id_fk",
+        "agent_task_runs_runner_id_task_runners_id_fk": {
+          "name": "agent_task_runs_runner_id_task_runners_id_fk",
           "tableFrom": "agent_task_runs",
           "tableTo": "task_runners",
-          "columnsFrom": ["project_id", "runner_id"],
-          "columnsTo": ["project_id", "id"],
+          "columnsFrom": ["runner_id"],
+          "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -767,15 +862,15 @@
     "task_runners": {
       "name": "task_runners",
       "columns": {
-        "project_id": {
-          "name": "project_id",
+        "id": {
+          "name": "id",
           "type": "text",
-          "primaryKey": false,
+          "primaryKey": true,
           "notNull": true,
           "autoincrement": false
         },
-        "id": {
-          "name": "id",
+        "organization_id": {
+          "name": "organization_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -864,34 +959,29 @@
         }
       },
       "indexes": {
-        "idx_task_runners_project_device_agent": {
-          "name": "idx_task_runners_project_device_agent",
-          "columns": ["project_id", "device_id", "agent"],
+        "idx_task_runners_org_device_agent": {
+          "name": "idx_task_runners_org_device_agent",
+          "columns": ["organization_id", "device_id", "agent"],
           "isUnique": true
         },
-        "idx_task_runners_project_status": {
-          "name": "idx_task_runners_project_status",
-          "columns": ["project_id", "status"],
+        "idx_task_runners_org_status": {
+          "name": "idx_task_runners_org_status",
+          "columns": ["organization_id", "status"],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "task_runners_project_id_projects_id_fk": {
-          "name": "task_runners_project_id_projects_id_fk",
+        "task_runners_organization_id_organizations_id_fk": {
+          "name": "task_runners_organization_id_organizations_id_fk",
           "tableFrom": "task_runners",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
+          "tableTo": "organizations",
+          "columnsFrom": ["organization_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
       },
-      "compositePrimaryKeys": {
-        "task_runners_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "task_runners_project_id_id_pk"
-        }
-      },
+      "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {}
     },
@@ -1011,84 +1101,6 @@
         "project_inbox_activities_project_id_task_id_recipient_user_id_pk": {
           "columns": ["project_id", "task_id", "recipient_user_id"],
           "name": "project_inbox_activities_project_id_task_id_recipient_user_id_pk"
-        }
-      },
-      "uniqueConstraints": {},
-      "checkConstraints": {}
-    },
-    "project_inbox_notifications": {
-      "name": "project_inbox_notifications",
-      "columns": {
-        "project_id": {
-          "name": "project_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "user_id": {
-          "name": "user_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "scope": {
-          "name": "scope",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": "'mine'"
-        },
-        "kinds": {
-          "name": "kinds",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "system": {
-          "name": "system",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false,
-          "default": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {},
-      "foreignKeys": {
-        "project_inbox_notifications_project_id_projects_id_fk": {
-          "name": "project_inbox_notifications_project_id_projects_id_fk",
-          "tableFrom": "project_inbox_notifications",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        },
-        "project_inbox_notifications_user_id_users_id_fk": {
-          "name": "project_inbox_notifications_user_id_users_id_fk",
-          "tableFrom": "project_inbox_notifications",
-          "tableTo": "users",
-          "columnsFrom": ["user_id"],
-          "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        }
-      },
-      "compositePrimaryKeys": {
-        "project_inbox_notifications_project_id_user_id_pk": {
-          "columns": ["project_id", "user_id"],
-          "name": "project_inbox_notifications_project_id_user_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -1510,11 +1522,19 @@
           "notNull": true,
           "autoincrement": false
         },
+        "scope": {
+          "name": "scope",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'org'"
+        },
         "project_id": {
           "name": "project_id",
           "type": "text",
           "primaryKey": false,
-          "notNull": true,
+          "notNull": false,
           "autoincrement": false
         },
         "capabilities": {
@@ -1590,9 +1610,9 @@
           "columns": ["project_id"],
           "isUnique": false
         },
-        "api_keys_id_project_org_unique": {
-          "name": "api_keys_id_project_org_unique",
-          "columns": ["id", "project_id", "org_id"],
+        "api_keys_id_org_unique": {
+          "name": "api_keys_id_org_unique",
+          "columns": ["id", "org_id"],
           "isUnique": true
         }
       },
@@ -1606,6 +1626,15 @@
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
+        "api_keys_project_id_projects_id_fk": {
+          "name": "api_keys_project_id_projects_id_fk",
+          "tableFrom": "api_keys",
+          "tableTo": "projects",
+          "columnsFrom": ["project_id"],
+          "columnsTo": ["id"],
+          "onDelete": "cascade",
+          "onUpdate": "cascade"
+        },
         "api_keys_created_by_user_id_users_id_fk": {
           "name": "api_keys_created_by_user_id_users_id_fk",
           "tableFrom": "api_keys",
@@ -1614,20 +1643,16 @@
           "columnsTo": ["id"],
           "onDelete": "set null",
           "onUpdate": "cascade"
-        },
-        "api_keys_project_id_org_id_projects_id_org_id_fk": {
-          "name": "api_keys_project_id_org_id_projects_id_org_id_fk",
-          "tableFrom": "api_keys",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id", "org_id"],
-          "columnsTo": ["id", "org_id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
-      "checkConstraints": {}
+      "checkConstraints": {
+        "api_keys_scope_shape_check": {
+          "name": "api_keys_scope_shape_check",
+          "value": "(\"api_keys\".\"scope\" = 'org' AND \"api_keys\".\"project_id\" IS NULL) OR (\"api_keys\".\"scope\" = 'project' AND \"api_keys\".\"project_id\" IS NOT NULL)"
+        }
+      }
     },
     "dashboard_widgets": {
       "name": "dashboard_widgets",
@@ -3123,11 +3148,11 @@
         }
       }
     },
-    "project_gateway_settings": {
-      "name": "project_gateway_settings",
+    "organization_gateway_settings": {
+      "name": "organization_gateway_settings",
       "columns": {
-        "project_id": {
-          "name": "project_id",
+        "org_id": {
+          "name": "org_id",
           "type": "text",
           "primaryKey": true,
           "notNull": true,
@@ -3180,11 +3205,11 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "project_gateway_settings_project_id_projects_id_fk": {
-          "name": "project_gateway_settings_project_id_projects_id_fk",
-          "tableFrom": "project_gateway_settings",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
+        "organization_gateway_settings_org_id_organizations_id_fk": {
+          "name": "organization_gateway_settings_org_id_organizations_id_fk",
+          "tableFrom": "organization_gateway_settings",
+          "tableTo": "organizations",
+          "columnsFrom": ["org_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
@@ -3246,8 +3271,8 @@
     "rule_family_settings": {
       "name": "rule_family_settings",
       "columns": {
-        "project_id": {
-          "name": "project_id",
+        "org_id": {
+          "name": "org_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -3284,20 +3309,20 @@
       },
       "indexes": {},
       "foreignKeys": {
-        "rule_family_settings_project_id_projects_id_fk": {
-          "name": "rule_family_settings_project_id_projects_id_fk",
+        "rule_family_settings_org_id_organizations_id_fk": {
+          "name": "rule_family_settings_org_id_organizations_id_fk",
           "tableFrom": "rule_family_settings",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
+          "tableTo": "organizations",
+          "columnsFrom": ["org_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {
-        "rule_family_settings_project_id_owner_pk": {
-          "columns": ["project_id", "owner"],
-          "name": "rule_family_settings_project_id_owner_pk"
+        "rule_family_settings_org_id_owner_pk": {
+          "columns": ["org_id", "owner"],
+          "name": "rule_family_settings_org_id_owner_pk"
         }
       },
       "uniqueConstraints": {},
@@ -3313,8 +3338,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "project_id": {
-          "name": "project_id",
+        "org_id": {
+          "name": "org_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -3380,32 +3405,32 @@
         }
       },
       "indexes": {
-        "idx_rules_project_owner": {
-          "name": "idx_rules_project_owner",
-          "columns": ["project_id", "owner"],
+        "idx_rules_org_owner": {
+          "name": "idx_rules_org_owner",
+          "columns": ["org_id", "owner"],
           "isUnique": false
         },
-        "rules_project_owner_key_unique": {
-          "name": "rules_project_owner_key_unique",
-          "columns": ["project_id", "owner", "rule_key"],
+        "rules_org_owner_key_unique": {
+          "name": "rules_org_owner_key_unique",
+          "columns": ["org_id", "owner", "rule_key"],
           "isUnique": true
         }
       },
       "foreignKeys": {
-        "rules_project_id_projects_id_fk": {
-          "name": "rules_project_id_projects_id_fk",
+        "rules_org_id_organizations_id_fk": {
+          "name": "rules_org_id_organizations_id_fk",
           "tableFrom": "rules",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
+          "tableTo": "organizations",
+          "columnsFrom": ["org_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {
-        "rules_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "rules_project_id_id_pk"
+        "rules_org_id_id_pk": {
+          "columns": ["org_id", "id"],
+          "name": "rules_org_id_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -3414,8 +3439,8 @@
     "memories": {
       "name": "memories",
       "columns": {
-        "project_id": {
-          "name": "project_id",
+        "org_id": {
+          "name": "org_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -3427,6 +3452,21 @@
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
+        },
+        "project_id": {
+          "name": "project_id",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "visibility": {
+          "name": "visibility",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": "'org'"
         },
         "status": {
           "name": "status",
@@ -3490,32 +3530,44 @@
         }
       },
       "indexes": {
+        "memories_org_fingerprint_unique": {
+          "name": "memories_org_fingerprint_unique",
+          "columns": ["org_id", "fingerprint"],
+          "isUnique": true,
+          "where": "\"memories\".\"visibility\" = 'org'"
+        },
         "memories_project_fingerprint_unique": {
           "name": "memories_project_fingerprint_unique",
-          "columns": ["project_id", "fingerprint"],
-          "isUnique": true
+          "columns": ["org_id", "project_id", "fingerprint"],
+          "isUnique": true,
+          "where": "\"memories\".\"visibility\" = 'project'"
         },
-        "idx_memories_project_status": {
-          "name": "idx_memories_project_status",
-          "columns": ["project_id", "status", "updated_at"],
+        "idx_memories_org_status": {
+          "name": "idx_memories_org_status",
+          "columns": ["org_id", "status", "updated_at"],
+          "isUnique": false
+        },
+        "idx_memories_org_project": {
+          "name": "idx_memories_org_project",
+          "columns": ["org_id", "project_id"],
           "isUnique": false
         }
       },
       "foreignKeys": {
-        "memories_project_id_projects_id_fk": {
-          "name": "memories_project_id_projects_id_fk",
+        "memories_org_id_organizations_id_fk": {
+          "name": "memories_org_id_organizations_id_fk",
           "tableFrom": "memories",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id"],
+          "tableTo": "organizations",
+          "columnsFrom": ["org_id"],
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {
-        "memories_project_id_id_pk": {
-          "columns": ["project_id", "id"],
-          "name": "memories_project_id_id_pk"
+        "memories_org_id_id_pk": {
+          "columns": ["org_id", "id"],
+          "name": "memories_org_id_id_pk"
         }
       },
       "uniqueConstraints": {},
@@ -3523,6 +3575,10 @@
         "memories_status_check": {
           "name": "memories_status_check",
           "value": "\"memories\".\"status\" in ('active', 'archived')"
+        },
+        "memories_visibility_check": {
+          "name": "memories_visibility_check",
+          "value": "(\"memories\".\"visibility\" = 'org') OR (\"memories\".\"visibility\" = 'project' AND \"memories\".\"project_id\" IS NOT NULL)"
         }
       }
     },
@@ -3787,12 +3843,12 @@
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
-        "gateway_usage_policies_api_key_id_project_id_org_id_api_keys_id_project_id_org_id_fk": {
-          "name": "gateway_usage_policies_api_key_id_project_id_org_id_api_keys_id_project_id_org_id_fk",
+        "gateway_usage_policies_api_key_id_org_id_api_keys_id_org_id_fk": {
+          "name": "gateway_usage_policies_api_key_id_org_id_api_keys_id_org_id_fk",
           "tableFrom": "gateway_usage_policies",
           "tableTo": "api_keys",
-          "columnsFrom": ["api_key_id", "project_id", "org_id"],
-          "columnsTo": ["id", "project_id", "org_id"],
+          "columnsFrom": ["api_key_id", "org_id"],
+          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -3800,10 +3856,6 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "gateway_usage_policies_scope_shape_check": {
-          "name": "gateway_usage_policies_scope_shape_check",
-          "value": "(\"gateway_usage_policies\".\"api_key_id\" IS NULL OR \"gateway_usage_policies\".\"project_id\" IS NOT NULL)"
-        },
         "gateway_usage_policies_metric_check": {
           "name": "gateway_usage_policies_metric_check",
           "value": "\"gateway_usage_policies\".\"metric\" in ('requests', 'tokens', 'cost_usd')"
@@ -3838,13 +3890,6 @@
         },
         "org_id": {
           "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "project_id": {
-          "name": "project_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -3915,9 +3960,9 @@
           "columns": ["key_id"],
           "isUnique": false
         },
-        "idx_gateway_provider_credentials_project_enabled": {
-          "name": "idx_gateway_provider_credentials_project_enabled",
-          "columns": ["project_id", "enabled"],
+        "idx_gateway_provider_credentials_org_enabled": {
+          "name": "idx_gateway_provider_credentials_org_enabled",
+          "columns": ["org_id", "enabled"],
           "isUnique": false
         }
       },
@@ -3931,21 +3976,12 @@
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
-        "gateway_provider_credentials_project_id_key_id_gateway_provider_keys_project_id_id_fk": {
-          "name": "gateway_provider_credentials_project_id_key_id_gateway_provider_keys_project_id_id_fk",
+        "gateway_provider_credentials_org_id_key_id_gateway_provider_keys_org_id_id_fk": {
+          "name": "gateway_provider_credentials_org_id_key_id_gateway_provider_keys_org_id_id_fk",
           "tableFrom": "gateway_provider_credentials",
           "tableTo": "gateway_provider_keys",
-          "columnsFrom": ["project_id", "key_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        },
-        "gateway_provider_credentials_project_id_org_id_projects_id_org_id_fk": {
-          "name": "gateway_provider_credentials_project_id_org_id_projects_id_org_id_fk",
-          "tableFrom": "gateway_provider_credentials",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id", "org_id"],
-          "columnsTo": ["id", "org_id"],
+          "columnsFrom": ["org_id", "key_id"],
+          "columnsTo": ["org_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -3966,13 +4002,6 @@
         },
         "org_id": {
           "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "project_id": {
-          "name": "project_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -4102,14 +4131,14 @@
           "columns": ["key_id"],
           "isUnique": false
         },
-        "idx_gateway_provider_key_model_bindings_project_gateway_model": {
-          "name": "idx_gateway_provider_key_model_bindings_project_gateway_model",
-          "columns": ["project_id", "normalized_gateway_model_id"],
+        "idx_gateway_provider_key_model_bindings_org_gateway_model": {
+          "name": "idx_gateway_provider_key_model_bindings_org_gateway_model",
+          "columns": ["org_id", "normalized_gateway_model_id"],
           "isUnique": false
         },
-        "idx_gateway_provider_key_model_bindings_project_upstream_model": {
-          "name": "idx_gateway_provider_key_model_bindings_project_upstream_model",
-          "columns": ["project_id", "normalized_upstream_model_id"],
+        "idx_gateway_provider_key_model_bindings_org_upstream_model": {
+          "name": "idx_gateway_provider_key_model_bindings_org_upstream_model",
+          "columns": ["org_id", "normalized_upstream_model_id"],
           "isUnique": false
         },
         "idx_gateway_provider_key_model_bindings_key_gateway": {
@@ -4128,21 +4157,12 @@
           "onDelete": "cascade",
           "onUpdate": "cascade"
         },
-        "gateway_provider_key_model_bindings_project_id_key_id_gateway_provider_keys_project_id_id_fk": {
-          "name": "gateway_provider_key_model_bindings_project_id_key_id_gateway_provider_keys_project_id_id_fk",
+        "gateway_provider_key_model_bindings_org_id_key_id_gateway_provider_keys_org_id_id_fk": {
+          "name": "gateway_provider_key_model_bindings_org_id_key_id_gateway_provider_keys_org_id_id_fk",
           "tableFrom": "gateway_provider_key_model_bindings",
           "tableTo": "gateway_provider_keys",
-          "columnsFrom": ["project_id", "key_id"],
-          "columnsTo": ["project_id", "id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        },
-        "gateway_provider_key_model_bindings_project_id_org_id_projects_id_org_id_fk": {
-          "name": "gateway_provider_key_model_bindings_project_id_org_id_projects_id_org_id_fk",
-          "tableFrom": "gateway_provider_key_model_bindings",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id", "org_id"],
-          "columnsTo": ["id", "org_id"],
+          "columnsFrom": ["org_id", "key_id"],
+          "columnsTo": ["org_id", "id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -4168,13 +4188,6 @@
         },
         "org_id": {
           "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "project_id": {
-          "name": "project_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -4313,19 +4326,19 @@
         }
       },
       "indexes": {
-        "idx_gateway_provider_keys_project_provider": {
-          "name": "idx_gateway_provider_keys_project_provider",
-          "columns": ["project_id", "provider"],
+        "idx_gateway_provider_keys_org_provider": {
+          "name": "idx_gateway_provider_keys_org_provider",
+          "columns": ["org_id", "provider"],
           "isUnique": false
         },
-        "idx_gateway_provider_keys_project_enabled": {
-          "name": "idx_gateway_provider_keys_project_enabled",
-          "columns": ["project_id", "enabled"],
+        "idx_gateway_provider_keys_org_enabled": {
+          "name": "idx_gateway_provider_keys_org_enabled",
+          "columns": ["org_id", "enabled"],
           "isUnique": false
         },
-        "idx_gateway_provider_keys_project_key_unique": {
-          "name": "idx_gateway_provider_keys_project_key_unique",
-          "columns": ["project_id", "id"],
+        "idx_gateway_provider_keys_org_key_unique": {
+          "name": "idx_gateway_provider_keys_org_key_unique",
+          "columns": ["org_id", "id"],
           "isUnique": true
         }
       },
@@ -4336,15 +4349,6 @@
           "tableTo": "organizations",
           "columnsFrom": ["org_id"],
           "columnsTo": ["id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
-        },
-        "gateway_provider_keys_project_id_org_id_projects_id_org_id_fk": {
-          "name": "gateway_provider_keys_project_id_org_id_projects_id_org_id_fk",
-          "tableFrom": "gateway_provider_keys",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id", "org_id"],
-          "columnsTo": ["id", "org_id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
         }
@@ -4374,13 +4378,6 @@
         },
         "org_id": {
           "name": "org_id",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "project_id": {
-          "name": "project_id",
           "type": "text",
           "primaryKey": false,
           "notNull": true,
@@ -4437,25 +4434,25 @@
         }
       },
       "indexes": {
-        "idx_model_pricing_definitions_project_provider_id": {
-          "name": "idx_model_pricing_definitions_project_provider_id",
-          "columns": ["project_id", "provider_id"],
+        "idx_model_pricing_definitions_org_provider_id": {
+          "name": "idx_model_pricing_definitions_org_provider_id",
+          "columns": ["org_id", "provider_id"],
           "isUnique": false
         },
-        "idx_model_pricing_definitions_project_model_id": {
-          "name": "idx_model_pricing_definitions_project_model_id",
-          "columns": ["project_id", "normalized_model_id"],
+        "idx_model_pricing_definitions_org_model_id": {
+          "name": "idx_model_pricing_definitions_org_model_id",
+          "columns": ["org_id", "normalized_model_id"],
           "isUnique": false
         },
-        "idx_model_pricing_definitions_project_base_unique": {
-          "name": "idx_model_pricing_definitions_project_base_unique",
-          "columns": ["project_id", "base_model_price_id"],
+        "idx_model_pricing_definitions_org_base_unique": {
+          "name": "idx_model_pricing_definitions_org_base_unique",
+          "columns": ["org_id", "base_model_price_id"],
           "isUnique": true,
           "where": "\"model_pricing_definitions\".\"base_model_price_id\" IS NOT NULL"
         },
-        "idx_model_pricing_definitions_project_provider_model_unique": {
-          "name": "idx_model_pricing_definitions_project_provider_model_unique",
-          "columns": ["project_id", "provider_id", "normalized_model_id"],
+        "idx_model_pricing_definitions_org_provider_model_unique": {
+          "name": "idx_model_pricing_definitions_org_provider_model_unique",
+          "columns": ["org_id", "provider_id", "normalized_model_id"],
           "isUnique": true
         }
       },
@@ -4468,15 +4465,6 @@
           "columnsTo": ["id"],
           "onDelete": "cascade",
           "onUpdate": "cascade"
-        },
-        "model_pricing_definitions_project_id_org_id_projects_id_org_id_fk": {
-          "name": "model_pricing_definitions_project_id_org_id_projects_id_org_id_fk",
-          "tableFrom": "model_pricing_definitions",
-          "tableTo": "projects",
-          "columnsFrom": ["project_id", "org_id"],
-          "columnsTo": ["id", "org_id"],
-          "onDelete": "cascade",
-          "onUpdate": "cascade"
         }
       },
       "compositePrimaryKeys": {},
@@ -4484,11 +4472,11 @@
       "checkConstraints": {
         "model_pricing_definitions_source_check": {
           "name": "model_pricing_definitions_source_check",
-          "value": "\"model_pricing_definitions\".\"source\" in ('project_override', 'project_custom')"
+          "value": "\"model_pricing_definitions\".\"source\" in ('org_override', 'org_custom')"
         },
         "model_pricing_definitions_custom_provider_check": {
           "name": "model_pricing_definitions_custom_provider_check",
-          "value": "\"model_pricing_definitions\".\"source\" <> 'project_custom' OR \"model_pricing_definitions\".\"provider_id\" IS NOT NULL"
+          "value": "\"model_pricing_definitions\".\"source\" <> 'org_custom' OR \"model_pricing_definitions\".\"provider_id\" IS NOT NULL"
         }
       }
     },

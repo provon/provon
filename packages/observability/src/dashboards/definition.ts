@@ -53,8 +53,12 @@ export interface QueryDefinition {
   view: DashboardViewId;
   shape: WidgetQueryShape;
   metric: string;
+  additionalMetrics?: string[];
   dimensions?: string[];
   timeBucket?: TimeBucket;
+  autoTimeBucket?: true;
+  /** Bucket individual span timestamps, even when trace summaries are available. */
+  timeBasis?: 'span_start';
   filters?: MetricFilter[];
   limit?: number;
   sort?: WidgetSortDefinition;
@@ -76,42 +80,7 @@ export interface QueryWidgetDefinition extends WidgetBase {
   config: QueryWidgetConfig;
 }
 
-export const searchWidgetModes = [
-  'auto',
-  'trace-id',
-  'span-id',
-  'user-id',
-  'conversation-id',
-  'span-name',
-  'operation-name',
-  'input',
-  'output',
-  'all',
-] as const;
-export type SearchWidgetMode = (typeof searchWidgetModes)[number];
-
-export interface SearchWidgetConfig {
-  defaultMode: SearchWidgetMode;
-}
-
-export interface SearchWidgetDefinition extends WidgetBase {
-  kind: 'search';
-  config: SearchWidgetConfig;
-}
-
-export interface SystemTopologyWidgetDefinition extends WidgetBase {
-  kind: 'system-topology';
-  config: Record<string, never>;
-}
-
-export type WidgetDefinition =
-  | QueryWidgetDefinition
-  | SearchWidgetDefinition
-  | SystemTopologyWidgetDefinition;
-
-export function isQueryWidget(widget: WidgetDefinition): widget is QueryWidgetDefinition {
-  return widget.kind === 'query';
-}
+export type WidgetDefinition = QueryWidgetDefinition;
 
 export type DashboardWidgetColumnSpan = 2 | 3 | 4 | 5 | 6 | 8 | 12;
 export type DashboardWidgetRowSpan = 1 | 2 | 3;
@@ -126,6 +95,13 @@ export interface WidgetPresentationDefinition {
   icon?: WidgetIconDefinition;
   /** Only area/bar; grouped series default to stacked, otherwise overlap. */
   seriesLayout?: WidgetSeriesLayout;
+  timeZone?: 'UTC';
+  distribution?: {
+    shareTitle?: string;
+    trendTitle?: string;
+    totalLabel?: string;
+    remainderLabel?: string;
+  };
   /** Required for radial; rejected for other displays. */
   goal?: WidgetGoalDefinition;
 }
@@ -196,5 +172,7 @@ export interface DashboardWidgetTrend {
 
 export interface DashboardWidgetQueryResult {
   rows: Record<string, unknown>[];
+  secondaryRows?: Record<string, unknown>[];
+  timeBucket?: TimeBucket;
   trend?: DashboardWidgetTrend | null;
 }

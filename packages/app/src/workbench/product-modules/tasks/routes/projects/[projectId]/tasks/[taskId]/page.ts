@@ -5,7 +5,7 @@ import {
   getAgentTask,
   getAgentTaskThread,
   listTaskRunners,
-  loadAgentTaskMessages,
+  loadAgentTaskTimeline,
   listAgentTaskRuns,
 } from '$lib/api/tasks';
 import { ApiClient } from '$lib/api/client';
@@ -29,7 +29,7 @@ export const load = (async ({ parent, fetch, params }) => {
     inboxResult,
   ] = await Promise.all([
     getAgentTask(client, taskId).catch(() => null),
-    loadAgentTaskMessages(client, taskId).catch(() => []),
+    loadAgentTaskTimeline(client, taskId).catch(() => []),
     listAgentTaskRuns(client, taskId).catch(() => ({ runs: [] })),
     getAgentTaskThread(client, taskId).catch(() => ({ comments: [], questions: [] })),
     listTaskRunners(client).catch(() => ({ runners: [] })),

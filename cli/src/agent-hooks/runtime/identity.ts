@@ -1,13 +1,16 @@
 // Runtime identity & config resolution for the trace entry. Reads the baked
 // PROVON_TRACE_CONFIG env var (object or array of reporting targets), resolves
-// api_url / otel_url / api_key / project_id, and provides the active-target
-// context used by dispatch and the per-source handlers.
+// connection settings and applies the runner's project context for each task.
 
-import { TASK_TRACE_CONFIG_ENV } from '@provon/observability/trace/task-telemetry';
+import {
+  TASK_TRACE_CONFIG_ENV,
+  taskTraceConfigFromEnv,
+} from '@provon/observability/trace/task-telemetry';
 import { CONFIG_ENV, type TraceConfigElement } from '../merge.js';
 import { normalizeMemoryMode } from '../memory-mode.js';
 
 export interface ResolvedTraceTarget {
+  /** Project attribution target supplied by the task; empty for interactive hooks. */
   projectId: string;
   apiUrl: string;
   otelUrl: string;
@@ -54,10 +57,10 @@ function stringArray(value: unknown): string[] | undefined {
   return items.length ? items : undefined;
 }
 
-function resolveElement(el: TraceConfigElement): ResolvedTraceTarget {
+function resolveElement(el: TraceConfigElement, taskProjectId: string): ResolvedTraceTarget {
   const apiUrl = String(el.api_url ?? el.apiUrl ?? DEFAULT_API_URL).trim() || DEFAULT_API_URL;
   return {
-    projectId: String(el.project_id ?? el.projectId ?? ''),
+    projectId: taskProjectId,
     apiUrl,
     otelUrl:
       String(el.otel_url ?? el.otelUrl ?? defaultOtelUrlForApiUrl(apiUrl)).trim() ||
@@ -121,7 +124,13 @@ export function loadTraceConfig(): TraceConfigLoad {
   // it wins over install-time PROVON_TRACE_CONFIG baked into hook commands or
   // extensions so dispatched work always reports to the task's own project and
   // runner key rather than stale installation-time targets.
-  const raw = process.env[TASK_TRACE_CONFIG_ENV] || process.env[CONFIG_ENV];
+  if (process.env[TASK_TRACE_CONFIG_ENV]) {
+    const task = taskTraceConfigFromEnv(process.env);
+    return task
+      ? { status: 'valid', targets: [resolveElement(task, task.project_id)] }
+      : { status: 'invalid', targets: [] };
+  }
+  const raw = process.env[CONFIG_ENV];
   if (!raw) return { status: 'absent', targets: [] };
   let parsed: unknown;
   try {
@@ -134,7 +143,7 @@ export function loadTraceConfig(): TraceConfigLoad {
     (el): el is TraceConfigElement => el != null && typeof el === 'object' && !Array.isArray(el),
   );
   if (records.length === 0) return { status: 'invalid', targets: [] };
-  return { status: 'valid', targets: records.map(resolveElement) };
+  return { status: 'valid', targets: records.map((record) => resolveElement(record, '')) };
 }
 
 /** Whether tracing is enabled for a given target (honors --disable and ERA_TRACE_DISABLE env). */
@@ -148,40 +157,5 @@ export function isTraceEnabled(target: ResolvedTraceTarget): boolean {
 export function debugLog(message: string): void {
   if (process.env.PROVON_TRACE_DEBUG === '1') {
     process.stderr.write(`[provon-trace] ${message}\n`);
-  }
-}
-
-/**
- * Run an async function with a specific trace target as the active context.
- * Used by dispatch for multi-target reporting: each target gets its own
- * resolution context.
- */
-export async function withActiveTraceTarget<T>(
-  target: ResolvedTraceTarget,
-  fn: () => Promise<T>,
-): Promise<T> {
-  // Set env vars that the uploader and handlers may read.
-  const prev = {
-    apiUrl: process.env.PROVON_API_URL,
-    otelUrl: process.env.PROVON_OTEL_URL,
-    apiKey: process.env.PROVON_API_KEY,
-    projectId: process.env.PROVON_PROJECT_ID,
-  };
-  process.env.PROVON_API_URL = target.apiUrl;
-  process.env.PROVON_OTEL_URL = target.otelUrl;
-  if (target.apiKey) process.env.PROVON_API_KEY = target.apiKey;
-  process.env.PROVON_PROJECT_ID = target.projectId;
-  try {
-    return await fn();
-  } finally {
-    // Restore.
-    if (prev.apiUrl === undefined) delete process.env.PROVON_API_URL;
-    else process.env.PROVON_API_URL = prev.apiUrl;
-    if (prev.otelUrl === undefined) delete process.env.PROVON_OTEL_URL;
-    else process.env.PROVON_OTEL_URL = prev.otelUrl;
-    if (prev.apiKey === undefined) delete process.env.PROVON_API_KEY;
-    else process.env.PROVON_API_KEY = prev.apiKey;
-    if (prev.projectId === undefined) delete process.env.PROVON_PROJECT_ID;
-    else process.env.PROVON_PROJECT_ID = prev.projectId;
   }
 }

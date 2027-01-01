@@ -114,7 +114,7 @@ describe('createMetaStoreApiAssemblyAdapters', () => {
     }
   });
 
-  it('exposes the rule-backed check rule store', () => {
+  it('exposes the rule-backed guide store', () => {
     const adapters = createMetaStoreApiAssemblyAdapters({
       credentialSecretKey: 'test-secret',
       createObservabilityServices: () => ({}) as never,
@@ -124,7 +124,7 @@ describe('createMetaStoreApiAssemblyAdapters', () => {
       metaDb: {},
     });
 
-    expect(stores.checkRuleStore).toBeDefined();
+    expect(stores.guideStore).toBeDefined();
     expect(stores.ruleStore).toBeDefined();
   });
 

@@ -12,14 +12,14 @@ import { GatewaySettingsService } from './service.js';
 const authSecret = 'gateway-settings-management-test-secret';
 
 describe('GatewaySettingsService', () => {
-  it('normalizes, encrypts, and persists settings for an authorized user', async () => {
+  it('normalizes, encrypts, and persists organization settings for an authorized user', async () => {
     const store = gatewaySettingsStore();
     const service = new GatewaySettingsService({
       store,
       credentialSecretKey: authSecret,
     });
 
-    const result = await service.updateForUser(projectUser('OWNER'), 'project_1', {
+    const result = await service.updateForUser(organizationUser('OWNER'), 'org_1', {
       enabled: true,
       config: {
         providers: [{ provider: 'openai', enabled: true }],
@@ -29,7 +29,7 @@ describe('GatewaySettingsService', () => {
 
     expect(store.upsert).toHaveBeenCalledWith(
       expect.objectContaining({
-        projectId: 'project_1',
+        organizationId: 'org_1',
         enabled: true,
         config: expect.objectContaining({
           providers: [expect.objectContaining({ provider: 'openai', enabled: true })],
@@ -42,28 +42,28 @@ describe('GatewaySettingsService', () => {
     await expect(
       decryptGatewaySettingsSecret({
         authSecret,
-        projectId: 'project_1',
+        organizationId: 'org_1',
         encryptedSecret: encryptedSecret as string,
       }),
     ).resolves.toContain('sk-secret');
     expect(result.configuredProviders).toEqual(['openai']);
   });
 
-  it('enforces project permissions for reads and writes', async () => {
+  it('enforces organization permissions for reads and writes', async () => {
     const service = new GatewaySettingsService({
       store: gatewaySettingsStore(),
       credentialSecretKey: authSecret,
     });
-    const viewer = projectUser('VIEWER');
+    const viewer = organizationUser('VIEWER');
 
-    await expect(service.getForUser(viewer, 'project_1')).resolves.toBeTruthy();
+    await expect(service.getForUser(viewer, 'org_1')).resolves.toBeTruthy();
     await expect(
-      service.updateForUser(viewer, 'project_1', {
+      service.updateForUser(viewer, 'org_1', {
         enabled: true,
         config: normalizeGatewayConfig({}),
       }),
     ).rejects.toBeInstanceOf(ForbiddenError);
-    expect(() => service.deleteForUser(viewer, 'project_1')).toThrow(ForbiddenError);
+    expect(() => service.deleteForUser(viewer, 'org_1')).toThrow(ForbiddenError);
   });
 
   it('propagates provider key store failures instead of falling back to secret settings', async () => {
@@ -78,7 +78,7 @@ describe('GatewaySettingsService', () => {
       } as never,
     });
 
-    await expect(service.getForUser(projectUser('OWNER'), 'project_1')).rejects.toBe(error);
+    await expect(service.getForUser(organizationUser('OWNER'), 'org_1')).rejects.toBe(error);
   });
 });
 
@@ -87,7 +87,7 @@ function gatewaySettingsStore(): GatewaySettingsStore & {
 } {
   let encryptedSecret: string | null = null;
   const record = (): GatewaySettingsRecord => ({
-    projectId: 'project_1',
+    organizationId: 'org_1',
     enabled: true,
     config: normalizeGatewayConfig({}),
     hasSecret: encryptedSecret !== null,
@@ -112,7 +112,7 @@ function gatewaySettingsStore(): GatewaySettingsStore & {
   };
 }
 
-function projectUser(role: 'OWNER' | 'VIEWER'): SessionUser {
+function organizationUser(role: 'OWNER' | 'VIEWER'): SessionUser {
   return {
     id: 'user_1',
     email: 'user@example.com',
@@ -120,10 +120,11 @@ function projectUser(role: 'OWNER' | 'VIEWER'): SessionUser {
     organizations: [
       {
         id: 'org_1',
+        slug: 'acme',
         name: 'Acme',
-        type: 'workspace',
+        kind: 'standard',
         role,
-        projects: [{ id: 'project_1', name: 'Project', role, activatedAt: null }],
+        projects: [{ id: 'project_1', slug: 'project', name: 'Project', role, activatedAt: null }],
       },
     ],
   };

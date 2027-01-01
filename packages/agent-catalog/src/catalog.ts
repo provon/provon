@@ -94,13 +94,20 @@ export type AgentLaunchStream =
   | 'dsh-headless-json'
   | 'pi-json';
 
+/** How `provon runner` asks an installed agent CLI which models it can run. */
+export type AgentModelDiscovery = 'claude-control-request' | 'codex-app-server' | 'none';
+
 /** Headless launch profile `provon runner` uses to drive one agent CLI. */
 export interface AgentLaunchProfile {
-  readonly models: readonly AgentLaunchModel[];
+  /** Models the runner advertises when live discovery fails or is unsupported. */
+  readonly fallbackModels: readonly AgentLaunchModel[];
+  readonly modelDiscovery: AgentModelDiscovery;
   /** A follow-up run can continue the previous session id. */
   readonly resume: boolean;
   readonly permission: AgentLaunchPermission;
   readonly stream: AgentLaunchStream;
+  /** Launch tokens owned by the runner; Settings extra arguments may not replace them. */
+  readonly reservedArguments: readonly string[];
 }
 
 export interface AgentCatalogEntry {
@@ -169,14 +176,25 @@ export const AGENT_CATALOG = [
       sessionContextOutput: true,
     },
     launch: {
-      models: [
+      fallbackModels: [
         { id: 'sonnet', label: 'Sonnet', reasoningEfforts: [] },
         { id: 'opus', label: 'Opus', reasoningEfforts: [] },
         { id: 'haiku', label: 'Haiku', reasoningEfforts: [] },
       ],
+      modelDiscovery: 'claude-control-request',
       resume: true,
       permission: 'accept-edits',
       stream: 'claude-stream-json',
+      reservedArguments: [
+        '-p',
+        '--output-format',
+        'stream-json',
+        '--verbose',
+        '--permission-mode',
+        '--model',
+        '--effort',
+        '--resume',
+      ],
     },
     sources: ['claude', 'claude-code'],
   },
@@ -208,7 +226,7 @@ export const AGENT_CATALOG = [
       sessionContextOutput: true,
     },
     launch: {
-      models: [
+      fallbackModels: [
         {
           id: 'gpt-5.1-codex',
           label: 'GPT-5.1 Codex',
@@ -220,9 +238,19 @@ export const AGENT_CATALOG = [
           reasoningEfforts: ['low', 'medium'],
         },
       ],
+      modelDiscovery: 'codex-app-server',
       resume: false,
       permission: 'workspace-write',
       stream: 'codex-exec-json',
+      reservedArguments: [
+        'exec',
+        '--json',
+        '--skip-git-repo-check',
+        '--sandbox',
+        '-m',
+        '--model',
+        '-c',
+      ],
     },
     sources: ['codex'],
   },
@@ -309,10 +337,12 @@ export const AGENT_CATALOG = [
       sessionContextOutput: false,
     },
     launch: {
-      models: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
+      fallbackModels: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
+      modelDiscovery: 'none',
       resume: false,
       permission: 'none',
       stream: 'pi-json',
+      reservedArguments: ['-p', '--mode', 'json'],
     },
     sources: ['pi'],
   },
@@ -678,10 +708,19 @@ export const AGENT_CATALOG = [
       sessionContextOutput: false,
     },
     launch: {
-      models: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
+      fallbackModels: [{ id: 'default', label: 'Default', reasoningEfforts: [] }],
+      modelDiscovery: 'none',
       resume: true,
       permission: 'workspace-write',
       stream: 'dsh-headless-json',
+      reservedArguments: [
+        '--profile',
+        'headless',
+        '--patch',
+        '--session-id',
+        '--permission-mode',
+        '--json',
+      ],
     },
     sources: ['dsh', 'deepseek-harness'],
   },
@@ -719,4 +758,28 @@ export function agentCatalogEntryByTarget(target: string): AgentCatalogEntry | u
 /** External display name for an agent id or source token. */
 export function agentDisplayLabel(idOrSource: string): string | undefined {
   return agentCatalogEntry(idOrSource)?.label;
+}
+
+/** Reject Settings arguments that would replace runner-owned launch behavior. */
+export function validateTaskRunnerLaunchArguments(
+  agentId: string,
+  arguments_: readonly string[],
+): string | null {
+  const entry = AGENT_CATALOG.find((candidate) => candidate.id === agentId);
+  if (!entry?.launch) return `Agent ${agentId} does not support task runner launch profiles.`;
+  const reserved: ReadonlySet<string> = new Set(entry.launch.reservedArguments);
+  for (const argument of arguments_) {
+    if (reserved.has(argument)) return `Launch argument ${argument} is managed by the runner.`;
+    for (const token of reserved) {
+      if (!token.startsWith('-')) continue;
+      const separateValueFlag = token === '-p' || token === '-m' || token === '-c';
+      if (
+        argument.startsWith(`${token}=`) ||
+        (separateValueFlag && argument.length > token.length && argument.startsWith(token))
+      ) {
+        return `Launch argument ${token} is managed by the runner.`;
+      }
+    }
+  }
+  return null;
 }

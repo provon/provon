@@ -28,6 +28,23 @@ describe('dashboard stream', () => {
     expect(apiMocks.streamDashboard).not.toHaveBeenCalled();
     expect(stream.streamStatus.active).toBe(false);
   });
+  it('shows an error when a chart request ends before sending any data', async () => {
+    const stream = createDashboardStream();
+    const widget: QueryWidgetDefinition = {
+      id: 'usage',
+      title: 'Usage',
+      kind: 'query',
+      layout: { columnSpan: 12, rowSpan: 2 },
+      config: {
+        query: { view: 'spans', shape: 'timeseries', metric: 'input_tokens', timeBucket: 'hour' },
+        presentation: { display: 'bar' },
+      },
+    };
+    apiMocks.streamDashboard.mockResolvedValue(new Response('event: init\ndata: {}\n\n'));
+    await stream.load('project_1', '24h', [widget], { clearPrevious: true });
+    expect(stream.widgetData[widget.id]?.status).toBe('error');
+    expect(stream.streamStatus.active).toBe(false);
+  });
   it('returns empty widget data without issuing a request when queries are disabled', async () => {
     const stream = createDashboardStream();
     const widget: QueryWidgetDefinition = {

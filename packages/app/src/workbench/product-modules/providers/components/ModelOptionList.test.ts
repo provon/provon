@@ -28,7 +28,7 @@ const options: GatewayModelOption[] = [
 describe('ModelOptionList', () => {
   it('renders only available options with the Playground preselect href', () => {
     const html = render(ModelOptionList, {
-      props: { projectSlug: 'demo', options },
+      props: { playgroundProjectSlug: 'demo', options },
     }).body;
 
     expect(html).toContain('Claude Opus 5.5');
@@ -36,12 +36,22 @@ describe('ModelOptionList', () => {
     expect(html).not.toContain('Disabled');
   });
 
+  it('renders models without Playground links when no project is available', () => {
+    const html = render(ModelOptionList, {
+      props: { options },
+    }).body;
+
+    expect(html).toContain('Claude Opus 5.5');
+    expect(html).not.toContain('/playground?model=');
+    expect(html).not.toContain('Try Claude Opus 5.5 in Playground');
+  });
+
   it('hides the redundant provider label inside a provider detail', () => {
     const shown = render(ModelOptionList, {
-      props: { projectSlug: 'demo', options },
+      props: { playgroundProjectSlug: 'demo', options },
     }).body;
     const hidden = render(ModelOptionList, {
-      props: { projectSlug: 'demo', options, showProviderLabel: false },
+      props: { playgroundProjectSlug: 'demo', options, showProviderLabel: false },
     }).body;
 
     expect(shown).toContain('OpenRouter');
@@ -60,7 +70,7 @@ describe('ModelOptionList', () => {
     ] as unknown as ModelInventoryRow[];
 
     const html = render(ModelOptionList, {
-      props: { projectSlug: 'demo', options, inventoryRows },
+      props: { playgroundProjectSlug: 'demo', options, inventoryRows },
     }).body;
 
     // Price is rendered after the model id in the same subtitle line.

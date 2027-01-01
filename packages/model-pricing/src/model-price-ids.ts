@@ -23,13 +23,13 @@ function mintPrefixed(prefix: string, options?: Version7Options): string {
   return `${prefix}${v7(options).replace(/-/g, '')}`;
 }
 
-/** Project custom model price definition ID: `mpmd` prefix. */
-export function createProjectCustomModelPriceId(options?: Version7Options): string {
+/** Organization custom model price definition ID: `mpmd` prefix. */
+export function createOrgCustomModelPriceId(options?: Version7Options): string {
   return mintPrefixed(MODEL_PRICE_ID_PREFIX.customDefinition, options);
 }
 
-/** Project model price override definition ID: `mpov` prefix. */
-export function createProjectModelPriceOverrideId(options?: Version7Options): string {
+/** Organization model price override definition ID: `mpov` prefix. */
+export function createOrgModelPriceOverrideId(options?: Version7Options): string {
   return mintPrefixed(MODEL_PRICE_ID_PREFIX.overrideDefinition, options);
 }
 

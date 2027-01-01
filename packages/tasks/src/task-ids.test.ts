@@ -7,6 +7,8 @@ import {
   createAgentTaskCommentId,
   createAgentTaskAttachmentId,
   createAgentTaskQuestionId,
+  createAgentTaskQueuedFollowUpId,
+  createTaskRunnerCheckId,
 } from './task-ids.js';
 
 /** Fixed test timestamp: 2025-01-01T00:00:00Z. */
@@ -54,6 +56,14 @@ describe('Agent Tasks identity IDs: fixed vector', () => {
   it('atqu question reproduces byte-for-byte', () => {
     expect(createAgentTaskQuestionId(fixedOptions())).toBe(`atqu${FIXED_BODY}`);
   });
+
+  it('atfu queued follow-up reproduces byte-for-byte', () => {
+    expect(createAgentTaskQueuedFollowUpId(fixedOptions())).toBe(`atfu${FIXED_BODY}`);
+  });
+
+  it('atck runner check reproduces byte-for-byte', () => {
+    expect(createTaskRunnerCheckId(fixedOptions())).toBe(`atck${FIXED_BODY}`);
+  });
 });
 
 describe('Agent Tasks identity IDs: generated bodies', () => {
@@ -66,6 +76,8 @@ describe('Agent Tasks identity IDs: generated bodies', () => {
       [createAgentTaskCommentId, 'atcm'],
       [createAgentTaskAttachmentId, 'atca'],
       [createAgentTaskQuestionId, 'atqu'],
+      [createAgentTaskQueuedFollowUpId, 'atfu'],
+      [createTaskRunnerCheckId, 'atck'],
     ] as const) {
       const id = factory();
       expect(id.startsWith(prefix)).toBe(true);

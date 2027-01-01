@@ -16,5 +16,6 @@ export interface CliRuntime extends CliIo {
 export interface GlobalOptions {
   apiKey?: string;
   project?: string;
+  org?: string;
   profile?: string;
 }

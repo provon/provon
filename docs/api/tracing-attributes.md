@@ -268,5 +268,5 @@ Do not emit derived conclusions such as `hallucinated=true` as execution facts.
 ## Related
 
 - [Trace Read API](./traces.md) · [Telemetry Read API](./telemetry.md) · [OTLP ingest](./otlp.md)
-- [Model Pricing API](./model-pricing.md) · [Checks API](./checks.md)
+- [Model Pricing API](./model-pricing.md) · [Guides API](./guides.md)
 - [Trace model](../tracing/trace-model.md)

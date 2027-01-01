@@ -9,14 +9,13 @@ import type {
   DashboardViewId,
   FilterValueType,
   MetricFilter,
-  TimeBucket,
   ViewDeclaration,
   QueryWidgetDefinition,
   WidgetDefinition,
   WidgetDisplay,
 } from '@provon/observability/dashboards/definition';
 import { DASHBOARD_VIEW_DECLARATIONS, SPANS_VIEW } from '@provon/observability/dashboards/registry';
-import { isQueryWidget } from '@provon/observability/dashboards/definition';
+import { maxDistributionGroups } from '@provon/observability/dashboards/constants';
 import { defaultDashboardWidgetLayout } from '@provon/observability/dashboards/layout';
 
 export const displayOptions = widgetDisplayOptions;
@@ -122,9 +121,9 @@ export function serializeWidget(widget: WidgetDefinition): string {
 export function serializeWidgetQueries(widgets: WidgetDefinition[]): string {
   return JSON.stringify(
     widgets
-      .filter(isQueryWidget)
       .map((widget) => ({
         id: widget.id,
+        distribution: widget.config.presentation.display === 'distribution_trend' || undefined,
         query: cloneWidget(widget).config.query,
       }))
       .sort((a, b) => a.id.localeCompare(b.id)),
@@ -146,7 +145,13 @@ export function haveSameWidgetOrder(a: WidgetDefinition[], b: WidgetDefinition[]
 export function compatibleDisplayOptions(widget: QueryWidgetDefinition) {
   return displayOptions.filter((option) => {
     const additive = metricAggregationKind(widget.config.query.metric) === 'additive';
-    if (!additive && ['area', 'donut', 'summary'].includes(option.value)) return false;
+    if (!additive && ['area', 'donut', 'summary', 'distribution_trend'].includes(option.value))
+      return false;
+    if (option.value === 'distribution_trend') {
+      return dimensionOptionsForView(widget.config.query.view).some(
+        (dimension) => dimension.cardinality === 'low' || dimension.cardinality === 'medium',
+      );
+    }
     return true;
   });
 }
@@ -159,9 +164,14 @@ export function setWidgetView(widget: QueryWidgetDefinition, view: DashboardView
   widget.config.query.view = view;
   widget.config.query.filters = [];
   widget.config.query.timeBucket = undefined;
+  delete widget.config.query.autoTimeBucket;
+  delete widget.config.query.timeBasis;
+  delete widget.config.query.additionalMetrics;
   widget.config.query.sort = undefined;
   delete widget.config.presentation.goal;
   delete widget.config.presentation.seriesLayout;
+  delete widget.config.presentation.distribution;
+  delete widget.config.presentation.timeZone;
 
   widget.config.query.metric = 'total_traces';
   widget.config.query.shape = 'single';
@@ -172,14 +182,18 @@ export function setWidgetView(widget: QueryWidgetDefinition, view: DashboardView
 }
 
 export function setWidgetDisplay(widget: QueryWidgetDefinition, display: WidgetDisplay): void {
+  const previousDisplay = widget.config.presentation.display;
   const shape = widgetQueryShapeByDisplay[display];
   widget.config.presentation.display = display;
   widget.config.query.shape = shape;
 
   if (shape === 'timeseries') {
-    widget.config.query.timeBucket ??= 'day';
+    if (!widget.config.query.autoTimeBucket) widget.config.query.timeBucket ??= 'day';
   } else {
     delete widget.config.query.timeBucket;
+    delete widget.config.query.timeBasis;
+    delete widget.config.query.autoTimeBucket;
+    delete widget.config.presentation.timeZone;
   }
 
   if (display !== 'radial') delete widget.config.presentation.goal;
@@ -198,15 +212,36 @@ export function setWidgetDisplay(widget: QueryWidgetDefinition, display: WidgetD
     ];
   }
 
+  if (display === 'distribution_trend') {
+    const current = widget.config.query.dimensions?.[0];
+    const dimensions = dimensionOptionsForView(widget.config.query.view).filter(
+      (option) => option.cardinality === 'low' || option.cardinality === 'medium',
+    );
+    const dimension = dimensions.find((option) => option.value === current) ?? dimensions[0];
+    widget.config.query.dimensions = dimension ? [dimension.value] : undefined;
+    widget.config.query.limit = Math.min(
+      widget.config.query.limit ?? maxDistributionGroups,
+      maxDistributionGroups,
+    );
+    delete widget.config.query.sort;
+    if (previousDisplay !== display) widget.layout = defaultDashboardWidgetLayout(display);
+  } else if (previousDisplay === 'distribution_trend') {
+    delete widget.config.presentation.distribution;
+    delete widget.config.query.limit;
+  }
+  if (!supportsAdditionalMetrics(widget)) delete widget.config.query.additionalMetrics;
+
   if (display === 'area' || display === 'bar') {
     widget.config.presentation.seriesLayout =
       metricAggregationKind(widget.config.query.metric) === 'additive' &&
-      Boolean(widget.config.query.dimensions?.length)
+      (Boolean(widget.config.query.dimensions?.length) ||
+        Boolean(widget.config.query.additionalMetrics?.length))
         ? 'stacked'
         : 'overlap';
   } else {
     delete widget.config.presentation.seriesLayout;
   }
+  if (widget.config.query.additionalMetrics?.length) pruneAdditionalMetrics(widget);
   if (display === 'radial') {
     widget.config.presentation.goal ??= {
       target: metricValueFormat(widget.config.query.metric) === 'percent' ? 100 : 1,
@@ -218,7 +253,11 @@ export function setWidgetDisplay(widget: QueryWidgetDefinition, display: WidgetD
 export function setWidgetMetric(widget: QueryWidgetDefinition, metric: string): void {
   widget.config.query.metric = metric;
   if (metricAggregationKind(metric) !== 'additive') {
-    if (widget.config.presentation.display === 'area') setWidgetDisplay(widget, 'line');
+    if (
+      widget.config.presentation.display === 'area' ||
+      widget.config.presentation.display === 'distribution_trend'
+    )
+      setWidgetDisplay(widget, 'line');
     if (
       widget.config.presentation.display === 'donut' ||
       widget.config.presentation.display === 'summary'
@@ -233,6 +272,35 @@ export function setWidgetMetric(widget: QueryWidgetDefinition, metric: string): 
       label: widget.config.presentation.goal?.label ?? 'Goal',
     };
   }
+  pruneAdditionalMetrics(widget);
+}
+
+export function supportsAdditionalMetrics(widget: QueryWidgetDefinition): boolean {
+  return (
+    ['line', 'area', 'bar'].includes(widget.config.presentation.display) &&
+    !widget.config.query.dimensions?.length
+  );
+}
+
+export function additionalMetricOptions(widget: QueryWidgetDefinition): WidgetMetricOption[] {
+  const { query, presentation } = widget.config;
+  const additive =
+    presentation.display === 'area' ||
+    presentation.seriesLayout === 'stacked' ||
+    presentation.seriesLayout === 'normalized';
+  return metricOptionsForView(query.view).filter(
+    (option) =>
+      option.value !== query.metric &&
+      option.format === metricValueFormat(query.metric) &&
+      (!additive || option.aggregationKind === 'additive'),
+  );
+}
+
+export function pruneAdditionalMetrics(widget: QueryWidgetDefinition): void {
+  const allowed = new Set(additionalMetricOptions(widget).map((option) => option.value));
+  const metrics = widget.config.query.additionalMetrics?.filter((metric) => allowed.has(metric));
+  if (metrics?.length) widget.config.query.additionalMetrics = metrics;
+  else delete widget.config.query.additionalMetrics;
 }
 
 export function metricAggregationKind(metric: string): string {
@@ -265,10 +333,7 @@ export function setWidgetDimension(
   }
   dimensions[index] = dimension;
   widget.config.query.dimensions = dimensions.filter(Boolean);
-}
-
-export function widgetTimeBucket(widget: QueryWidgetDefinition): TimeBucket | undefined {
-  return widget.config.query.timeBucket;
+  delete widget.config.query.additionalMetrics;
 }
 
 export function widgetFilters(widget: QueryWidgetDefinition): MetricFilter[] {

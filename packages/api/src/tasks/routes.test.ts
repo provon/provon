@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import type { AuthResolver } from '@provon/auth/resolver';
-import type { RequestContext } from '@provon/auth/request-context';
+import { vi } from 'vitest';
+import { ForbiddenError, type AuthResolver } from '@provon/auth/resolver';
+import type { OrganizationRequestContext, RequestContext } from '@provon/auth/request-context';
+import type { SessionUser } from '@provon/tenancy/session-user';
 import type { MembershipRole } from '@provon/auth/access/roles';
 import type { BlobStore } from '@provon/observability/blob-store';
 import {
@@ -17,6 +19,10 @@ import {
   applyAgentTaskRunComplete,
   applyAgentTaskRunFailure,
   applyAgentTaskRunStart,
+  canReuseTaskRunnerCheck,
+  encodeAgentTaskListCursor,
+  decodeAgentTaskListCursor,
+  agentTaskListRank,
   isAgentTaskActiveRunStatus,
   isAgentTaskClosed,
   isAgentTaskTerminalRunStatus,
@@ -25,10 +31,13 @@ import {
   taskRunnerView,
   type AcceptAgentTaskInput,
   type AddAgentTaskCommentInput,
+  type AddAgentTaskQueuedFollowUpInput,
   type AgentTask,
   type AgentTaskComment,
+  type AgentTaskListOptions,
   type AgentTaskMessage,
   type AgentTaskQuestion,
+  type AgentTaskQueuedFollowUp,
   type AgentTaskRun,
   type AgentTaskRunClaim,
   type AgentTaskStore,
@@ -37,33 +46,80 @@ import {
   type AskAgentTaskQuestionInput,
   type ClaimNextAgentTaskRunInput,
   type CreateAgentTaskInput,
+  type DisconnectTaskRunnersResult,
   type EnqueueAgentTaskRunInput,
+  type EnqueueQueuedFollowUpInput,
+  type FinishTaskRunnerCheckInput,
   type RegisterTaskRunnerInput,
   type TaskRunner,
+  type TaskRunnerCheck,
   type TaskRunnerHeartbeatResult,
+  type TaskRunnerLaunchProfile,
   type TaskSourceFolder,
   type TaskSourceFolders,
   type UpdateAgentTaskQuestionAnswerInput,
+  type UpdateAgentTaskQueuedFollowUpInput,
 } from '@provon/tasks/tasks';
 import {
   createAgentTaskCommentId,
   createAgentTaskId,
   createAgentTaskMessageId,
   createAgentTaskQuestionId,
+  createAgentTaskQueuedFollowUpId,
   createAgentTaskRunId,
+  createTaskRunnerCheckId,
   createTaskRunnerId,
 } from '@provon/tasks/task-ids';
 import type { InboxStore, RecordInboxActivityInput } from '@provon/inbox/inbox-store';
+import type { ProjectApiKeyStore } from '@provon/auth/credentials/project-api-key-store';
+import { ProjectApiKeyService } from '../api-keys/service.js';
 import { createTaskRoutes } from './routes.js';
 import { TaskService } from './task-service.js';
 
+const ORG = 'test-org';
+const OTHER_ORG = 'other-org';
+const PROJECT = 'test-project';
+const SECOND_PROJECT = 'test-project-2';
+const OTHER_PROJECT = 'other-project';
+const PROJECT_ORGANIZATION: Record<string, string> = {
+  [PROJECT]: ORG,
+  [SECOND_PROJECT]: ORG,
+  [OTHER_PROJECT]: OTHER_ORG,
+};
+const runCapabilities = ['tasks:run', 'tasks:read', 'tasks:write'];
+const BASE = `/v1/projects/${PROJECT}`;
+const SECOND_BASE = `/v1/projects/${SECOND_PROJECT}`;
+const SOURCE_FOLDERS: TaskSourceFolder[] = [
+  { path: '/workspace/project', primary: true },
+  { path: '/workspace/dun-1', primary: false },
+];
+
 class MemoryAgentTaskStore implements AgentTaskStore {
+  private readonly disabledProviders = new Map<string, Set<string>>();
+
+  async listDisabledAgentProviders(organizationId: string): Promise<string[]> {
+    return [...(this.disabledProviders.get(organizationId) ?? [])];
+  }
+
+  async setAgentProviderEnabled(
+    organizationId: string,
+    agent: string,
+    enabled: boolean,
+  ): Promise<void> {
+    const disabled = this.disabledProviders.get(organizationId) ?? new Set<string>();
+    if (enabled) disabled.delete(agent);
+    else disabled.add(agent);
+    this.disabledProviders.set(organizationId, disabled);
+  }
+
   runners = new Map<string, TaskRunner>();
+  checks = new Map<string, TaskRunnerCheck>();
   tasks = new Map<string, AgentTask>();
   runs = new Map<string, AgentTaskRun>();
   messages = new Map<string, AgentTaskMessage[]>();
   comments = new Map<string, AgentTaskComment[]>();
   questions = new Map<string, AgentTaskQuestion[]>();
+  queuedFollowUps = new Map<string, AgentTaskQueuedFollowUp[]>();
   private runnerCounter = 0;
   private readonly sourceFolders = new Map<string, TaskSourceFolders>();
 
@@ -86,7 +142,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   async registerRunner(input: RegisterTaskRunnerInput): Promise<TaskRunner> {
     const existing = [...this.runners.values()].find(
       (runner) =>
-        runner.project_id === input.projectId &&
+        runner.organization_id === input.organizationId &&
         runner.device_id === input.deviceId &&
         runner.agent === input.agent,
     );
@@ -97,6 +153,9 @@ class MemoryAgentTaskStore implements AgentTaskStore {
         agent_version: input.agentVersion,
         status: 'online',
         capabilities: input.capabilities,
+        credential_key_id: input.credentialKeyId,
+        agent_credential_key_id: input.agentCredentialKeyId,
+        disconnected_at: null,
         last_seen_at: input.now,
         updated_at: input.now,
       };
@@ -106,13 +165,18 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     this.runnerCounter += 1;
     const runner: TaskRunner = {
       id: this.runnerCounter === 1 ? createTaskRunnerId() : `atrt_test_${this.runnerCounter}`,
-      project_id: input.projectId,
+      organization_id: input.organizationId,
       device_id: input.deviceId,
       device_name: input.deviceName,
       agent: input.agent,
       agent_version: input.agentVersion,
       status: 'online',
       capabilities: input.capabilities,
+      accepting_tasks: true,
+      launch_profile: { command: null, arguments: [] },
+      credential_key_id: input.credentialKeyId,
+      agent_credential_key_id: input.agentCredentialKeyId,
+      disconnected_at: null,
       max_concurrent_tasks: 1,
       wake_seq: 0,
       last_seen_at: input.now,
@@ -124,39 +188,194 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   }
 
   async heartbeatRunner(
-    projectId: string,
+    organizationId: string,
     runnerId: string,
     now: number,
   ): Promise<TaskRunnerHeartbeatResult | null> {
-    const runner = await this.getRunner(projectId, runnerId);
-    if (!runner) return null;
+    const runner = await this.getRunner(organizationId, runnerId);
+    if (!runner || runner.disconnected_at !== null) return null;
     const updated: TaskRunner = { ...runner, status: 'online', last_seen_at: now, updated_at: now };
     this.runners.set(updated.id, updated);
     const cancelRunIds = [...this.runs.values()]
       .filter(
         (run) =>
-          run.project_id === projectId &&
+          this.projectOrganization(run.project_id) === organizationId &&
           run.runner_id === runnerId &&
           run.cancel_requested_at !== null &&
           (run.status === 'dispatched' || run.status === 'running'),
       )
       .map((run) => run.id);
-    return { runner: updated, cancelRunIds };
+    const pending = [...this.checks.values()]
+      .filter((check) => check.runner_id === runnerId && check.status === 'pending')
+      .sort(
+        (left, right) => right.created_at - left.created_at || right.id.localeCompare(left.id),
+      )[0];
+    let check: TaskRunnerCheck | null = null;
+    if (pending) {
+      check = { ...pending, status: 'running', updated_at: now };
+      this.checks.set(check.id, check);
+    }
+    return { runner: updated, cancelRunIds, check };
   }
 
-  async markRunnerOffline(projectId: string, runnerId: string, now: number): Promise<void> {
-    const runner = await this.getRunner(projectId, runnerId);
+  async markRunnerOffline(organizationId: string, runnerId: string, now: number): Promise<void> {
+    const runner = await this.getRunner(organizationId, runnerId);
     if (!runner) return;
     this.runners.set(runnerId, { ...runner, status: 'offline', updated_at: now });
   }
 
-  async getRunner(projectId: string, runnerId: string): Promise<TaskRunner | null> {
+  async getRunner(organizationId: string, runnerId: string): Promise<TaskRunner | null> {
     const runner = this.runners.get(runnerId);
-    return runner && runner.project_id === projectId ? runner : null;
+    return runner && runner.organization_id === organizationId ? runner : null;
   }
 
-  async listRunners(projectId: string): Promise<TaskRunner[]> {
-    return [...this.runners.values()].filter((runner) => runner.project_id === projectId);
+  async listRunners(organizationId: string): Promise<TaskRunner[]> {
+    return [...this.runners.values()].filter(
+      (runner) => runner.organization_id === organizationId && runner.disconnected_at === null,
+    );
+  }
+
+  async updateRunnerAcceptingTasks(
+    organizationId: string,
+    runnerId: string,
+    acceptingTasks: boolean,
+    now: number,
+  ): Promise<TaskRunner | null> {
+    const runner = await this.getRunner(organizationId, runnerId);
+    if (!runner || runner.disconnected_at !== null) return null;
+    const updated = { ...runner, accepting_tasks: acceptingTasks, updated_at: now };
+    this.runners.set(runnerId, updated);
+    return updated;
+  }
+
+  async updateRunnerLaunchProfile(
+    organizationId: string,
+    runnerId: string,
+    launchProfile: TaskRunnerLaunchProfile,
+    now: number,
+  ): Promise<TaskRunner | null> {
+    const runner = await this.getRunner(organizationId, runnerId);
+    if (!runner || runner.disconnected_at !== null) return null;
+    const updated = { ...runner, launch_profile: launchProfile, updated_at: now };
+    this.runners.set(runnerId, updated);
+    return updated;
+  }
+
+  async disconnectRunnersForDevice(
+    organizationId: string,
+    deviceId: string,
+    now: number,
+  ): Promise<DisconnectTaskRunnersResult> {
+    const newlyDisconnected: TaskRunner[] = [];
+    const runners = [...this.runners.values()].filter(
+      (runner) => runner.organization_id === organizationId && runner.device_id === deviceId,
+    );
+    for (const runner of runners) {
+      if (runner.disconnected_at !== null) continue;
+      const updated = {
+        ...runner,
+        status: 'offline' as const,
+        disconnected_at: now,
+        updated_at: now,
+      };
+      this.runners.set(runner.id, updated);
+      newlyDisconnected.push(updated);
+    }
+    return {
+      newlyDisconnected,
+      runners: runners.map((runner) => this.runners.get(runner.id)!),
+    };
+  }
+
+  async requestRunnerCheck(
+    organizationId: string,
+    runnerId: string,
+    now: number,
+  ): Promise<TaskRunnerCheck | null> {
+    const runner = await this.getRunner(organizationId, runnerId);
+    if (!runner || runner.disconnected_at !== null) return null;
+    const reusable = [...this.checks.values()]
+      .filter((check) => check.runner_id === runnerId)
+      .sort((left, right) => right.created_at - left.created_at || right.id.localeCompare(left.id))
+      .find((check) => canReuseTaskRunnerCheck(check, now));
+    if (reusable) return reusable;
+    const check: TaskRunnerCheck = {
+      id: createTaskRunnerCheckId(),
+      organization_id: organizationId,
+      runner_id: runnerId,
+      status: 'pending',
+      result: null,
+      error: null,
+      created_at: now,
+      updated_at: now,
+      completed_at: null,
+    };
+    this.checks.set(check.id, check);
+    return check;
+  }
+
+  async finishRunnerCheck(input: FinishTaskRunnerCheckInput): Promise<TaskRunnerCheck | null> {
+    const current = this.checks.get(input.checkId);
+    if (
+      !current ||
+      current.organization_id !== input.organizationId ||
+      current.runner_id !== input.runnerId ||
+      current.status !== 'running'
+    )
+      return null;
+    const check: TaskRunnerCheck = {
+      ...current,
+      status: input.result ? 'completed' : 'failed',
+      result: input.result,
+      error: input.error,
+      updated_at: input.now,
+      completed_at: input.now,
+    };
+    this.checks.set(check.id, check);
+    return check;
+  }
+
+  async listLatestRunnerChecks(
+    organizationId: string,
+    runnerIds: readonly string[],
+  ): Promise<TaskRunnerCheck[]> {
+    const wanted = new Set(runnerIds);
+    const latest = new Map<string, TaskRunnerCheck>();
+    for (const check of this.checks.values()) {
+      if (check.organization_id !== organizationId || !wanted.has(check.runner_id)) continue;
+      const current = latest.get(check.runner_id);
+      if (
+        !current ||
+        check.created_at > current.created_at ||
+        (check.created_at === current.created_at && check.id > current.id)
+      )
+        latest.set(check.runner_id, check);
+    }
+    return [...latest.values()];
+  }
+
+  async getRunnerForProject(projectId: string, runnerId: string): Promise<TaskRunner | null> {
+    const organizationId = this.projectOrganization(projectId);
+    if (!organizationId) return null;
+    return this.getRunner(organizationId, runnerId);
+  }
+
+  async listRunnersForProject(projectId: string): Promise<TaskRunner[]> {
+    const organizationId = this.projectOrganization(projectId);
+    if (!organizationId) return [];
+    return (await this.listRunners(organizationId)).filter((runner) => runner.accepting_tasks);
+  }
+
+  async reconcileOrganizationTasks(organizationId: string, now: number): Promise<void> {
+    for (const projectId of Object.keys(PROJECT_ORGANIZATION)) {
+      if (PROJECT_ORGANIZATION[projectId] === organizationId) {
+        await this.reconcileProjectTasks(projectId, now);
+      }
+    }
+  }
+
+  private projectOrganization(projectId: string): string | null {
+    return PROJECT_ORGANIZATION[projectId] ?? null;
   }
 
   async reconcileProjectTasks(projectId: string, now: number): Promise<void> {
@@ -243,24 +462,65 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     return task && task.project_id === projectId ? task : null;
   }
 
-  async listTasks(
+  async listTasks(projectId: string, options: AgentTaskListOptions = {}): Promise<AgentTask[]> {
+    return (await this.listTaskPage(projectId, options)).tasks;
+  }
+
+  async listTaskPage(
     projectId: string,
-    options: {
-      stages?: readonly AgentTask['stage'][];
-      createdByUserId?: string;
-      limit?: number;
-    } = {},
-  ): Promise<AgentTask[]> {
-    return [...this.tasks.values()]
+    options: AgentTaskListOptions = {},
+  ): Promise<{ tasks: AgentTask[]; nextCursor: string | null }> {
+    const limit = options.limit ?? 50;
+    const query = options.query?.trim().toLowerCase() ?? '';
+    const matchesQuery = (task: AgentTask): boolean => {
+      if (!query) return true;
+      if (task.prompt.toLowerCase().includes(query)) return true;
+      const comments = this.comments.get(task.id) ?? [];
+      if (comments.some((comment) => comment.body.toLowerCase().includes(query))) return true;
+      const questions = this.questions.get(task.id) ?? [];
+      return questions.some(
+        (question) =>
+          question.text.toLowerCase().includes(query) ||
+          (question.answer ?? '').toLowerCase().includes(query),
+      );
+    };
+    const cursor = options.cursor ? decodeAgentTaskListCursor(options.cursor) : null;
+    const sorted = [...this.tasks.values()]
       .filter(
         (task) =>
           task.project_id === projectId &&
           (!options.stages || options.stages.includes(task.stage)) &&
           (!options.createdByUserId ||
-            (task.created_by_type === 'user' && task.created_by_id === options.createdByUserId)),
+            (task.created_by_type === 'user' && task.created_by_id === options.createdByUserId)) &&
+          matchesQuery(task),
       )
-      .sort((left, right) => right.updated_at - left.updated_at || right.id.localeCompare(left.id))
-      .slice(0, options.limit ?? 50);
+      .sort((left, right) => {
+        const rank = agentTaskListRank(left.stage) - agentTaskListRank(right.stage);
+        if (rank !== 0) return rank;
+        if (right.updated_at !== left.updated_at) return right.updated_at - left.updated_at;
+        return right.id.localeCompare(left.id);
+      })
+      .filter((task) => {
+        if (!cursor) return true;
+        const rank = agentTaskListRank(task.stage);
+        if (rank !== cursor.rank) return rank > cursor.rank;
+        if (task.updated_at !== cursor.updatedAt) return task.updated_at < cursor.updatedAt;
+        return task.id < cursor.id;
+      });
+    const page = sorted.slice(0, limit);
+    const hasMore = sorted.length > limit;
+    const last = page[page.length - 1];
+    return {
+      tasks: page,
+      nextCursor:
+        hasMore && last
+          ? encodeAgentTaskListCursor({
+              rank: agentTaskListRank(last.stage),
+              updatedAt: last.updated_at,
+              id: last.id,
+            })
+          : null,
+    };
   }
 
   async listTasksByIds(projectId: string, taskIds: readonly string[]): Promise<AgentTask[]> {
@@ -323,6 +583,83 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     return [...(this.questions.get(taskId) ?? [])];
   }
 
+  async listQueuedFollowUps(projectId: string, taskId: string): Promise<AgentTaskQueuedFollowUp[]> {
+    if (!(await this.getTask(projectId, taskId))) return [];
+    return [...(this.queuedFollowUps.get(taskId) ?? [])].sort(
+      (left, right) => left.created_at - right.created_at || left.id.localeCompare(right.id),
+    );
+  }
+
+  async listQueuedFollowUpsForTasks(
+    projectId: string,
+    taskIds: readonly string[],
+  ): Promise<AgentTaskQueuedFollowUp[]> {
+    const result: AgentTaskQueuedFollowUp[] = [];
+    for (const taskId of taskIds) {
+      const task = await this.getTask(projectId, taskId);
+      if (!task) continue;
+      result.push(...(this.queuedFollowUps.get(taskId) ?? []));
+    }
+    return result.sort(
+      (left, right) => left.created_at - right.created_at || left.id.localeCompare(right.id),
+    );
+  }
+
+  async addQueuedFollowUp(
+    input: AddAgentTaskQueuedFollowUpInput,
+  ): Promise<AgentTaskQueuedFollowUp | null> {
+    const task = await this.getTask(input.projectId, input.taskId);
+    if (!task || isAgentTaskClosed(task.stage)) return null;
+    const followUp: AgentTaskQueuedFollowUp = {
+      id: createAgentTaskQueuedFollowUpId(),
+      task_id: input.taskId,
+      author_type: input.authorType,
+      author_id: input.authorId,
+      body: input.body,
+      attachments: input.attachments ?? [],
+      ...(input.selection ? { selection: input.selection } : {}),
+      created_at: input.now,
+      updated_at: input.now,
+    };
+    this.queuedFollowUps.set(input.taskId, [
+      ...(this.queuedFollowUps.get(input.taskId) ?? []),
+      followUp,
+    ]);
+    this.tasks.set(task.id, { ...task, updated_at: input.now });
+    return followUp;
+  }
+
+  async updateQueuedFollowUp(
+    input: UpdateAgentTaskQueuedFollowUpInput,
+  ): Promise<AgentTaskQueuedFollowUp | null> {
+    const list = this.queuedFollowUps.get(input.taskId) ?? [];
+    const existing = list.find((item) => item.id === input.followUpId);
+    if (!existing) return null;
+    const updated: AgentTaskQueuedFollowUp = {
+      ...existing,
+      body: input.body,
+      updated_at: input.now,
+    };
+    this.queuedFollowUps.set(
+      input.taskId,
+      list.map((item) => (item.id === updated.id ? updated : item)),
+    );
+    return updated;
+  }
+
+  async removeQueuedFollowUp(
+    projectId: string,
+    taskId: string,
+    followUpId: string,
+  ): Promise<boolean> {
+    if (!(await this.getTask(projectId, taskId))) return false;
+    const list = this.queuedFollowUps.get(taskId) ?? [];
+    const next = list.filter((item) => item.id !== followUpId);
+    if (next.length === list.length) return false;
+    this.queuedFollowUps.set(taskId, next);
+    return true;
+  }
+
   async addComment(input: AddAgentTaskCommentInput): Promise<AgentTaskComment | null> {
     const task = await this.getTask(input.projectId, input.taskId);
     if (!task) return null;
@@ -347,6 +684,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   ): Promise<{ task: AgentTask; comment: AgentTaskComment | null } | null> {
     const task = await this.getTask(input.projectId, input.taskId);
     if (!task) return null;
+    if ((this.queuedFollowUps.get(input.taskId) ?? []).length > 0) return null;
     const next = applyAgentTaskAccepted(task, input.actorType, input.actorId, input.now);
     if (!next) return null;
     this.tasks.set(next.id, next);
@@ -390,6 +728,47 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       };
       this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
     }
+    const run = this.newRun({
+      projectId: input.projectId,
+      taskId: input.taskId,
+      runnerId: input.run.runnerId,
+      agent: input.run.agent,
+      model: input.run.model,
+      reasoningEffort: input.run.reasoningEffort,
+      prompt: input.run.prompt,
+      resumeAgentSessionId: input.run.resumeAgentSessionId,
+      now: input.now,
+    });
+    this.runs.set(run.id, run);
+    await this.bumpWake(input.projectId, input.run.runnerId, input.now);
+    return { task: next, run, comment };
+  }
+
+  async enqueueQueuedFollowUp(
+    input: EnqueueQueuedFollowUpInput,
+  ): Promise<{ task: AgentTask; run: AgentTaskRun; comment: AgentTaskComment } | null> {
+    const task = await this.getTask(input.projectId, input.taskId);
+    if (!task || task.stage !== input.expectedStage) return null;
+    const list = this.queuedFollowUps.get(input.taskId) ?? [];
+    if (!list.some((item) => item.id === input.followUpId)) return null;
+    const next = applyAgentTaskEnqueued(task, input.now);
+    this.tasks.set(next.id, next);
+    this.queuedFollowUps.set(
+      input.taskId,
+      list.filter((item) => item.id !== input.followUpId),
+    );
+    const comment: AgentTaskComment = {
+      id: createAgentTaskCommentId(),
+      task_id: input.taskId,
+      kind: input.comment.kind,
+      author_type: input.comment.authorType,
+      author_id: input.comment.authorId,
+      body: input.comment.body,
+      attachments: input.comment.attachments ?? [],
+      reply_to_comment_id: null,
+      created_at: input.now,
+    };
+    this.comments.set(input.taskId, [...(this.comments.get(input.taskId) ?? []), comment]);
     const run = this.newRun({
       projectId: input.projectId,
       taskId: input.taskId,
@@ -473,14 +852,12 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   }
 
   async claimNextRun(input: ClaimNextAgentTaskRunInput): Promise<AgentTaskRunClaim | null> {
-    const runner = await this.getRunner(input.projectId, input.runnerId);
-    if (!runner) return null;
+    const runner = await this.getRunner(input.organizationId, input.runnerId);
+    if (!runner || !runner.accepting_tasks || runner.disconnected_at !== null) return null;
+    const inOrganization = (run: AgentTaskRun) =>
+      this.projectOrganization(run.project_id) === input.organizationId;
     for (const run of [...this.runs.values()]) {
-      if (
-        run.project_id === input.projectId &&
-        run.runner_id === input.runnerId &&
-        run.status === 'dispatched'
-      ) {
+      if (inOrganization(run) && run.runner_id === input.runnerId && run.status === 'dispatched') {
         const reclaimed = reclaimExpiredAgentTaskRun(run, input.now);
         if (reclaimed) {
           this.runs.set(run.id, reclaimed);
@@ -493,7 +870,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       const held = new Set(input.heldRunIds);
       for (const run of [...this.runs.values()]) {
         if (
-          run.project_id === input.projectId &&
+          inOrganization(run) &&
           run.runner_id === input.runnerId &&
           run.status === 'dispatched' &&
           run.dispatched_at !== null &&
@@ -513,14 +890,14 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     if (!isTaskRunnerOnline(runner, input.now)) return null;
     const active = [...this.runs.values()].filter(
       (run) =>
-        run.project_id === input.projectId &&
+        inOrganization(run) &&
         run.runner_id === input.runnerId &&
         (run.status === 'dispatched' || run.status === 'running'),
     );
     if (active.length >= runner.max_concurrent_tasks) return null;
     const candidate = [...this.runs.values()]
       .filter((run) => {
-        if (run.project_id !== input.projectId || run.runner_id !== input.runnerId) return false;
+        if (!inOrganization(run) || run.runner_id !== input.runnerId) return false;
         if (run.status !== 'queued') return false;
         const task = this.tasks.get(run.task_id);
         return Boolean(task) && !isAgentTaskClosed(task!.stage);
@@ -535,6 +912,10 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     const task = this.tasks.get(claimed.task_id)!;
     return {
       ...claimed,
+      launch_profile: {
+        command: runner.launch_profile.command,
+        arguments: [...runner.launch_profile.arguments],
+      },
       context_refs: task.context_refs,
       source_folders: task.source_folders,
       attachments: [
@@ -614,6 +995,25 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       .filter((message) => message.seq > (options.afterSeq ?? 0))
       .sort((left, right) => left.seq - right.seq)
       .slice(0, options.limit ?? 500);
+  }
+
+  async listTaskMessages(
+    projectId: string,
+    taskId: string,
+    options: { limit?: number; kinds?: readonly AgentTaskMessageKind[] } = {},
+  ): Promise<AgentTaskMessage[]> {
+    const runs = await this.listRuns(projectId, taskId);
+    const all: AgentTaskMessage[] = [];
+    for (const run of runs) {
+      const messages = [...(this.messages.get(run.id) ?? [])].sort(
+        (left, right) => left.seq - right.seq,
+      );
+      all.push(...messages);
+    }
+    const limit = options.limit ?? 500;
+    return all
+      .filter((message) => !options.kinds || options.kinds.includes(message.kind))
+      .slice(-limit);
   }
 
   async completeRun(
@@ -719,10 +1119,12 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       if (runner && isTaskRunnerOnline(runner, now)) {
         const next = applyAgentTaskRunCancelRequest(active, now);
         this.runs.set(next.id, next);
+        this.queuedFollowUps.delete(taskId);
         return { task, run: next };
       }
       const cancelled = applyAgentTaskRunCancelAck(active, now);
       this.runs.set(cancelled.id, cancelled);
+      this.queuedFollowUps.delete(taskId);
       const nextTask = { ...task, stage: 'canceled' as const, updated_at: now };
       this.tasks.set(nextTask.id, nextTask);
       return { task: nextTask, run: cancelled };
@@ -734,6 +1136,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
       this.runs.set(cancelledRun.id, cancelledRun);
     }
     this.withdrawOpenQuestions(taskId);
+    this.queuedFollowUps.delete(taskId);
     const nextTask = applyAgentTaskCanceled(task, now);
     this.tasks.set(nextTask.id, nextTask);
     return { task: nextTask, run: cancelledRun };
@@ -777,7 +1180,7 @@ class MemoryAgentTaskStore implements AgentTaskStore {
   }
 
   private async bumpWake(projectId: string, runnerId: string, now: number): Promise<void> {
-    const runner = await this.getRunner(projectId, runnerId);
+    const runner = await this.getRunnerForProject(projectId, runnerId);
     if (!runner) return;
     this.runners.set(runner.id, { ...runner, wake_seq: runner.wake_seq + 1, updated_at: now });
   }
@@ -816,35 +1219,44 @@ class MemoryAgentTaskStore implements AgentTaskStore {
     const next = transition.run(run);
     this.runs.set(next.id, next);
     this.moveStage(next.task_id, transition.taskStage, transition.now);
+    if (transition.taskStage === 'canceled') this.queuedFollowUps.delete(next.task_id);
     return next;
   }
 }
 
-function resolverFor(capabilities: readonly string[]): AuthResolver {
+function resolverFor(capabilities: readonly string[], organizationId = ORG): AuthResolver {
   return {
-    async resolve(): Promise<RequestContext> {
+    async resolve(_request, requestedProjectId): Promise<RequestContext> {
+      const projectId = requestedProjectId ?? PROJECT;
+      if (PROJECT_ORGANIZATION[projectId] !== organizationId) {
+        throw new ForbiddenError('project is not in this API key organization');
+      }
       return {
-        organizationId: 'test-org',
-        projectId: 'test-project',
+        organizationId,
+        projectId,
         actor: {
           type: 'api_key',
           apiKeyId: 'key-test',
           apiKeyCapabilities: capabilities,
-          apiKeyScope: { type: 'project', orgId: 'test-org', projectId: 'test-project' },
+          apiKeyScope: { type: 'organization', orgId: organizationId },
+          accessState: 'active',
+        },
+      };
+    },
+    async resolveOrganization(): Promise<OrganizationRequestContext> {
+      return {
+        organizationId,
+        actor: {
+          type: 'api_key',
+          apiKeyId: 'key-test',
+          apiKeyCapabilities: capabilities,
+          apiKeyScope: { type: 'organization', orgId: organizationId },
           accessState: 'active',
         },
       };
     },
   };
 }
-
-const runCapabilities = ['tasks:run', 'tasks:read', 'tasks:write'];
-const PROJECT = 'test-project';
-const BASE = `/v1/projects/${PROJECT}`;
-const SOURCE_FOLDERS: TaskSourceFolder[] = [
-  { path: '/workspace/project', primary: true },
-  { path: '/workspace/dun-1', primary: false },
-];
 
 async function createApp(
   store: MemoryAgentTaskStore,
@@ -906,11 +1318,46 @@ function userResolverFor(role: MembershipRole): AuthResolver {
   };
 }
 
+function organizationSessionServices(role: MembershipRole, projectApiKeys?: ProjectApiKeyService) {
+  return {
+    sessionUserResolver: {
+      resolve: async () =>
+        ({
+          id: 'user-1',
+          email: 'member@example.com',
+          canCreateOrganizations: false,
+          organizations: [{ id: ORG, name: 'Test', role, kind: 'standard', projects: [] }],
+        }) as SessionUser,
+    },
+    ...(projectApiKeys ? { projectApiKeys } : {}),
+  };
+}
+
+function projectApiKeysForDisconnect(
+  revokeAgentDevice: ProjectApiKeyStore['revokeAgentDevice'] = vi.fn(async () => null),
+) {
+  const store: ProjectApiKeyStore = {
+    list: vi.fn(),
+    create: vi.fn(),
+    rename: vi.fn(),
+    revoke: vi.fn(),
+    listDeviceAgentConnections: vi.fn(),
+    revokeAgentDevice,
+    replaceDeviceAgentConnections: vi.fn(),
+  };
+  return { service: new ProjectApiKeyService({ apiKeyStore: store }), store };
+}
+
 async function registerRunner(
   app: ReturnType<typeof createTaskRoutes>,
   extraCapabilities: Record<string, unknown> = {},
+  identity: {
+    device_id?: string;
+    agent?: string;
+    agent_credential_key_id?: string | null;
+  } = {},
 ) {
-  const response = await app.request(`${BASE}/runners/register`, {
+  const response = await app.request(`/v1/runners/register`, {
     method: 'POST',
     headers: { 'content-type': 'application/json' },
     body: JSON.stringify({
@@ -918,14 +1365,17 @@ async function registerRunner(
       device_name: 'macbook',
       agent: 'claude',
       agent_version: '1.0.0',
+      agent_credential_key_id: null,
+      ...identity,
       capabilities: {
         models: [{ id: 'sonnet', label: 'Sonnet', reasoning_efforts: ['low', 'high'] }],
+        model_discovery: { source: 'probe', reason: null },
         ...extraCapabilities,
       },
     }),
   });
   expect(response.status).toBe(200);
-  return (await response.json()) as { runner: { id: string } };
+  return (await response.json()) as { runner: TaskRunner };
 }
 
 const json = (method: string, body: unknown) => ({
@@ -953,7 +1403,7 @@ async function createTask(
 
 async function claimRun(app: ReturnType<typeof createTaskRoutes>, runnerId: string) {
   const response = await app.request(
-    `${BASE}/runners/${runnerId}/runs/claim`,
+    `/v1/runners/${runnerId}/runs/claim`,
     json('POST', { max_runs: 1 }),
   );
   expect(response.status).toBe(200);
@@ -961,6 +1411,364 @@ async function claimRun(app: ReturnType<typeof createTaskRoutes>, runnerId: stri
 }
 
 describe('agent task routes', () => {
+  it('shares provider settings across projects and restricts edits to organization admins', async () => {
+    const store = new MemoryAgentTaskStore();
+    const appFor = (role: MembershipRole) =>
+      createTaskRoutes({
+        store,
+        authResolver: userResolverFor(role),
+        sessionServices: {
+          sessionUserResolver: {
+            resolve: async () =>
+              ({
+                id: 'user-1',
+                email: 'member@example.com',
+                canCreateOrganizations: false,
+                organizations: [{ id: ORG, name: 'Test', role, kind: 'standard', projects: [] }],
+              }) as SessionUser,
+          },
+        },
+      });
+    const admin = appFor('ADMIN');
+    const member = appFor('MEMBER');
+    const runnerApi = createTaskRoutes({ store, authResolver: resolverFor(runCapabilities) });
+    const { runner } = await registerRunner(runnerApi, {}, { agent: 'codex' });
+    const settingsPath = `/v1/organizations/${ORG}/agent-providers`;
+    const providerPath = `${settingsPath}/codex`;
+    const disable = json('PATCH', { enabled: false });
+
+    expect((await member.request(providerPath, disable)).status).toBe(403);
+    expect((await admin.request(providerPath, json('PATCH', { enabled: 'false' }))).status).toBe(
+      400,
+    );
+    expect(
+      (await admin.request(`/v1/organizations/${OTHER_ORG}/agent-providers/codex`, disable)).status,
+    ).toBe(403);
+    expect((await admin.request(providerPath, disable)).status).toBe(204);
+    expect(await (await member.request(settingsPath)).json()).toMatchObject({
+      disabledProviders: ['codex'],
+      runners: [expect.objectContaining({ id: runner.id })],
+    });
+    for (const base of [BASE, SECOND_BASE]) {
+      expect(await (await runnerApi.request(`${base}/runners`)).json()).toEqual({ runners: [] });
+      const blocked = await runnerApi.request(
+        `${base}/tasks`,
+        json('POST', { prompt: 'Fix tests', runner_id: runner.id }),
+      );
+      expect(blocked.status).toBe(409);
+    }
+
+    expect((await admin.request(providerPath, json('PATCH', { enabled: true }))).status).toBe(204);
+    expect(await (await runnerApi.request(`${SECOND_BASE}/runners`)).json()).toMatchObject({
+      runners: [expect.objectContaining({ id: runner.id })],
+    });
+  });
+
+  it('updates the current launch settings, returns them with each claim, and pauses dispatch', async () => {
+    let now = 10_000;
+    const store = new MemoryAgentTaskStore();
+    const runnerApi = createTaskRoutes({
+      store,
+      authResolver: resolverFor(runCapabilities),
+      now: () => now,
+    });
+    const admin = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('ADMIN'),
+      sessionServices: organizationSessionServices('ADMIN'),
+      now: () => now,
+    });
+    const member = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('MEMBER'),
+      sessionServices: organizationSessionServices('MEMBER'),
+      now: () => now,
+    });
+    const { runner } = await registerRunner(runnerApi, {}, { agent: 'codex' });
+    const profilePath = `/v1/organizations/${ORG}/runners/${runner.id}/launch-profile`;
+    const runnerPath = `/v1/organizations/${ORG}/runners/${runner.id}`;
+
+    expect(
+      (
+        await member.request(
+          profilePath,
+          json('PUT', {
+            command: '/opt/codex',
+            arguments_text: '--verbose',
+          }),
+        )
+      ).status,
+    ).toBe(403);
+    expect(
+      (
+        await admin.request(
+          profilePath,
+          json('PUT', {
+            command: '/opt/codex',
+            arguments_text: '--model gpt-5',
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    const saved = await admin.request(
+      profilePath,
+      json('PUT', {
+        command: ' /opt/codex ',
+        arguments_text: ' --verbose "two words" ',
+      }),
+    );
+    expect(saved.status).toBe(200);
+    expect(await saved.json()).toMatchObject({
+      runner: {
+        launch_profile: { command: '/opt/codex', arguments: ['--verbose', 'two words'] },
+        latest_check: null,
+      },
+    });
+
+    const firstTask = await createTask(runnerApi, runner.id, 'First profile');
+    const firstClaim = await claimRun(runnerApi, runner.id);
+    expect(firstClaim.runs[0]?.task_id).toBe(firstTask.task.id);
+    expect(firstClaim.runs[0]?.launch_profile).toEqual({
+      command: '/opt/codex',
+      arguments: ['--verbose', 'two words'],
+    });
+    const storedFirstClaim = await store.getRun(PROJECT, firstClaim.runs[0]!.id);
+    expect(storedFirstClaim).not.toHaveProperty('launch_profile');
+
+    now += 100;
+    await admin.request(profilePath, json('PUT', { command: null, arguments_text: '' }));
+    await store.completeRun(PROJECT, runner.id, firstClaim.runs[0]!.id, 1, {}, now);
+    const secondTask = await createTask(runnerApi, runner.id, 'Second profile');
+    const secondClaim = await claimRun(runnerApi, runner.id);
+    expect(secondClaim.runs[0]).toMatchObject({
+      task_id: secondTask.task.id,
+      launch_profile: { command: null, arguments: [] },
+    });
+    expect(await store.getRun(PROJECT, secondClaim.runs[0]!.id)).not.toHaveProperty(
+      'launch_profile',
+    );
+
+    expect(
+      (await member.request(runnerPath, json('PATCH', { accepting_tasks: false }))).status,
+    ).toBe(403);
+    const paused = await admin.request(runnerPath, json('PATCH', { accepting_tasks: false }));
+    expect(paused.status).toBe(200);
+    expect(await paused.json()).toMatchObject({ runner: { accepting_tasks: false } });
+    expect(await (await runnerApi.request(`${BASE}/runners`)).json()).toEqual({ runners: [] });
+    expect(
+      (
+        await runnerApi.request(
+          `${BASE}/tasks`,
+          json('POST', {
+            runner_id: runner.id,
+            prompt: 'Paused',
+          }),
+        )
+      ).status,
+    ).toBe(409);
+    expect(
+      (
+        await runnerApi.request(
+          `/v1/runners/${runner.id}/runs/claim`,
+          json('POST', {
+            max_runs: 1,
+          }),
+        )
+      ).status,
+    ).toBe(409);
+  });
+
+  it('claims and finishes runner checks, reuses only fresh work, and exposes latest_check', async () => {
+    let now = 20_000;
+    const store = new MemoryAgentTaskStore();
+    const runnerApi = createTaskRoutes({
+      store,
+      authResolver: resolverFor(runCapabilities),
+      now: () => now,
+    });
+    const admin = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('ADMIN'),
+      sessionServices: organizationSessionServices('ADMIN'),
+      now: () => now,
+    });
+    const { runner } = await registerRunner(runnerApi, {}, { agent: 'codex' });
+    const checksPath = `/v1/organizations/${ORG}/runners/${runner.id}/checks`;
+    const firstResponse = await admin.request(checksPath, json('POST', {}));
+    const first = (await firstResponse.json()).check;
+    expect(firstResponse.status).toBe(201);
+    expect(first).toMatchObject({ status: 'pending' });
+    expect(first).not.toHaveProperty('launch_profile');
+    const reused = await admin.request(checksPath, json('POST', {}));
+    expect((await reused.json()).check.id).toBe(first.id);
+
+    const heartbeat = await runnerApi.request(
+      `/v1/runners/${runner.id}/heartbeat`,
+      json('POST', {}),
+    );
+    expect(heartbeat.status).toBe(200);
+    expect(await heartbeat.json()).toMatchObject({
+      check: { id: first.id, status: 'running' },
+      next_heartbeat_ms: 1_000,
+    });
+    const result = {
+      checked_command: '/usr/local/bin/codex',
+      agent_version: '2.1.0',
+      models: [{ id: 'fallback', label: 'Fallback', reasoning_efforts: [] }],
+      model_source: 'fallback',
+      model_reason: 'Probe unavailable',
+    };
+    expect(
+      (
+        await runnerApi.request(
+          `/v1/runners/${runner.id}/checks/${first.id}/result`,
+          json('POST', {
+            result,
+            error: 'not-null',
+          }),
+        )
+      ).status,
+    ).toBe(400);
+    const completed = await runnerApi.request(
+      `/v1/runners/${runner.id}/checks/${first.id}/result`,
+      json('POST', {
+        result,
+        error: null,
+      }),
+    );
+    expect(completed.status).toBe(200);
+    expect(await completed.json()).toMatchObject({
+      check: { id: first.id, status: 'completed', result, error: null },
+    });
+    expect(store.runners.get(runner.id)).toMatchObject({
+      agent_version: runner.agent_version,
+      capabilities: runner.capabilities,
+    });
+    expect(
+      (
+        await runnerApi.request(
+          `/v1/runners/${runner.id}/checks/${first.id}/result`,
+          json('POST', {
+            result,
+            error: null,
+          }),
+        )
+      ).status,
+    ).toBe(409);
+
+    const second = (await (await admin.request(checksPath, json('POST', {}))).json()).check;
+    await runnerApi.request(`/v1/runners/${runner.id}/heartbeat`, json('POST', {}));
+    now += 90_001;
+    const replacement = (await (await admin.request(checksPath, json('POST', {}))).json()).check;
+    expect(replacement.id).not.toBe(second.id);
+    expect(replacement.status).toBe('pending');
+    await runnerApi.request(`/v1/runners/${runner.id}/heartbeat`, json('POST', {}));
+    const failed = await runnerApi.request(
+      `/v1/runners/${runner.id}/checks/${replacement.id}/result`,
+      json('POST', {
+        result: null,
+        error: 'CLI did not start',
+      }),
+    );
+    expect(failed.status).toBe(200);
+    expect(await failed.json()).toMatchObject({
+      check: { id: replacement.id, status: 'failed', result: null, error: 'CLI did not start' },
+    });
+    expect(
+      await (await admin.request(`/v1/organizations/${ORG}/agent-providers`)).json(),
+    ).toMatchObject({
+      runners: [{ id: runner.id, latest_check: { id: replacement.id, status: 'failed' } }],
+    });
+  });
+
+  it('disconnects a device across runners and credentials and prevents stale heartbeat revival', async () => {
+    const store = new MemoryAgentTaskStore();
+    const runnerApi = createTaskRoutes({ store, authResolver: resolverFor(runCapabilities) });
+    const { runner } = await registerRunner(
+      runnerApi,
+      {},
+      { agent: 'codex', agent_credential_key_id: 'agent-codex' },
+    );
+    await registerRunner(runnerApi, {}, { agent: 'claude-code' });
+    const keys = projectApiKeysForDisconnect();
+    const admin = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('ADMIN'),
+      sessionServices: organizationSessionServices('ADMIN', keys.service),
+    });
+    const member = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('MEMBER'),
+      sessionServices: organizationSessionServices('MEMBER', keys.service),
+    });
+    const missingKeys = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('ADMIN'),
+      sessionServices: organizationSessionServices('ADMIN'),
+    });
+    const path = `/v1/organizations/${ORG}/agent-devices/device-1`;
+
+    expect((await member.request(path, { method: 'DELETE' })).status).toBe(403);
+    expect((await missingKeys.request(path, { method: 'DELETE' })).status).toBe(503);
+    expect(store.runners.size).toBe(2);
+    expect((await admin.request(path, { method: 'DELETE' })).status).toBe(204);
+    expect(keys.store.revokeAgentDevice).toHaveBeenCalledExactlyOnceWith({
+      organizationId: ORG,
+      deviceId: 'device-1',
+      runnerCredentialKeyIds: ['key-test', 'agent-codex'],
+    });
+    expect(store.runners.get(runner.id)).toMatchObject({
+      disconnected_at: expect.any(Number),
+      status: 'offline',
+    });
+    expect(
+      (await runnerApi.request(`/v1/runners/${runner.id}/heartbeat`, json('POST', {}))).status,
+    ).toBe(404);
+    expect(await (await runnerApi.request(`${BASE}/runners`)).json()).toEqual({ runners: [] });
+    expect(
+      (
+        await runnerApi.request(
+          `${BASE}/tasks`,
+          json('POST', {
+            runner_id: runner.id,
+            prompt: 'Disconnected',
+          }),
+        )
+      ).status,
+    ).toBe(404);
+    expect((await admin.request(path, { method: 'DELETE' })).status).toBe(404);
+  });
+
+  it('retries runner and agent credential revocation after a partial disconnect failure', async () => {
+    const store = new MemoryAgentTaskStore();
+    const runnerApi = createTaskRoutes({ store, authResolver: resolverFor(runCapabilities) });
+    await registerRunner(runnerApi, {}, { agent_credential_key_id: 'agent-key' });
+    const revokeAgentDevice = vi
+      .fn<ProjectApiKeyStore['revokeAgentDevice']>()
+      .mockRejectedValueOnce(new Error('revoke failed after disconnect'))
+      .mockResolvedValueOnce({ revokedKeyIds: ['key-test', 'agent-key'] })
+      .mockResolvedValue(null);
+    const keys = projectApiKeysForDisconnect(revokeAgentDevice);
+    const admin = createTaskRoutes({
+      store,
+      authResolver: userResolverFor('ADMIN'),
+      sessionServices: organizationSessionServices('ADMIN', keys.service),
+    });
+    const path = `/v1/organizations/${ORG}/agent-devices/device-1`;
+
+    expect((await admin.request(path, { method: 'DELETE' })).status).toBe(500);
+    expect((await admin.request(path, { method: 'DELETE' })).status).toBe(204);
+    expect((await admin.request(path, { method: 'DELETE' })).status).toBe(404);
+    expect(revokeAgentDevice).toHaveBeenCalledTimes(3);
+    for (const call of revokeAgentDevice.mock.calls) {
+      expect(call[0]).toEqual({
+        organizationId: ORG,
+        deviceId: 'device-1',
+        runnerCredentialKeyIds: ['key-test', 'agent-key'],
+      });
+    }
+  });
+
   it('lets a teammate dispatch without folders and lets an admin bind folders for later tasks', async () => {
     const store = new MemoryAgentTaskStore();
     const runnerApi = createTaskRoutes({ store, authResolver: resolverFor(runCapabilities) });
@@ -1067,7 +1875,7 @@ describe('agent task routes', () => {
     expect(
       await (
         await runnerApi.request(
-          `${BASE}/runners/${runner.id}/runs/claim`,
+          `/v1/runners/${runner.id}/runs/claim`,
           json('POST', { max_runs: 1 }),
         )
       ).json(),
@@ -1210,6 +2018,8 @@ describe('agent task routes', () => {
     expect(messageBody.messages.map((message) => message.seq)).toEqual([1, 2]);
     expect(messageBody.messages.every((message) => message.run_id === runId)).toBe(true);
 
+    const accepted = await app.request(`${BASE}/tasks/${taskView.id}/accept`, json('POST', {}));
+    expect(accepted.status).toBe(200);
     const events = await app.request(`${BASE}/tasks/${taskView.id}/events`);
     expect(events.status).toBe(200);
     expect(events.headers.get('content-type')).toContain('text/event-stream');
@@ -1959,9 +2769,10 @@ describe('agent task routes', () => {
       .latest_run;
     expect(latest.resume_agent_session_id).toBeNull();
     expect(latest.prompt).toContain('Team comment: Audience: enterprise admins.');
+    expect(latest.prompt).toContain('claude reply: Draft ready');
     expect(latest.prompt).toContain('Requested changes: Add a one-page summary.');
     expect(latest.prompt).toContain(
-      'The previous agent session did not continue, so the full task history is included above.',
+      'You are starting a new agent session. Use the task context provided here.',
     );
   });
 
@@ -2132,7 +2943,7 @@ describe('agent task routes', () => {
     const store = new MemoryAgentTaskStore();
     const app = await createApp(store);
     const { runner } = await registerRunner(app);
-    await store.markRunnerOffline(PROJECT, runner.id, 10_000);
+    await store.markRunnerOffline(ORG, runner.id, 10_000);
 
     const waiting = await createTask(app, runner.id, 'Offline task');
     expect(waiting.task).toMatchObject({
@@ -2145,7 +2956,7 @@ describe('agent task routes', () => {
     });
     expect((await claimRun(app, runner.id)).runs).toEqual([]);
 
-    await app.request(`${BASE}/runners/${runner.id}/heartbeat`, { method: 'POST' });
+    await app.request(`/v1/runners/${runner.id}/heartbeat`, { method: 'POST' });
     const claimedWaiting = (await claimRun(app, runner.id)).runs;
     expect(claimedWaiting).toHaveLength(1);
     expect(
@@ -2187,7 +2998,7 @@ describe('agent task routes', () => {
       cancel_requested_at: 10_000,
     });
 
-    const heartbeat = await app.request(`${BASE}/runners/${runner.id}/heartbeat`, {
+    const heartbeat = await app.request(`/v1/runners/${runner.id}/heartbeat`, {
       method: 'POST',
     });
     expect(await heartbeat.json()).toMatchObject({
@@ -2213,7 +3024,7 @@ describe('agent task routes', () => {
     const store = new MemoryAgentTaskStore();
     const readOnlyApp = await createApp(store, ['tasks:read']);
 
-    const register = await readOnlyApp.request(`${BASE}/runners/register`, {
+    const register = await readOnlyApp.request(`/v1/runners/register`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ device_id: 'device-1', device_name: 'mac', agent: 'claude' }),
@@ -2227,7 +3038,7 @@ describe('agent task routes', () => {
   it('rejects claim for an unknown runner', async () => {
     const store = new MemoryAgentTaskStore();
     const app = await createApp(store);
-    const response = await app.request(`${BASE}/runners/atrt_missing/runs/claim`, {
+    const response = await app.request(`/v1/runners/atrt_missing/runs/claim`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ max_runs: 1 }),
@@ -2235,16 +3046,511 @@ describe('agent task routes', () => {
     expect(response.status).toBe(404);
   });
 
+  it('runs two projects on one runner while isolating a different organization', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    store.runners.get(runner.id)!.max_concurrent_tasks = 2;
+    const otherOrgApp = createTaskRoutes({
+      store,
+      authResolver: resolverFor(runCapabilities, OTHER_ORG),
+      now: () => 10_000,
+      sleep: async () => undefined,
+    });
+    const { runner: otherRunner } = await registerRunner(otherOrgApp);
+
+    const first = await createTask(app, runner.id, 'First project task');
+    const secondResponse = await app.request(
+      `${SECOND_BASE}/tasks`,
+      json('POST', { runner_id: runner.id, prompt: 'Second project task' }),
+    );
+    expect(secondResponse.status).toBe(201);
+    const second = (await secondResponse.json()) as {
+      task: AgentTask & { latest_run: AgentTaskRun | null };
+    };
+
+    expect((await claimRun(otherOrgApp, otherRunner.id)).runs).toEqual([]);
+    const crossOrgClaim = await otherOrgApp.request(
+      `/v1/runners/${runner.id}/runs/claim`,
+      json('POST', { max_runs: 1 }),
+    );
+    expect(crossOrgClaim.status).toBe(404);
+
+    const claimedProjects = new Map<string, AgentTaskRunClaim>();
+    for (let index = 0; index < 2; index += 1) {
+      const claim = await claimRun(app, runner.id);
+      expect(claim.runs).toHaveLength(1);
+      const run = claim.runs[0]!;
+      expect([PROJECT, SECOND_PROJECT]).toContain(run.project_id);
+      expect(claimedProjects.has(run.project_id)).toBe(false);
+      claimedProjects.set(run.project_id, run);
+      const projectBase = `/v1/projects/${run.project_id}`;
+      const started = await app.request(
+        `${projectBase}/runners/${runner.id}/runs/${run.id}/start`,
+        runPost(),
+      );
+      expect(started.status).toBe(200);
+    }
+    expect([...claimedProjects.keys()].sort()).toEqual([PROJECT, SECOND_PROJECT].sort());
+    for (const [projectId, run] of claimedProjects) {
+      const completed = await app.request(
+        `/v1/projects/${projectId}/runners/${runner.id}/runs/${run.id}/complete`,
+        runPost({ result: { text: 'Done' } }),
+      );
+      expect(completed.status).toBe(200);
+    }
+    expect(claimedProjects.get(PROJECT)?.task_id).toBe(first.task.id);
+    expect(claimedProjects.get(SECOND_PROJECT)?.task_id).toBe(second.task.id);
+    expect(await (await app.request(`${BASE}/tasks/${first.task.id}`)).json()).toMatchObject({
+      task: { stage: 'review' },
+    });
+    expect(
+      await (await app.request(`${SECOND_BASE}/tasks/${second.task.id}`)).json(),
+    ).toMatchObject({ task: { stage: 'review' } });
+  });
+
+  it('queues follow-ups while a run is active and starts the next run when it completes', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Initial task');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    expect(
+      (await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost()))
+        .status,
+    ).toBe(200);
+
+    const firstQueued = await app.request(
+      `${BASE}/tasks/${task.id}/queued-follow-ups`,
+      json('POST', { text: 'Also update the docs' }),
+    );
+    expect(firstQueued.status).toBe(201);
+    const firstBody = (await firstQueued.json()) as {
+      task: AgentTask & { queued_follow_ups: AgentTaskQueuedFollowUp[] };
+    };
+    expect(firstBody.task.queued_follow_ups).toHaveLength(1);
+    const followUpId = firstBody.task.queued_follow_ups[0]!.id;
+    expect(firstBody.task.queued_follow_ups[0]).toMatchObject({
+      body: 'Also update the docs',
+      author_type: 'api_key',
+      author_id: 'key-test',
+    });
+
+    const patched = await app.request(
+      `${BASE}/tasks/${task.id}/queued-follow-ups/${followUpId}`,
+      json('PATCH', { text: 'Also update the README' }),
+    );
+    expect(patched.status).toBe(200);
+    expect(await patched.json()).toMatchObject({
+      task: {
+        queued_follow_ups: [{ id: followUpId, body: 'Also update the README' }],
+      },
+    });
+
+    const completed = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      runPost({ result: { text: 'First run done', agent_session_id: 'sess-1' } }),
+    );
+    expect(completed.status).toBe(200);
+
+    const detail = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
+      task: AgentTaskView;
+    };
+    expect(detail.task.stage).toBe('queued');
+    expect(detail.task.queued_follow_ups).toEqual([]);
+    expect(detail.task.latest_run?.id).not.toBe(firstRun.id);
+    expect(detail.task.latest_run?.prompt).toContain('Also update the README');
+    expect(detail.task.latest_run?.status).toBe('queued');
+
+    const thread = (await (await app.request(`${BASE}/tasks/${task.id}/thread`)).json()) as {
+      comments: AgentTaskComment[];
+    };
+    expect(thread.comments).toHaveLength(1);
+    expect(thread.comments[0]).toMatchObject({ kind: 'comment', body: 'Also update the README' });
+
+    const nextClaim = await claimRun(app, runner.id);
+    expect(nextClaim.runs[0]?.task_id).toBe(task.id);
+    expect(nextClaim.runs[0]?.id).toBe(detail.task.latest_run?.id);
+  });
+
+  it('hands the task to a queued agent and resumes the original agent with the intervening context', async () => {
+    const app = await createApp(new MemoryAgentTaskStore());
+    const { runner: first } = await registerRunner(app, { session_resume: true });
+    const { runner: second } = await registerRunner(
+      app,
+      {
+        models: [{ id: 'codex-model', label: 'Codex model', reasoning_efforts: ['high'] }],
+        session_resume: true,
+      },
+      { agent: 'codex' },
+    );
+    const { runner: remote } = await registerRunner(app, {}, { device_id: 'device-2' });
+    const { task } = await createTask(app, first.id, 'Remember this greeting: hi.');
+    const taskPath = `${BASE}/tasks/${task.id}`;
+    const firstRun = (await claimRun(app, first.id)).runs[0]!;
+    const firstPath = `${BASE}/runners/${first.id}/runs/${firstRun.id}`;
+    expect((await app.request(`${firstPath}/start`, runPost())).status).toBe(200);
+    const wrongDevice = await app.request(
+      `${taskPath}/queued-follow-ups`,
+      json('POST', {
+        text: 'Continue remotely',
+        runner_id: remote.id,
+      }),
+    );
+    expect(wrongDevice.status).toBe(409);
+    const wrongModel = await app.request(
+      `${taskPath}/queued-follow-ups`,
+      json('POST', {
+        text: 'Continue with an unavailable model',
+        runner_id: second.id,
+        model: 'sonnet',
+      }),
+    );
+    expect(wrongModel.status).toBe(400);
+    const secondSelection = {
+      runner_id: second.id,
+      model: 'codex-model',
+      reasoning_effort: 'high',
+    };
+    const queued = await app.request(
+      `${taskPath}/queued-follow-ups`,
+      json('POST', {
+        text: 'What did I just say?',
+        ...secondSelection,
+      }),
+    );
+    expect(queued.status).toBe(201);
+    expect(await queued.json()).toMatchObject({
+      task: {
+        latest_run: { id: firstRun.id, status: 'running' },
+        queued_follow_ups: [{ selection: secondSelection }],
+      },
+    });
+    expect(
+      (
+        await app.request(
+          `${firstPath}/messages`,
+          runPost({
+            messages: [
+              { seq: 1, kind: 'text', payload: { text: 'Hi! Happy to help.' } },
+              { seq: 2, kind: 'thinking', payload: { text: 'Private reasoning' } },
+              { seq: 3, kind: 'tool_result', payload: { text: 'Raw tool output' } },
+            ],
+          }),
+        )
+      ).status,
+    ).toBe(200);
+    expect(
+      (
+        await app.request(
+          `${firstPath}/complete`,
+          runPost({
+            result: {
+              agent_session_id: 'claude-native',
+              base_commit: 'a'.repeat(40),
+              head_commit: 'b'.repeat(40),
+            },
+          }),
+        )
+      ).status,
+    ).toBe(200);
+
+    expect((await claimRun(app, first.id)).runs).toEqual([]);
+    const secondRun = (await claimRun(app, second.id)).runs[0]!;
+    expect(secondRun).toMatchObject({
+      task_id: task.id,
+      agent: 'codex',
+      ...secondSelection,
+      resume_agent_session_id: null,
+    });
+    expect(secondRun.prompt).toContain('Remember this greeting: hi.');
+    expect(secondRun.prompt).toContain('claude reply: Hi! Happy to help.');
+    expect(secondRun.prompt).toContain('Last confirmed progress: commit bbbbbbbbbbbb.');
+    expect(secondRun.prompt).toContain('Current request:\n- Team comment: What did I just say?');
+    expect(secondRun.prompt).not.toMatch(/Private reasoning|Raw tool output/);
+    const secondPath = `${BASE}/runners/${second.id}/runs/${secondRun.id}`;
+    expect((await app.request(`${secondPath}/start`, runPost())).status).toBe(200);
+    expect(
+      (
+        await app.request(
+          `${secondPath}/complete`,
+          runPost({
+            result: { text: 'You said hi.', agent_session_id: 'codex-native' },
+          }),
+        )
+      ).status,
+    ).toBe(200);
+
+    const form = new FormData();
+    form.set('feedback', 'Expand on that.');
+    form.set('runner_id', first.id);
+    const response = await app.request(`${taskPath}/request-changes`, {
+      method: 'POST',
+      body: form,
+    });
+    expect(response.status).toBe(200);
+    const returned = (await claimRun(app, first.id)).runs[0]!;
+    expect(returned).toMatchObject({
+      task_id: task.id,
+      agent: 'claude',
+      resume_agent_session_id: 'claude-native',
+    });
+    expect(returned.prompt).toContain('codex reply: You said hi.');
+    expect(returned.prompt).toContain('Current request:\n- Requested changes: Expand on that.');
+    expect(returned.prompt).not.toContain('Hi! Happy to help.');
+  });
+
+  it('edits, removes, and starts queued follow-ups and blocks accepting with a pending queue', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Queue behavior');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
+
+    const created = (await (
+      await app.request(
+        `${BASE}/tasks/${task.id}/queued-follow-ups`,
+        json('POST', { text: 'First queued follow-up' }),
+      )
+    ).json()) as { task: AgentTask & { queued_follow_ups: AgentTaskQueuedFollowUp[] } };
+    const firstId = created.task.queued_follow_ups[0]!.id;
+    await app.request(
+      `${BASE}/tasks/${task.id}/queued-follow-ups`,
+      json('POST', { text: 'Second queued follow-up' }),
+    );
+
+    const removed = await app.request(`${BASE}/tasks/${task.id}/queued-follow-ups/${firstId}`, {
+      method: 'DELETE',
+    });
+    expect(removed.status).toBe(200);
+    expect(await removed.json()).toMatchObject({
+      task: { queued_follow_ups: [{ body: 'Second queued follow-up' }] },
+    });
+    expect(
+      (
+        await app.request(`${BASE}/tasks/${task.id}/queued-follow-ups/${firstId}`, {
+          method: 'DELETE',
+        })
+      ).status,
+    ).toBe(404);
+
+    const failed = await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/fail`,
+      runPost({ failure_reason: 'agent_error', error: 'Stopped' }),
+    );
+    expect(failed.status).toBe(200);
+    const afterFail = (await (await app.request(`${BASE}/tasks/${task.id}`)).json()) as {
+      task: AgentTaskView;
+    };
+    expect(afterFail.task.stage).toBe('needs_input');
+    expect(afterFail.task.queued_follow_ups).toHaveLength(1);
+
+    const remainingId = afterFail.task.queued_follow_ups[0]!.id;
+    const ranNow = await app.request(
+      `${BASE}/tasks/${task.id}/queued-follow-ups/${remainingId}/run`,
+      json('POST', {}),
+    );
+    expect(ranNow.status).toBe(200);
+    const ranBody = (await ranNow.json()) as { task: AgentTaskView };
+    expect(ranBody.task.stage).toBe('queued');
+    expect(ranBody.task.queued_follow_ups).toEqual([]);
+    expect(ranBody.task.latest_run?.prompt).toContain('Second queued follow-up');
+
+    // An item inserted directly while the task idles in review blocks accept.
+    const secondRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, runPost());
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${secondRun.id}/complete`,
+      runPost({ result: { text: 'Done' } }),
+    );
+    await store.addQueuedFollowUp({
+      projectId: PROJECT,
+      taskId: task.id,
+      authorType: 'user',
+      authorId: 'user-1',
+      body: 'Leftover queue',
+      now: 10_000,
+    });
+    const blockedAccept = await app.request(`${BASE}/tasks/${task.id}/accept`, json('POST', {}));
+    expect(blockedAccept.status).toBe(409);
+    expect((await blockedAccept.json()) as unknown).toMatchObject({
+      error: { code: 'TASK_HAS_QUEUED_FOLLOW_UPS' },
+    });
+    expect(
+      (
+        await app.request(
+          `${BASE}/tasks/${task.id}/queued-follow-ups`,
+          json('POST', { text: 'Late' }),
+        )
+      ).status,
+    ).toBe(409);
+  });
+
+  it('continues accepted and canceled tasks with a new run', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Closed task');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      runPost({ result: { text: 'Done' } }),
+    );
+    expect((await app.request(`${BASE}/tasks/${task.id}/accept`, json('POST', {}))).status).toBe(
+      200,
+    );
+
+    const continued = await app.request(
+      `${BASE}/tasks/${task.id}/continue`,
+      json('POST', { note: 'One more pass' }),
+    );
+    expect(continued.status).toBe(200);
+    expect(await continued.json()).toMatchObject({
+      task: {
+        stage: 'queued',
+        accepted_at: null,
+        accepted_by_type: null,
+        accepted_by_id: null,
+        latest_run: { prompt: expect.stringContaining('One more pass') },
+      },
+    });
+
+    const { task: canceledTask } = await createTask(app, runner.id, 'Cancel me');
+    await app.request(`${BASE}/tasks/${canceledTask.id}/cancel`, json('POST', {}));
+    const reopened = await app.request(
+      `${BASE}/tasks/${canceledTask.id}/continue`,
+      json('POST', {}),
+    );
+    expect(reopened.status).toBe(200);
+    expect(await reopened.json()).toMatchObject({ task: { stage: 'queued' } });
+  });
+
+  it('searches prompts, comments, and answers and paginates with an opaque cursor', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    const { task: first } = await createTask(app, runner.id, 'Fix login redirect');
+    const { task: second } = await createTask(app, runner.id, 'Update docs');
+    const { task: third } = await createTask(app, runner.id, 'Refactor billing');
+    await app.request(
+      `${BASE}/tasks/${second.id}/comments`,
+      json('POST', { body: 'Mention the OAuth callback' }),
+    );
+
+    const pageOne = await app.request(`${BASE}/tasks?limit=2`);
+    expect(pageOne.status).toBe(200);
+    const pageOneBody = (await pageOne.json()) as {
+      tasks: AgentTask[];
+      next_cursor: string | null;
+    };
+    expect(pageOneBody.tasks).toHaveLength(2);
+    expect(pageOneBody.next_cursor).toBeTruthy();
+    const pageTwo = await app.request(
+      `${BASE}/tasks?limit=2&cursor=${encodeURIComponent(pageOneBody.next_cursor!)}`,
+    );
+    const pageTwoBody = (await pageTwo.json()) as {
+      tasks: AgentTask[];
+      next_cursor: string | null;
+    };
+    expect(pageTwoBody.next_cursor).toBeNull();
+    expect([...pageOneBody.tasks, ...pageTwoBody.tasks].map((task) => task.id).sort()).toEqual(
+      [first.id, second.id, third.id].sort(),
+    );
+
+    const promptSearch = (await (
+      await app.request(`${BASE}/tasks?query=${encodeURIComponent('billing')}`)
+    ).json()) as { tasks: AgentTask[] };
+    expect(promptSearch.tasks.map((task) => task.id)).toEqual([third.id]);
+
+    const commentSearch = (await (
+      await app.request(`${BASE}/tasks?query=${encodeURIComponent('oauth callback')}`)
+    ).json()) as { tasks: AgentTask[] };
+    expect(commentSearch.tasks.map((task) => task.id)).toEqual([second.id]);
+
+    expect((await app.request(`${BASE}/tasks?cursor=not-a-cursor`)).status).toBe(400);
+    expect(
+      (await app.request(`${BASE}/tasks?query=${encodeURIComponent('x'.repeat(201))}`)).status,
+    ).toBe(400);
+  });
+
+  it('returns messages across every run for the continuous timeline', async () => {
+    const store = new MemoryAgentTaskStore();
+    const app = await createApp(store);
+    const { runner } = await registerRunner(app);
+    const { task } = await createTask(app, runner.id, 'Timeline task');
+    const firstRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/start`, runPost());
+    await app.request(`${BASE}/runners/${runner.id}/runs/${firstRun.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        attempt: 1,
+        messages: [
+          { seq: 1, kind: 'text', payload: { text: 'Run one first' } },
+          { seq: 2, kind: 'text', payload: { text: 'Run one second' } },
+        ],
+      }),
+    });
+    await app.request(
+      `${BASE}/runners/${runner.id}/runs/${firstRun.id}/complete`,
+      runPost({ result: { text: 'Run one done' } }),
+    );
+    const changes = await app.request(
+      `${BASE}/tasks/${task.id}/request-changes`,
+      json('POST', { feedback: 'Try again' }),
+    );
+    expect(changes.status).toBe(200);
+    const secondRun = (await claimRun(app, runner.id)).runs[0]!;
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/start`, runPost());
+    await app.request(`${BASE}/runners/${runner.id}/runs/${secondRun.id}/messages`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({
+        attempt: 1,
+        messages: [{ seq: 1, kind: 'text', payload: { text: 'Run two first' } }],
+      }),
+    });
+
+    const all = await app.request(`${BASE}/tasks/${task.id}/messages?all_runs=true`);
+    expect(all.status).toBe(200);
+    const allBody = (await all.json()) as { messages: AgentTaskMessage[] };
+    expect(allBody.messages.map((message) => `${message.run_id}:${message.seq}`)).toEqual([
+      `${firstRun.id}:1`,
+      `${firstRun.id}:2`,
+      `${secondRun.id}:1`,
+    ]);
+    const limited = await app.request(`${BASE}/tasks/${task.id}/messages?all_runs=true&limit=2`);
+    expect(
+      ((await limited.json()) as { messages: AgentTaskMessage[] }).messages.map(
+        (m) => m.payload['text'],
+      ),
+    ).toEqual(['Run one second', 'Run two first']);
+    expect(
+      (await app.request(`${BASE}/tasks/${task.id}/messages?all_runs=true&run_id=${firstRun.id}`))
+        .status,
+    ).toBe(400);
+  });
+
   it('exposes liveness through taskRunnerView', () => {
     const runner: TaskRunner = {
       id: 'atrt_1',
-      project_id: PROJECT,
+      organization_id: ORG,
       device_id: 'device-1',
       device_name: 'mac',
       agent: 'claude',
       agent_version: null,
       status: 'online',
-      capabilities: { models: [] },
+      capabilities: {
+        models: [],
+        model_discovery: { source: 'fallback', reason: 'Not supported.' },
+      },
+      accepting_tasks: true,
+      launch_profile: { command: null, arguments: [] },
+      credential_key_id: 'key-test',
+      agent_credential_key_id: 'key-test',
+      disconnected_at: null,
       max_concurrent_tasks: 1,
       wake_seq: 0,
       last_seen_at: 1_000,

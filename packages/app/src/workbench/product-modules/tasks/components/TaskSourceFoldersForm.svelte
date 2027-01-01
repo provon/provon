@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { untrack } from 'svelte';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
   import X from '@lucide/svelte/icons/x';
@@ -10,7 +9,6 @@
   } from '@provon/tasks/tasks';
   import { updateTaskSourceFolders } from '$lib/api/tasks';
   import { apiClient } from '$lib/api/browser-client';
-  import { Badge } from '$lib/components/ui/badge';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import { Spinner } from '$lib/components/ui/spinner';
@@ -31,37 +29,29 @@
   const desktopHost = getDesktopHost();
   const canPickFolders = typeof desktopHost?.sourceFolders?.pick === 'function';
 
-  let folders = $state<TaskSourceFolder[]>(
-    untrack(() => savedFolders.map((folder) => ({ ...folder }))),
-  );
-  const atLimit = $derived(folders.length >= MAX_TASK_SOURCE_FOLDERS);
+  let selectedPath = $state('');
   let addingPath = $state(false);
   let pathDraft = $state('');
   let saving = $state(false);
   let error = $state<string | null>(null);
 
-  function appendPaths(paths: readonly string[]): void {
-    const next = folders.map((folder) => ({ ...folder }));
-    const seen = new Set(next.map((folder) => folder.path));
-    for (const raw of paths) {
-      if (next.length >= MAX_TASK_SOURCE_FOLDERS) break;
-      const path = raw.trim();
-      if (!path || seen.has(path)) continue;
-      seen.add(path);
-      next.push({ path, primary: next.length === 0 });
-    }
-    folders = next;
-  }
+  const workspaceName = $derived(selectedPath ? taskSourceFolderLabel(selectedPath) : '');
+  const existingFolder = $derived(
+    savedFolders.find((folder) => folder.path === selectedPath) ?? null,
+  );
+  const atLimit = $derived(savedFolders.length >= MAX_TASK_SOURCE_FOLDERS && !existingFolder);
 
   async function addFolder(): Promise<void> {
     error = null;
     if (!canPickFolders) {
+      pathDraft = selectedPath;
       addingPath = true;
       return;
     }
     try {
       const picked = await desktopHost!.sourceFolders!.pick();
-      appendPaths(picked);
+      const path = picked[0]?.trim() ?? '';
+      if (path) selectedPath = path;
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not open the folder picker.';
     }
@@ -70,139 +60,133 @@
   function addTypedPath(): void {
     const path = pathDraft.trim();
     if (!path) return;
-    appendPaths([path]);
+    selectedPath = path;
     pathDraft = '';
     addingPath = false;
   }
 
-  function removeFolder(index: number): void {
-    const next = folders
-      .filter((_, candidate) => candidate !== index)
-      .map((folder) => ({ ...folder }));
-    if (next.length > 0 && !next.some((folder) => folder.primary)) {
-      next[0]!.primary = true;
-    }
-    folders = next;
-  }
-
-  function makePrimary(index: number): void {
-    folders = folders.map((folder, candidate) => ({
-      ...folder,
-      primary: candidate === index,
-    }));
+  function clearFolder(): void {
+    selectedPath = '';
+    pathDraft = '';
+    addingPath = false;
+    error = null;
   }
 
   async function save(): Promise<void> {
-    if (saving || folders.length === 0) return;
+    if (saving || !selectedPath || atLimit) return;
     saving = true;
     error = null;
+    const folders = [
+      ...savedFolders
+        .filter((folder) => folder.path !== selectedPath)
+        .map((folder) => ({ ...folder, primary: false })),
+      { path: selectedPath, primary: true },
+    ];
     try {
       await updateTaskSourceFolders(apiClient.withProject(projectId), deviceId, folders);
       await onSaved();
     } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not save the project folders.';
+      error = cause instanceof Error ? cause.message : 'Could not create the workspace.';
     } finally {
       saving = false;
     }
   }
 </script>
 
-<div class="flex flex-col gap-3">
-  <span class="text-body font-medium text-foreground">Working folders</span>
+<div class="mt-7 flex flex-col gap-6">
+  <div class="flex flex-col gap-2.5">
+    <label for="new-workspace-name" class="text-body font-medium text-foreground">
+      Workspace name
+    </label>
+    <div class="relative">
+      <Folder
+        class="pointer-events-none absolute top-1/2 left-4 size-4.5 -translate-y-1/2 text-muted-foreground"
+        aria-hidden="true"
+      />
+      <Input
+        id="new-workspace-name"
+        value={workspaceName}
+        readonly
+        placeholder="Select a source folder"
+        class="h-12 rounded-xl border-border pl-11 text-subhead shadow-none"
+      />
+    </div>
+  </div>
 
-  <div class="overflow-hidden rounded-lg border border-border bg-card">
-    {#each folders as folder, index (folder.path)}
-      <div class="flex items-center gap-2 border-b border-border px-3 py-2 last:border-b-0">
-        <Folder class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-        <div class="min-w-0 flex-1">
-          <p class="m-0 truncate text-label font-medium text-foreground">
-            {taskSourceFolderLabel(folder.path)}
-          </p>
-          <p class="m-0 truncate text-caption text-muted-foreground" title={folder.path}>
-            {folder.path}
-          </p>
-        </div>
-        {#if folder.primary}
-          <Badge variant="secondary" class="shrink-0 font-normal">Primary</Badge>
-        {:else}
-          <Button
-            type="button"
-            variant="ghost"
-            size="sm"
-            class="shrink-0"
-            onclick={() => makePrimary(index)}
-          >
-            Make primary
-          </Button>
-        {/if}
-        <button
-          type="button"
-          class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-          aria-label={`Remove ${folder.path}`}
-          onclick={() => removeFolder(index)}
-        >
-          <X class="size-3.5" aria-hidden="true" />
-        </button>
-      </div>
-    {/each}
-    {#if addingPath}
-      <div
-        class="flex items-center gap-2 px-3 py-2 {folders.length > 0 ? 'border-t border-border' : ''}"
-      >
+  <div class="flex flex-col gap-2.5">
+    <span class="text-body font-medium text-foreground">Source folder</span>
+    <div
+      class="flex min-h-36 flex-col items-center justify-center gap-3 rounded-xl border border-border/70 bg-card p-4"
+    >
+      {#if addingPath}
         <Input
           bind:value={pathDraft}
           placeholder="/path/to/folder"
-          aria-label="Folder path"
+          aria-label="Workspace folder path"
           maxlength={1024}
+          class="h-10"
           onkeydown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
             addTypedPath();
           }}
         />
-        <Button
-          type="button"
-          variant="outline"
-          size="sm"
-          disabled={!pathDraft.trim()}
-          onclick={addTypedPath}
-        >
-          Add
-        </Button>
-      </div>
-    {:else if folders.length === 0}
-      <button
+      {:else if selectedPath}
+        <div class="flex w-full min-w-0 items-center gap-3 rounded-lg bg-muted/50 px-3 py-2.5">
+          <Folder class="size-4.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+          <div class="min-w-0 flex-1">
+            <p class="m-0 truncate text-label font-medium text-foreground">{workspaceName}</p>
+            <p class="m-0 mt-0.5 truncate text-caption text-muted-foreground" title={selectedPath}>
+              {selectedPath}
+            </p>
+          </div>
+          <button
+            type="button"
+            class="inline-flex size-7 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+            aria-label="Remove source folder"
+            onclick={clearFolder}
+          >
+            <X class="size-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      {:else}
+        <p class="m-0 text-body font-medium text-muted-foreground">Add a folder on this computer</p>
+      {/if}
+      <Button
         type="button"
-        class="flex w-full items-center justify-center gap-2 px-3 py-4 text-label font-medium text-foreground transition-colors hover:bg-muted/40 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={atLimit}
-        onclick={() => void addFolder()}
+        variant="secondary"
+        size="sm"
+        disabled={atLimit || (addingPath && !pathDraft.trim())}
+        onclick={addingPath ? addTypedPath : () => void addFolder()}
       >
         <FolderPlus class="size-4 shrink-0" aria-hidden="true" />
-        <span>{atLimit ? `Up to ${MAX_TASK_SOURCE_FOLDERS} folders` : 'Add folder'}</span>
-      </button>
-    {:else}
-      <button
-        type="button"
-        class="flex w-full items-center gap-2 border-t border-border px-3 py-2 text-left text-label text-muted-foreground transition-colors hover:bg-muted/40 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/40 disabled:cursor-not-allowed disabled:opacity-50"
-        disabled={atLimit}
-        onclick={() => void addFolder()}
-      >
-        <FolderPlus class="size-4 shrink-0" aria-hidden="true" />
-        <span>{atLimit ? `Up to ${MAX_TASK_SOURCE_FOLDERS} folders` : 'Add folder'}</span>
-      </button>
-    {/if}
+        {atLimit
+          ? `Up to ${MAX_TASK_SOURCE_FOLDERS} workspaces`
+          : addingPath
+            ? 'Add'
+            : selectedPath
+              ? 'Change'
+              : 'Add'}
+      </Button>
+    </div>
   </div>
 
   {#if error}
     <p class="m-0 break-words text-label text-destructive" role="alert">{error}</p>
   {/if}
 
-  <div class="flex justify-end">
-    <Button type="submit" disabled={saving || folders.length === 0} onclick={() => void save()}>
+  <div class="flex justify-end pt-1">
+    <Button
+      type="button"
+      class="px-5"
+      aria-busy={saving}
+      disabled={saving || !selectedPath || addingPath || atLimit}
+      onclick={() => void save()}
+    >
       {#if saving}
         <Spinner class="size-3.5" />
       {/if}
-      {saving ? 'Saving…' : 'Save folders'}
+      {existingFolder ? 'Use workspace' : 'Create workspace'}
     </Button>
   </div>
 </div>

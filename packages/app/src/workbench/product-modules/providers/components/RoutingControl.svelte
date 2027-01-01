@@ -35,13 +35,13 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
   import { toast } from 'svelte-sonner';
 
   let {
-    projectId,
+    organizationId,
     gatewaySettings,
     providerCatalog,
     providerKeys,
     open: externalOpen = $bindable(false),
   }: {
-    projectId: string;
+    organizationId: string;
     gatewaySettings: GatewaySettingsRecord | null;
     providerCatalog: GatewayProviderCatalog;
     providerKeys: { keys: GatewayProviderKeyManagementRecord[]; error?: string };
@@ -75,7 +75,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
 
   const providerLabelById = $derived(new Map(providerRows.map((p) => [p.value, p.label])));
 
-  // One project-wide target tree: chat and decision bindings are both listed,
+  // One organization-wide target tree: chat and decision bindings are both listed,
   // each tagged with the endpoint families it can serve. The resolver applies
   // the same capability filter per request.
   const targetOptions = $derived(
@@ -358,7 +358,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
     const payload = rules.flatMap((rule) => serializeRule(rule) ?? []);
     policiesSubmitting = true;
     try {
-      await updateGatewayModelPolicies(apiClient.withProject(projectId), { modelPolicies: payload });
+      await updateGatewayModelPolicies(apiClient.withOrganization(organizationId), { modelPolicies: payload });
       toast.success(payload.length > 0 ? 'Routing rules saved' : 'Routing rules cleared');
       await invalidateAll();
     } catch (error) {
@@ -375,7 +375,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
         enabled: autoRouterEnabled,
         qualityCostTradeoff: autoRouterQualityCostTradeoff,
       };
-      await updateGatewayAutoRouter(apiClient.withProject(projectId), { autoRouter: config });
+      await updateGatewayAutoRouter(apiClient.withOrganization(organizationId), { autoRouter: config });
       savedAutoRouterSignature = autoRouterJson;
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not update Auto Router');

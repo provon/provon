@@ -2,8 +2,8 @@ import { asRecord } from './content.js';
 import type { AgentPreStepDecision, AgentPreStepPayload, Logger } from './dsh-types.js';
 
 /**
- * Per-session delivery cache for server-rendered project context (memories and
- * check rules). On the first `agent/pre-step` of a session the plugin fetches
+ * Per-session delivery cache for server-rendered context (project memories and
+ * guides). On the first `agent/pre-step` of a session the plugin fetches
  * each context block once and freezes it for the session so it sits in the
  * stable system-prompt prefix and preserves prefix caching. Failures are
  * best-effort: a missing context contributes nothing and never blocks a turn.
@@ -13,8 +13,8 @@ export const MEMORY_CONTEXT_NAME = 'provon:memory';
 /** After the built-in working-directory/sandbox/CLI context slots (100–220). */
 export const MEMORY_CONTEXT_ORDER = 300;
 
-export const CHECKS_CONTEXT_NAME = 'provon:checks';
-export const CHECKS_CONTEXT_ORDER = 310;
+export const GUIDES_CONTEXT_NAME = 'provon:guides';
+export const GUIDES_CONTEXT_ORDER = 310;
 
 /** Stable session key shared by the pre-step payload and assembly context. */
 export function preStepSessionId(payload: AgentPreStepPayload | unknown): string | undefined {

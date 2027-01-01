@@ -57,7 +57,7 @@ flowchart LR
 4. Start **one** new container or process with the target image/version against the same data.
 5. Wait for startup migrations to complete.
 6. Verify: `GET /healthz`, sign-in, API-key creation, OTLP ingest, Guard decision and trace
-   visibility, a check rule run, and Connector actions if enabled.
+   visibility, a guides context read, and Connector actions if enabled.
 7. Resume traffic only after all checks pass.
 8. Retain the previous image until the release is accepted.
 

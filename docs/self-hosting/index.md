@@ -1,6 +1,6 @@
 ---
 description: Choose and operate a self-hosted Provon runtime — the Node single-host stack or split Cloudflare Workers — with topology, shared responsibilities, and the production gate.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Self-host Provon
@@ -31,8 +31,10 @@ flowchart TD
 
 ## Two runtimes, one product model
 
-Both runtimes share the same project, API-key, trace, Rule, Check, and Memory semantics. The
-choice changes topology and storage responsibility, not the product model.
+Both runtimes share the same organization, project, API-key, trace, Rule, Check, and Memory
+semantics. Configuration (Rules, Models, Memories, API keys) is organization-owned and shared by
+every project in the organization. The choice changes topology and storage responsibility, not the
+product model.
 
 | Runtime                       | Choose it when                                           | Operational shape                                                                           |
 | ----------------------------- | -------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
@@ -73,8 +75,9 @@ Self-hosting transfers these responsibilities to your team:
 | Integrations | Provider credentials, OAuth apps, callback URLs, outbound allowlists        |
 | Cost         | Compute, storage, telemetry growth, model-provider usage, platform services |
 
-Provon applies project isolation and encrypts stored provider and connector credentials, but it
-cannot choose your infrastructure controls, backup policy, or legal data boundary.
+Provon applies organization and project isolation and encrypts stored provider and connector
+credentials, but it cannot choose your infrastructure controls, backup policy, or legal data
+boundary.
 
 ## Recommended order
 
@@ -111,7 +114,8 @@ For a product walkthrough first, use the [Quickstart](../get-started/quickstart.
 - Metadata, usage aggregates, telemetry, blobs, and runtime state are on durable storage.
 - A backup and restore have been exercised end to end.
 - Payload capture and retention match the data classification.
-- Sign-in, project API keys, OTLP, and check context delivery are verified separately.
+- Sign-in, organization/project-scoped API keys, OTLP, and guides context delivery are verified
+  separately.
 - Queue and background-job failures are monitored and alerted.
 - The previous application version and a rollback procedure are available.
 

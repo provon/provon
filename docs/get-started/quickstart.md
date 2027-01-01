@@ -17,17 +17,19 @@ flowchart LR
 ## Prerequisites
 
 - A Provon project — managed Workbench or a [self-hosted](./install.md) instance.
-- A project API key with `guard:invoke` (the default project key includes it).
+- An API key with `guard:invoke` (the default key includes it). A project-scoped key targets its
+  project; an organization API key reaches every project in the organization and needs a project
+  target on project-attributed routes.
 - For hooks: the `provon` CLI and a local coding agent (Claude Code, Codex, Cursor, OpenCode, dsh, or Pi).
 - A model-provider key only for model-backed checks; the rule below is deterministic and needs none.
 
 ## 1. Create an API key
 
-Onboarding creates a project and shows the key once. If you skipped it, create one under
-**Settings → API keys** and export it:
+Onboarding creates the organization, project, and a default organization API key and shows the key
+once. If you skipped it, create one under **Organization Settings → API keys** and export it:
 
 ```bash
-export PROVON_API_KEY="your_project_api_key"
+export PROVON_API_KEY="your_api_key"
 export PROVON_API_URL="https://api.provon.dev"   # managed origin
 # Local installer: http://127.0.0.1:3000 · source dev split ports: http://127.0.0.1:3001
 ```
@@ -50,8 +52,10 @@ provon hook install --agent claude-code
 ```
 
 Writes a synchronous `PreToolUse` decision hook plus `PostToolUse`/`Stop` evidence capture.
-Configure enforced rules in **Settings → Rules**. See [Agent hooks](../connect/agent-hooks.md)
-for host events, memory injection, and fail modes.
+Interactive installs connect the agent to the organization (browser login stores the organization
+of the default project); a dispatched task supplies the session's project. Configure enforced
+rules in **Organization Settings → Rules**. See
+[Agent hooks](../connect/agent-hooks.md) for host events, memory injection, and fail modes.
 
 </Tab>
 
@@ -134,7 +138,8 @@ verdict, err := client.Guard.Decide(context.Background(), provon.GuardRequest{
 
 ```bash
 dsh plugin --profile web add @provon/dsh
-export PROVON_API_KEY="your_project_api_key"
+export PROVON_API_KEY="your_api_key"
+export PROVON_ORG_ID="your_org_id"
 ```
 
 Restart dsh and run `/provon` to verify. See the [DSH plugin](../connect/dsh.md) guide.
@@ -148,7 +153,7 @@ Full SDK guides: [TypeScript](../connect/typescript-sdk.md),
 
 ## 3. Add one deterministic rule
 
-In **Settings → Rules → Enforce**, enable **Custom policy terms** and set:
+In **Organization Settings → Rules → Enforce**, enable **Custom policy terms** and set:
 
 | Field  | Value          |
 | ------ | -------------- |
@@ -180,22 +185,24 @@ runs record a `provon.guard.tool_call` span (or `provon.guard.match` events) wit
 fired, and the stable conversation id groups multi-turn work. For full transcript evidence from
 your own runtime, upload OTLP spans — see [OpenTelemetry](../tracing/opentelemetry.md).
 
-## 6. Deliver guide rules and memory
+## 6. Deliver guides and memory
 
-- Enable a [guide rule](../checks/rules.md) under **Settings → Rules → Guide**. Enabled rules are
-  injected into agent session context as context or skill; the agent decides which rules fit its
-  current task and checks its own work. `provon check context` prints the same rules.
-- Enable a learn rule (memory extraction) under **Settings → Rules → Learn** to extract durable
-  conventions and preferences. Review them in **Memory**, then inject them into future sessions.
+- Enable a [guide](../guides/configuration.md) under **Organization Settings → Rules → Guide**.
+  Enabled guides are delivered to agent sessions as context or a skill; the agent decides which
+  guides fit its current task and checks its own work. `provon guides context` prints the same
+  guides.
+- Enable a learn rule (memory extraction) under **Organization Settings → Rules → Learn** to
+  extract durable conventions and preferences. Review them in **Organization Settings → Memories**,
+  then inject them into future sessions.
 
-See [Checks](../checks/index.md) and [Memory](../memory/index.md).
+See [Guides](../guides/index.md) and [Memory](../memory/index.md).
 
 ## Success check
 
 <CardGrid columns="2">
   <Card title="Rule blocks" icon="shield-check" desc="Inline test returns blocked; a real run returns deny or an audited would_block."/>
   <Card title="Evidence lands" icon="radar" desc="The task run trace shows the run with the guard decision and a stable conversation id."/>
-  <Card title="Rules reach the agent" icon="stethoscope" desc="Enabled check rules arrive as session context or skill and fit the current task."/>
+  <Card title="Guides reach the agent" icon="stethoscope" desc="Enabled guides arrive as session context or skill and fit the current task."/>
   <Card title="Context persists" icon="database" desc="Settled conversations produce cited memories you can review and inject."/>
 </CardGrid>
 

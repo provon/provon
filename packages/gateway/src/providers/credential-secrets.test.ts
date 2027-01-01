@@ -5,12 +5,12 @@ import {
   maskGatewayCredentialSecret,
 } from './credential-secrets.js';
 describe('encryptGatewayCredential', () => {
-  it('round trips while isolating project, key and credential scope', async () => {
-    const input = { authSecret: 'root-key', projectId: 'project-1', credentialId: 'credential-1' };
+  it('round trips while isolating organization, key and credential scope', async () => {
+    const input = { authSecret: 'root-key', organizationId: 'org-1', credentialId: 'credential-1' };
     const encryptedSecret = await encryptGatewayCredential({ ...input, secret: 'token' });
     await expect(decryptGatewayCredential({ ...input, encryptedSecret })).resolves.toBe('token');
     await expect(
-      decryptGatewayCredential({ ...input, projectId: 'project-2', encryptedSecret }),
+      decryptGatewayCredential({ ...input, organizationId: 'org-2', encryptedSecret }),
     ).rejects.toThrow();
     await expect(
       decryptGatewayCredential({ ...input, authSecret: 'other-key', encryptedSecret }),

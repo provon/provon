@@ -5,7 +5,7 @@ updated: 2026-12-19
 
 # Connect your agent
 
-Pick one integration to start. Every **blocking** path evaluates the same project rules and
+Pick one integration to start. Every **blocking** path evaluates the same organization rules and
 returns `allow`, `deny`, or `ask`; you can add more surfaces later without migrating anything.
 
 ```mermaid
@@ -16,7 +16,7 @@ flowchart TD
   Q -->|"DeepSeek Harness"| D["DSH plugin"]
   Q -->|"Only collect evidence"| O["OpenTelemetry"]
   Q -->|"Let an agent inspect Provon"| M["MCP server"]
-  H --> C["Same project rules + decision contract"]
+  H --> C["Same organization rules + decision contract"]
   S --> C
   D --> C
 ```
@@ -28,12 +28,18 @@ flowchart TD
   <Card title="SDK" icon="plug" href="./sdks.md" desc="TypeScript, Python, and Go SDKs. Guard decisions from your own runtime."/>
   <Card title="DSH plugin" icon="cpu" href="./dsh.md" desc="In-process decisions and one trace per DeepSeek Harness turn."/>
   <Card title="OpenTelemetry" icon="route" href="../tracing/opentelemetry.md" desc="Passive evidence ingestion. Observes, never blocks."/>
-  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, rules, and check context from any MCP client."/>
+  <Card title="MCP server" icon="book-open" href="./mcp-server.md" desc="Read traces, guides context, and guardrails from any MCP client."/>
 </CardGrid>
 
-All blocking paths need a project and a project API key with `guard:invoke` (the default project
-key includes it). The [Workbench onboarding](../get-started/workbench-onboarding.md) generates the
-key and walks through the same choice.
+All blocking paths need an API key — an organization key connecting the whole organization, or a
+project-scoped key restricted to one project — with `guard:invoke` (the default key includes it).
+Connected agents (interactive hooks and the DSH plugin) belong to the organization and can run
+tasks in any project of it; a session's project comes from the dispatched task. SDK callers pass a
+project id or rely on their project-scoped key. **Organization Settings → Agents** shows the
+connected agents and their computers as reported by Provon Desktop. In Provon Desktop, choose
+**Connect agents** to open **Agents on This Computer** and manage the local integrations.
+The [Workbench onboarding](../get-started/workbench-onboarding.md) generates the key and
+walks through the integration choices.
 
 ## Decision guide
 
@@ -58,7 +64,7 @@ key and walks through the same choice.
 
 > [!NOTE]
 > Model-backed checks (semantic policies, content review, decision models) run server-side with the
-> model configured in **Settings → Models**. They execute as part of a guard evaluation and cannot
+> model configured in **Organization Settings → Models**. They execute as part of a guard evaluation and cannot
 > see local tool execution that never enters the envelope. Pair hooks or the SDK with
 > model-backed checks when agents run tools locally.
 
@@ -71,9 +77,9 @@ key and walks through the same choice.
 
 ## Troubleshooting
 
-| Symptom                | Likely cause                                           | Fix                                                             |
-| ---------------------- | ------------------------------------------------------ | --------------------------------------------------------------- |
-| Hook/SDK returns `403` | Key lacks `guard:invoke`, or hook not trusted          | Default-capability key; re-run install; trust the hook.         |
-| Hook denies everything | Broad Block rule or fail `closed` during outage        | Set the rule to Log; check the API origin.                      |
-| SDK timeouts           | Unreachable `baseUrl` or timeout below review deadline | Check network/origin; raise timeout; set an explicit fail mode. |
-| No trace after a run   | Evidence companion missing or wrong project key        | Re-run `provon hook install`; verify the key.                   |
+| Symptom                | Likely cause                                                               | Fix                                                                  |
+| ---------------------- | -------------------------------------------------------------------------- | -------------------------------------------------------------------- |
+| Hook/SDK returns `403` | Key lacks `guard:invoke`, or hook not trusted                              | Default-capability key; re-run install; trust the hook.              |
+| Hook denies everything | Broad Block rule or fail `closed` during outage                            | Set the rule to Log; check the API origin.                           |
+| SDK timeouts           | Unreachable `baseUrl` or timeout below review deadline                     | Check network/origin; raise timeout; set an explicit fail mode.      |
+| No trace after a run   | Evidence companion missing, interactive session (no project), or wrong key | Run a dispatched task; re-run `provon hook install`; verify the key. |

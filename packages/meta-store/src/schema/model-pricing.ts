@@ -1,15 +1,7 @@
 import { sql } from 'drizzle-orm';
-import {
-  check,
-  foreignKey,
-  index,
-  integer,
-  sqliteTable,
-  text,
-  uniqueIndex,
-} from 'drizzle-orm/sqlite-core';
+import { check, index, integer, sqliteTable, text, uniqueIndex } from 'drizzle-orm/sqlite-core';
 import type { ModelPriceDefinitionSource, PricingTierCondition } from '@provon/model-pricing/types';
-import { organizations, projects } from './tenancy.js';
+import { organizations } from './tenancy.js';
 
 export const modelPricingDefinitions = sqliteTable(
   'model_pricing_definitions',
@@ -18,7 +10,6 @@ export const modelPricingDefinitions = sqliteTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    projectId: text('project_id').notNull(),
     providerId: text('provider_id'),
     modelId: text('model_id').notNull(),
     normalizedModelId: text('normalized_model_id').notNull(),
@@ -28,33 +19,27 @@ export const modelPricingDefinitions = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => ({
-    projectProviderIdx: index('idx_model_pricing_definitions_project_provider_id').on(
-      table.projectId,
+    orgProviderIdx: index('idx_model_pricing_definitions_org_provider_id').on(
+      table.orgId,
       table.providerId,
     ),
-    projectModelIdx: index('idx_model_pricing_definitions_project_model_id').on(
-      table.projectId,
+    orgModelIdx: index('idx_model_pricing_definitions_org_model_id').on(
+      table.orgId,
       table.normalizedModelId,
     ),
-    projectBaseUnique: uniqueIndex('idx_model_pricing_definitions_project_base_unique')
-      .on(table.projectId, table.baseModelPriceId)
+    orgBaseUnique: uniqueIndex('idx_model_pricing_definitions_org_base_unique')
+      .on(table.orgId, table.baseModelPriceId)
       .where(sql`${table.baseModelPriceId} IS NOT NULL`),
-    projectProviderModelUnique: uniqueIndex(
-      'idx_model_pricing_definitions_project_provider_model_unique',
-    ).on(table.projectId, table.providerId, table.normalizedModelId),
-    projectOrgFk: foreignKey({
-      columns: [table.projectId, table.orgId],
-      foreignColumns: [projects.id, projects.orgId],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
+    orgProviderModelUnique: uniqueIndex(
+      'idx_model_pricing_definitions_org_provider_model_unique',
+    ).on(table.orgId, table.providerId, table.normalizedModelId),
     sourceCheck: check(
       'model_pricing_definitions_source_check',
-      sql`${table.source} in ('project_override', 'project_custom')`,
+      sql`${table.source} in ('org_override', 'org_custom')`,
     ),
     customProviderCheck: check(
       'model_pricing_definitions_custom_provider_check',
-      sql`${table.source} <> 'project_custom' OR ${table.providerId} IS NOT NULL`,
+      sql`${table.source} <> 'org_custom' OR ${table.providerId} IS NOT NULL`,
     ),
   }),
 );

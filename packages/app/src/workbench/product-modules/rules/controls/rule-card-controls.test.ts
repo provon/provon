@@ -8,7 +8,7 @@ const read = (name: string): string => readFileSync(resolve(here, name), 'utf8')
 
 const catalog = read('../../guardrails/guardrail-rules.ts');
 const config = read('../../guardrails/components/GuardrailRuleConfig.svelte');
-const guideEditor = read('../guide/GuideRuleEditor.svelte');
+const guideEditor = read('../guide/GuideEditor.svelte');
 const tagInput = read('./TagInput.svelte');
 
 describe('rule card control case-by-case wiring', () => {

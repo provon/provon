@@ -25,8 +25,10 @@ describe('Decision playground', () => {
     expect(routeLoad).toContain("endpoint: 'decisions'");
   });
 
-  it('links provider setup to the decision inventory route', () => {
-    expect(page).toContain('workspaceProjectRoutes.modelsDecision(initialProjectSlug)');
+  it('links provider setup to the organization decision inventory route when an organization is active', () => {
+    expect(page).toContain('workspaceOrganizationRoutes.modelsDecision($activeOrganization.slug)');
+    expect(page).toContain('$activeOrganization');
+    expect(page).not.toContain('workspaceProjectRoutes.modelsDecision');
     expect(page).not.toContain("kind: 'decision'");
   });
 

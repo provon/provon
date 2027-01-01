@@ -460,6 +460,11 @@ code {
   border-radius: 1rem;
 }
 
+/* A portaled select creates its stacking context on the floating wrapper. */
+[data-bits-floating-content-wrapper]:has(> [data-slot='select-content']) {
+  z-index: var(--z-popover);
+}
+
 /* Menus frost what sits beneath them: a 90% surface plus an 8px blur keeps the
    page legible through the panel instead of replacing it with a flat sheet.
    Content-heavy layers (dialogs, sheets) stay opaque. */
@@ -809,11 +814,6 @@ html[data-platform] [inert] * {
 [data-slot='sidebar-header'] .workspace-project-tile {
   width: 1.25rem;
   height: 1.25rem;
-}
-
-[data-slot='sidebar-header'] .workspace-project-tile svg {
-  width: 0.75rem;
-  height: 0.75rem;
 }
 
 [data-slot='sidebar-header'] .workspace-project-chevron {

@@ -40,9 +40,7 @@ export function chartFixtureWidget(display: WidgetDisplay): QueryWidgetDefinitio
       },
     },
   };
-  const normalized = normalizeDashboardDefinition({ widgets: [widget] }).widgets[0]!;
-  if (normalized.kind !== 'query') throw new Error('Expected query widget');
-  return normalized;
+  return normalizeDashboardDefinition({ widgets: [widget] }).widgets[0]!;
 }
 
 const timeStart = Date.UTC(2026, 0, 1);

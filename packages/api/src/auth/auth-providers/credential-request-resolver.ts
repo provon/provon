@@ -1,7 +1,7 @@
 import { extractBearerApiKey } from '@provon/auth/credentials/api-key';
 import { extractBearerAccessToken } from '@provon/auth/oauth/grant-store';
 import { UnauthorizedError, type AuthResolver } from '@provon/auth/resolver';
-import type { RequestContext } from '@provon/auth/request-context';
+import type { OrganizationRequestContext, RequestContext } from '@provon/auth/request-context';
 import type { ProjectApiKeySecretResolver } from '../project-api-key-request-resolver.js';
 
 export interface UserAccessTokenResolver {
@@ -39,5 +39,18 @@ export class RequestCredentialAuthResolver implements AuthResolver {
     }
 
     throw new UnauthorizedError('unsupported bearer credential');
+  }
+
+  resolveOrganization(
+    request: Request,
+    runBackgroundTask?: (task: Promise<void>) => void,
+  ): Promise<OrganizationRequestContext> {
+    const apiKey = extractBearerApiKey(request.headers.get('authorization'));
+    if (apiKey && this.apiKeys.resolveOrganizationSecretKey) {
+      return this.apiKeys.resolveOrganizationSecretKey(apiKey, runBackgroundTask);
+    }
+    return Promise.reject(
+      new UnauthorizedError('organization-scoped resolution requires a Provon API key'),
+    );
   }
 }

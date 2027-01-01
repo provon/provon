@@ -1,5 +1,5 @@
 ---
-description: Install and use @provon/sdk — the official TypeScript client for Provon guard decisions, project memories, and trace ingest/reads, with GuardSession, host failure/ask policies, and decision evidence.
+description: Install and use @provon/sdk — the official TypeScript client for Provon guard decisions, organization/project memories, and trace ingest/reads, with GuardSession, host failure/ask policies, and decision evidence.
 updated: 2026-12-24
 ---
 
@@ -11,7 +11,7 @@ runtime dependencies. Methods are grouped by HTTP route family:
 `provon.guard`, `provon.memories`, and `provon.traces`; pass `projectId` in
 per-call options to target the `/v1/projects/:projectId/...` twin where the API
 provides one. (Browser callers must proxy through your own server rather than
-exposing a project API key in browser code.)
+exposing an API key in browser code.)
 
 ```mermaid
 flowchart LR
@@ -29,10 +29,15 @@ flowchart LR
 npm install @provon/sdk   # or: pnpm add @provon/sdk
 ```
 
-One client per project key, reused across calls. The key needs the capabilities
+One client per API key, reused across calls. The key needs the capabilities
 for the routes you call: `guard:invoke` for decisions, `memory:read` /
 `memory:write` for memories, and `telemetry:ingest` / `telemetry:read` for
-traces; the project is derived from the key.
+traces. A project-scoped key derives its project automatically. An organization
+API key reaches every project in the organization: pass `projectId` per call to
+use the project-qualified route (required for memories/traces and project
+attribution). Calling `guard.decide` without `projectId` posts `/v1/guard`
+without a project and evaluates organization rules only — model review and
+project trace attribution are skipped.
 
 ```ts
 import { Provon } from '@provon/sdk';

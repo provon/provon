@@ -83,7 +83,6 @@ describe('writeDshPluginConfig', () => {
     const result = writeDshPluginConfig('web', {
       apiKey: 'sk_secret',
       apiOrigin: 'https://api.example',
-      projectId: 'project_a',
       mode: 'protect',
     });
 
@@ -92,7 +91,7 @@ describe('writeDshPluginConfig', () => {
     expect(written).toContain('id: provon');
     expect(written).toContain('apiKey: sk_secret');
     expect(written).toContain('apiOrigin: https://api.example');
-    expect(written).toContain('projectId: project_a');
+    expect(written).not.toContain('projectId:');
     expect(written).toContain('mode: protect');
     expect(fs.readFileSync(result.backup!, 'utf8')).toContain('# user comment');
 
@@ -102,7 +101,7 @@ describe('writeDshPluginConfig', () => {
     expect(again.match(/id: provon/g)).toHaveLength(1);
     expect(again).toContain('guardFailMode: closed');
     expect(again).toContain('apiKey: sk_secret');
-    expect(again).toContain('projectId: project_a');
+    expect(again).not.toContain('projectId:');
   });
 });
 
@@ -117,7 +116,7 @@ describe('installDshPlugin', () => {
       profile: 'web',
       apiKey: 'sk_test',
       apiOrigin: 'https://api.provon.dev',
-      projectId: 'project_a',
+      organizationId: 'org-a',
       packageSpec: '@provon/dsh',
       runner: run,
     });
@@ -128,7 +127,7 @@ describe('installDshPlugin', () => {
     expect(result.keyConfigured).toBe(true);
     const patch = fs.readFileSync(path.join(home, 'profiles', 'web', 'cordis.patch.yml'), 'utf8');
     expect(patch).toContain('sk_test');
-    expect(patch).toContain('projectId: project_a');
+    expect(patch).not.toContain('projectId:');
   });
 
   it('persists the selected memoryMode through the install path', () => {
@@ -228,19 +227,19 @@ describe('dshPluginStatus', () => {
     const dir = profileDir(home, 'web');
     fs.writeFileSync(
       path.join(dir, 'cordis.patch.yml'),
-      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    projectId: project_a\n    mode: protect\n',
+      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    orgId: org-a\n    mode: protect\n',
     );
     const status = dshPluginStatus({ profile: 'web' });
     expect(status.presence).not.toBe('not-found');
     expect(status.connectable).toBe(status.cliAvailable);
     expect(status.selectedProfile).toBe('web');
     expect(status.keyConfigured).toBe(true);
-    expect(status.projectId).toBe('project_a');
+    expect(status.orgId).toBe('org-a');
     expect(status.mode).toBe('protect');
     expect(status.profileStatuses).toEqual([
       expect.objectContaining({
         profile: 'web',
-        projectId: 'project_a',
+        orgId: 'org-a',
         configPath: path.join(dir, 'cordis.patch.yml'),
         manifestPath: path.join(dir, 'package.json'),
       }),
@@ -259,7 +258,7 @@ describe('dshPluginStatus', () => {
     );
     fs.writeFileSync(
       path.join(web, 'cordis.patch.yml'),
-      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    projectId: project_a\n',
+      '- id: provon\n  config:\n    apiKey: sk_secret_value\n    orgId: org-a\n',
     );
     fs.writeFileSync(
       path.join(desktop, 'package.json'),
@@ -273,11 +272,11 @@ describe('dshPluginStatus', () => {
     expect(status.selectedProfile).toBeNull();
     expect(status.bundleInstalled).toBe(false);
     expect(status.profileStatuses).toEqual([
-      expect.objectContaining({ profile: 'desktop', bundleInstalled: false, projectId: null }),
+      expect.objectContaining({ profile: 'desktop', bundleInstalled: false, orgId: null }),
       expect.objectContaining({
         profile: 'web',
         bundleInstalled: true,
-        projectId: 'project_a',
+        orgId: 'org-a',
       }),
     ]);
   });

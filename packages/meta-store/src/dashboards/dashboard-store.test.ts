@@ -5,7 +5,6 @@ import { createClient, type Client } from '@libsql/client';
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 import {
   DEFAULT_DASHBOARD,
-  DEFAULT_SYSTEM_TOPOLOGY_WIDGET,
   DEFAULT_PROJECT_DASHBOARD_NAME,
 } from '@provon/observability/dashboards/template';
 import { describe, expect, it } from 'vitest';
@@ -27,7 +26,7 @@ describe('project dashboard store', () => {
     expect(prepared.widgets).toHaveLength(DEFAULT_DASHBOARD.widgets.length);
   });
 
-  it('seeds topology first and persists duplication, reordering and removal', async () => {
+  it('seeds the usage widgets and persists duplication, reordering and removal', async () => {
     const client = createDashboardTestClient();
     try {
       await createDashboardSchema(client);
@@ -43,15 +42,9 @@ describe('project dashboard store', () => {
         projectId: 'project_1',
         sourceDashboardId: id,
       });
-      expect(copy.definition.widgets[0]).toEqual(DEFAULT_SYSTEM_TOPOLOGY_WIDGET);
-      const remainingWidgets = DEFAULT_DASHBOARD.widgets.filter(
-        (widget) => widget.kind !== 'system-topology',
-      );
-      const reordered = [
-        remainingWidgets[0]!,
-        DEFAULT_SYSTEM_TOPOLOGY_WIDGET,
-        ...remainingWidgets.slice(1),
-      ];
+      expect(copy.definition.widgets).toEqual(DEFAULT_DASHBOARD.widgets);
+      const [first, ...remainingWidgets] = DEFAULT_DASHBOARD.widgets;
+      const reordered = [...remainingWidgets, first!];
       await updateProjectDashboard(db, {
         projectId: 'project_1',
         dashboardId: id,
@@ -124,32 +117,13 @@ describe('project dashboard store', () => {
     }
   });
 
-  it('saves, duplicates and removes search widgets without reseeding them', async () => {
+  it('persists an empty overview after removing all charts', async () => {
     const client = createDashboardTestClient();
     await createDashboardSchema(client);
     await seedProject(client);
     const db = createMetaDb(client as SqlExecutor);
     const list = await listProjectDashboards(db, 'project_1');
     const id = list.defaultDashboardId!;
-    const search = {
-      kind: 'search' as const,
-      id: 'search',
-      title: 'Find users',
-      layout: { columnSpan: 6 as const, rowSpan: 1 as const },
-      config: { defaultMode: 'user-id' as const },
-    };
-    const saved = await updateProjectDashboard(db, {
-      projectId: 'project_1',
-      dashboardId: id,
-      definition: { widgets: [search] },
-    });
-    expect(saved?.definition.widgets).toEqual([search]);
-    const copy = await createProjectDashboard(db, {
-      projectId: 'project_1',
-      name: 'Copy',
-      sourceDashboardId: id,
-    });
-    expect(copy.definition.widgets).toEqual([search]);
     await updateProjectDashboard(db, {
       projectId: 'project_1',
       dashboardId: id,

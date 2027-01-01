@@ -69,7 +69,7 @@ afterEach(() => {
 
 function stubTraceTarget(): void {
   vi.stubEnv(
-    'PROVON_TRACE_CONFIG',
+    'PROVON_TASK_TRACE_CONFIG',
     JSON.stringify({
       project_id: 'proj_copilot',
       api_url: 'https://api.example.test',

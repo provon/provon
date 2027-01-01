@@ -17,7 +17,8 @@
   import * as Command from '$lib/components/ui/command';
   import { cn } from '$lib/utils';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import { activeOrganization } from '$lib/workspace/state';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import Search from '@lucide/svelte/icons/search';
   import Settings from '@lucide/svelte/icons/settings';
@@ -73,9 +74,7 @@
 
   const resolvedManageHref = $derived(
     manageHref === undefined
-      ? (page.params.projectId
-          ? workspaceProjectRoutes.models(page.params.projectId as string)
-          : null)
+      ? ($activeOrganization ? workspaceOrganizationRoutes.models($activeOrganization.slug) : null)
       : manageHref,
   );
 

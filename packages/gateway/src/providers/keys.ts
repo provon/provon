@@ -16,8 +16,7 @@ export type GatewayProviderKind = 'preset' | 'custom';
 export interface GatewayProviderKeyRecord {
   id: string;
   organizationId: string;
-  projectId: string;
-  /** Project-scoped routing namespace used in `<provider>/<model>`. */
+  /** Organization-scoped routing namespace used in `<provider>/<model>`. */
   provider: GatewayProvider | string;
   /** Static protocol driver. Custom providers never supply executable adapters. */
   driverId: GatewayProvider | string;
@@ -43,7 +42,6 @@ export interface GatewayProviderKeyRecord {
 export interface GatewayProviderCredentialRecord {
   id: string;
   organizationId: string;
-  projectId: string;
   keyId: string;
   label: string | null;
   encryptedSecret: string;
@@ -57,7 +55,6 @@ export interface GatewayProviderCredentialRecord {
 export interface GatewayProviderKeyModelBindingRecord {
   id: string;
   organizationId: string;
-  projectId: string;
   keyId: string;
   gatewayModelId: string;
   normalizedGatewayModelId: string;
@@ -203,7 +200,6 @@ export function toGatewayProviderKeyRuntimeTargetProjection(
 
 export interface ListGatewayProviderKeysInput {
   organizationId: string;
-  projectId: string;
   provider?: string;
   authType?: GatewayUpstreamAuthType;
   includeDisabled?: boolean;
@@ -220,14 +216,12 @@ export interface GatewayProviderKeyListStore extends GatewayProviderKeyStore {
 
 export interface GatewayProviderKeyManagementListInput {
   organizationId: string;
-  projectId: string;
   provider?: string;
   includeDisabled?: boolean;
 }
 
 export interface CreateGatewayProviderKeyInput {
   organizationId: string;
-  projectId: string;
   provider: GatewayProvider | string;
   driverId?: GatewayProvider | string;
   providerKind?: GatewayProviderKind;
@@ -267,7 +261,6 @@ export interface UpdateGatewayProviderKeyInput extends Partial<
   >
 > {
   organizationId: string;
-  projectId: string;
   keyId: string;
   /**
    * Rotates the primary secret for this provider key when provided.
@@ -277,7 +270,6 @@ export interface UpdateGatewayProviderKeyInput extends Partial<
 
 export interface CreateGatewayProviderCredentialInput {
   organizationId: string;
-  projectId: string;
   keyId: string;
   label?: string | null;
   apiKey: string;
@@ -287,7 +279,6 @@ export interface CreateGatewayProviderCredentialInput {
 
 export interface UpdateGatewayProviderCredentialInput {
   organizationId: string;
-  projectId: string;
   keyId: string;
   credentialId: string;
   label?: string | null;
@@ -308,7 +299,6 @@ export interface GatewayProviderModelBindingSnapshot {
 
 export interface UpsertGatewayProviderKeyModelBindingInput {
   organizationId: string;
-  projectId: string;
   keyId: string;
   bindingId?: string;
   gatewayModelId: string;
@@ -326,7 +316,6 @@ export interface UpsertGatewayProviderKeyModelBindingInput {
 
 export interface DeleteGatewayProviderKeyModelBindingInput {
   organizationId: string;
-  projectId: string;
   keyId: string;
   bindingId: string;
 }
@@ -335,7 +324,7 @@ export interface GatewayProviderKeyManagementStore {
   list(input: GatewayProviderKeyManagementListInput): Promise<GatewayProviderKeyManagementRecord[]>;
   createKey(input: CreateGatewayProviderKeyInput): Promise<GatewayProviderKeyManagementRecord>;
   updateKey(input: UpdateGatewayProviderKeyInput): Promise<GatewayProviderKeyManagementRecord>;
-  deleteKey(input: { organizationId: string; projectId: string; keyId: string }): Promise<void>;
+  deleteKey(input: { organizationId: string; keyId: string }): Promise<void>;
   createCredential(
     input: CreateGatewayProviderCredentialInput,
   ): Promise<GatewayProviderCredentialManagementRecord>;

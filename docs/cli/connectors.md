@@ -7,8 +7,8 @@ updated: 2026-12-19
 
 `provon connectors` stores project connector configuration, secrets, and enabled state.
 Interactive OAuth stays in the Workbench; the CLI persists the non-secret config and token.
-Connector routes are session-scoped — use `provon auth login`; a project key may return
-`auth.session_required`.
+Connector routes are project-scoped and session-only — use `provon auth login`; an API key may
+return `auth.session_required`.
 
 ```mermaid
 flowchart LR
@@ -78,13 +78,13 @@ Removes the connector configuration for the kind; the CLI returns `{ kind, delet
 
 ## Troubleshooting
 
-| Symptom / code                 | Cause                           | Fix                                   |
-| ------------------------------ | ------------------------------- | ------------------------------------- |
-| `auth.session_required`        | Project key on connector routes | `provon auth login`                   |
-| `connectors.missing_update`    | No config, secret, or state     | Pass at least one update flag         |
-| `connectors.conflicting_state` | Both state flags                | Use one of `--enabled` / `--disabled` |
-| `connectors.invalid_config`    | File is not a JSON object       | Validate with `jq . file.json`        |
-| Unsupported kind               | Typo                            | Use one of the five kinds above       |
+| Symptom / code                 | Cause                       | Fix                                   |
+| ------------------------------ | --------------------------- | ------------------------------------- |
+| `auth.session_required`        | API key on connector routes | `provon auth login`                   |
+| `connectors.missing_update`    | No config, secret, or state | Pass at least one update flag         |
+| `connectors.conflicting_state` | Both state flags            | Use one of `--enabled` / `--disabled` |
+| `connectors.invalid_config`    | File is not a JSON object   | Validate with `jq . file.json`        |
+| Unsupported kind               | Typo                        | Use one of the five kinds above       |
 
 ## Next
 

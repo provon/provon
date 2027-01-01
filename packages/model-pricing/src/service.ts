@@ -7,7 +7,7 @@ import type {
   ModelPrice,
   PricingTier,
   PricingTierCondition,
-  ProjectModelPriceRecord,
+  OrganizationModelPriceRecord,
   UsageCostBreakdown,
 } from './types.js';
 
@@ -241,10 +241,7 @@ export function findModelPrice(
   return {
     model,
     pricingTier,
-    source:
-      model.source === 'project_override' || model.source === 'project_custom'
-        ? 'custom'
-        : 'default',
+    source: model.source === 'org_override' || model.source === 'org_custom' ? 'custom' : 'default',
   };
 }
 
@@ -252,8 +249,8 @@ export function listDefaultModelPrices(): readonly ModelPrice[] {
   return DEFAULT_MODEL_PRICES;
 }
 
-export function resolveProjectModelPrices(
-  projectModels: readonly ProjectModelPriceRecord[] = [],
+export function resolveOrganizationModelPrices(
+  projectModels: readonly OrganizationModelPriceRecord[] = [],
   opts: { defaults?: readonly ModelPrice[] } = {},
 ): readonly ModelPrice[] {
   const defaults = opts.defaults ?? DEFAULT_MODEL_PRICES;
@@ -266,14 +263,14 @@ export function resolveProjectModelPrices(
 
   for (const model of projectModels) {
     const base =
-      model.source === 'project_override' && model.baseModelPriceId
+      model.source === 'org_override' && model.baseModelPriceId
         ? result.get(model.baseModelPriceId)
         : null;
     const entry: ModelPrice = {
       ...model,
       catalogId: base?.catalogId ?? null,
     };
-    if (model.source === 'project_override' && model.baseModelPriceId) {
+    if (model.source === 'org_override' && model.baseModelPriceId) {
       result.set(model.baseModelPriceId, entry);
       result.set(model.id, entry);
     } else {

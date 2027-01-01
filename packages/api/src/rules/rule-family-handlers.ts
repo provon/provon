@@ -9,11 +9,11 @@ import {
 } from '@provon/guardrails/rule-projection';
 import type { GuardrailRule } from '@provon/guardrails/types';
 import {
-  normalizeCheckRuleConfiguration,
-  type CheckRule,
-  type CheckRuleConfiguration,
-} from '@provon/checks/rules/definitions';
-import { checkRuleToCanonical, GUIDE_OWNER } from '@provon/checks/rules/projection';
+  normalizeGuideConfiguration,
+  type Guide,
+  type GuideConfiguration,
+} from '@provon/guides/definitions';
+import { guideToCanonical, GUIDE_OWNER } from '@provon/guides/projection';
 import {
   canonicalToMemoryRule,
   memoryRuleToCanonical,
@@ -21,12 +21,8 @@ import {
 } from '@provon/memory/projection';
 import { normalizeMemoryRuleConfiguration } from '@provon/memory';
 import { RULE_CAPABILITIES } from './capabilities.js';
-import { projectBuiltinGuideRule } from './guide-rule-store-adapter.js';
-import type {
-  ParsedEnforceRulePatch,
-  ParsedGuideRulePatch,
-  ParsedLearnRulePatch,
-} from './inputs.js';
+import { projectGuide } from './guide-store-adapter.js';
+import type { ParsedEnforceRulePatch, ParsedGuidePatch, ParsedLearnRulePatch } from './inputs.js';
 
 /** Reject a canonical rule the capability registry cannot execute. */
 export function assertCanonicalRule(rule: Rule): void {
@@ -50,7 +46,7 @@ export interface RuleFamilyHandler {
   project(entry: StoredRule): unknown;
   applyPatch(
     store: RuleStore,
-    projectId: string,
+    orgId: string,
     ruleId: string,
     patch: unknown,
   ): Promise<{ revision: number; rule: unknown } | null>;
@@ -58,11 +54,11 @@ export interface RuleFamilyHandler {
 
 export async function applyEnforceRulePatch(
   store: RuleStore,
-  projectId: string,
+  orgId: string,
   ruleId: string,
   patch: ParsedEnforceRulePatch,
 ): Promise<{ revision: number; rule: GuardrailRule } | null> {
-  const current = await store.getRule(projectId, ruleId);
+  const current = await store.getRule(orgId, ruleId);
   if (!current || current.owner !== ENFORCE_OWNER) return null;
 
   const native = canonicalToGuardrailRule(current.rule);
@@ -93,7 +89,7 @@ export async function applyEnforceRulePatch(
   const canonical = guardrailRuleToCanonical(next);
   assertCanonicalRule(canonical);
 
-  const updated = await store.updateRule(projectId, ruleId, canonical, {
+  const updated = await store.updateRule(orgId, ruleId, canonical, {
     ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
   });
   return updated
@@ -101,23 +97,23 @@ export async function applyEnforceRulePatch(
     : null;
 }
 
-export async function applyGuideRulePatch(
+export async function applyGuidePatch(
   store: RuleStore,
-  projectId: string,
+  orgId: string,
   ruleId: string,
-  patch: ParsedGuideRulePatch,
-): Promise<{ revision: number; rule: CheckRule } | null> {
-  const existing = projectBuiltinGuideRule(await store.getRule(projectId, ruleId));
+  patch: ParsedGuidePatch,
+): Promise<{ revision: number; rule: Guide } | null> {
+  const existing = projectGuide(await store.getRule(orgId, ruleId));
   if (!existing) return null;
   const configuration = patch.configuration
-    ? normalizeCheckRuleConfiguration(existing.key, {
+    ? normalizeGuideConfiguration(existing.key, {
         ...existing.configuration,
         ...patch.configuration,
       } as Record<string, unknown>)
-    : (existing.configuration as CheckRuleConfiguration);
+    : (existing.configuration as GuideConfiguration);
   const status = patch.status ?? existing.status;
 
-  const canonical = checkRuleToCanonical({
+  const canonical = guideToCanonical({
     id: existing.id,
     key: existing.key,
     status,
@@ -125,20 +121,20 @@ export async function applyGuideRulePatch(
   });
   assertCanonicalRule(canonical);
 
-  const updated = await store.updateRule(projectId, ruleId, canonical, {
+  const updated = await store.updateRule(orgId, ruleId, canonical, {
     ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
   });
-  const rule = projectBuiltinGuideRule(updated);
+  const rule = projectGuide(updated);
   return updated && rule ? { revision: updated.revision, rule } : null;
 }
 
 export async function applyLearnRulePatch(
   store: RuleStore,
-  projectId: string,
+  orgId: string,
   ruleId: string,
   patch: ParsedLearnRulePatch,
 ) {
-  const current = await store.getRule(projectId, ruleId);
+  const current = await store.getRule(orgId, ruleId);
   if (!current || current.owner !== LEARN_OWNER) return null;
 
   const existing = canonicalToMemoryRule(current.rule);
@@ -155,7 +151,7 @@ export async function applyLearnRulePatch(
   });
   assertCanonicalRule(canonical);
 
-  const updated = await store.updateRule(projectId, ruleId, canonical, {
+  const updated = await store.updateRule(orgId, ruleId, canonical, {
     ...(patch.expectedRevision !== undefined ? { expectedRevision: patch.expectedRevision } : {}),
   });
   return updated ? { revision: updated.revision, rule: canonicalToMemoryRule(updated.rule) } : null;
@@ -166,7 +162,7 @@ function handler<TPatch>(
   project: (entry: StoredRule) => unknown,
   apply: (
     store: RuleStore,
-    projectId: string,
+    orgId: string,
     ruleId: string,
     patch: TPatch,
   ) => Promise<{ revision: number; rule: unknown } | null>,
@@ -174,14 +170,13 @@ function handler<TPatch>(
   return {
     owner,
     project,
-    applyPatch: (store, projectId, ruleId, patch) =>
-      apply(store, projectId, ruleId, patch as TPatch),
+    applyPatch: (store, orgId, ruleId, patch) => apply(store, orgId, ruleId, patch as TPatch),
   };
 }
 
 export const RULE_FAMILY_HANDLERS: readonly RuleFamilyHandler[] = [
   handler(ENFORCE_OWNER, (entry) => canonicalToGuardrailRule(entry.rule), applyEnforceRulePatch),
-  handler(GUIDE_OWNER, projectBuiltinGuideRule, applyGuideRulePatch),
+  handler(GUIDE_OWNER, projectGuide, applyGuidePatch),
   handler(LEARN_OWNER, (entry) => canonicalToMemoryRule(entry.rule), applyLearnRulePatch),
 ];
 

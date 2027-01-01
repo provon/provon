@@ -32,8 +32,8 @@ describe('MCP API key capabilities', () => {
     expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('memory:write');
   });
 
-  it('grants checks:read to default project keys', () => {
-    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('checks:read');
+  it('grants guides:read to default project keys', () => {
+    expect(DEFAULT_PROJECT_API_KEY_CAPABILITIES).toContain('guides:read');
   });
 
   it('grants rules:read but not rules:write to default project keys', () => {

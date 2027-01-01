@@ -4,7 +4,6 @@
   import * as Tooltip from '$lib/components/ui/tooltip';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import { cn } from '$lib/utils';
-  import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Cpu from '@lucide/svelte/icons/cpu';
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
   import LoaderCircle from '@lucide/svelte/icons/loader-circle';
@@ -18,11 +17,6 @@
   <div class="flex min-w-0 items-center gap-1">
     {#if c.guardrailsSubmitting}
       <LoaderCircle class="size-3.5 shrink-0 animate-spin text-muted-foreground" aria-label="Saving guardrails" />
-    {/if}
-    {#if c.hitsError}
-      <span class="shrink-0 text-destructive" title={c.hitsError} aria-label="Guardrail hits unavailable">
-        <CircleAlert class="size-3.5" />
-      </span>
     {/if}
 
     <Tooltip.Root>

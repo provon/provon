@@ -51,7 +51,8 @@ protocol = "binary"
 headers = { Authorization = "Bearer <PROVON_API_KEY>" }
 ```
 
-Replace `<PROVON_API_KEY>` with a project key. `protocol = "binary"` selects OTLP protobuf over
+Replace `<PROVON_API_KEY>` with an organization or project-scoped API key; an organization key also
+needs the project target header. `protocol = "binary"` selects OTLP protobuf over
 HTTP; Provon does not expose OTLP/gRPC. The endpoint is a complete signal URL — do not append another
 `/v1`. This does not route Codex metrics to Provon; Codex's separate built-in analytics setting is
 unchanged. Protect the file after adding the key:

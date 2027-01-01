@@ -1,11 +1,10 @@
 import type { InboxActivity, InboxActivityKind, InboxItemState } from './inbox.js';
-import type { InboxNotificationPreferences } from './inbox-notifications.js';
 
 /**
- * Persistence port for a project member's inbox: notification preferences, how
- * they handled each task's current inbox item, and the latest comment activity
- * addressed to them per task. Handoff items are derived from task state and
- * never stored; comment activity is recorded when the comment is written.
+ * Persistence port for a project member's inbox: how they handled each task's
+ * current inbox item, and the latest comment activity addressed to them per
+ * task. Handoff items are derived from task state and never stored; comment
+ * activity is recorded when the comment is written.
  */
 
 export interface RecordInboxActivityInput {
@@ -52,16 +51,6 @@ export interface SetInboxItemSnoozedInput {
 }
 
 export interface InboxStore {
-  getInboxNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<InboxNotificationPreferences | null>;
-  setInboxNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: InboxNotificationPreferences,
-    now: number,
-  ): Promise<InboxNotificationPreferences>;
   listInboxItemStates(
     projectId: string,
     userId: string,

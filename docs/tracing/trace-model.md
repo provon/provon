@@ -142,8 +142,7 @@ span.setAttribute(
 | Reviewable | Goal, ordered messages, tool I/O, errors, retries, terminal answer | Trajectory and memory extraction |
 
 Aim for reviewable traces on workflows that depend on memory extraction. Sampling, redaction,
-projected-only retention lower the level — document the trade-off first. Agent check results
-reference the artifact itself, not the trace.
+projected-only retention lower the level — document the trade-off first.
 
 ## Limitations
 

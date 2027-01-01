@@ -477,6 +477,37 @@ export function buildTaskTranscript(
   };
 }
 
+export interface TaskRunTranscript {
+  run: AgentTaskRun;
+  transcript: TaskTranscript;
+}
+
+/**
+ * One transcript per run, in run order, from the messages of every run. The
+ * detail view renders this as one continuous timeline instead of switching
+ * between runs.
+ */
+export function buildTaskTimeline(
+  runs: readonly AgentTaskRun[],
+  messages: readonly AgentTaskMessage[],
+): TaskRunTranscript[] {
+  const messagesByRun = new Map<string, AgentTaskMessage[]>();
+  for (const message of messages) {
+    const list = messagesByRun.get(message.run_id) ?? [];
+    list.push(message);
+    messagesByRun.set(message.run_id, list);
+  }
+  return [...runs]
+    .sort((left, right) => left.created_at - right.created_at || left.id.localeCompare(right.id))
+    .map((run) => ({
+      run,
+      transcript: buildTaskTranscript(
+        run,
+        (messagesByRun.get(run.id) ?? []).slice().sort((left, right) => left.seq - right.seq),
+      ),
+    }));
+}
+
 /**
  * Items shown for a completed task: its process folds behind the completion
  * header, keeping replies and errors visible; everything else stays flat.

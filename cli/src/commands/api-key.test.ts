@@ -68,7 +68,7 @@ describe('provon api-key commands', () => {
         '--name',
         'CI key',
         '--capabilities',
-        'telemetry:read,checks:read',
+        'telemetry:read,guides:read',
       ],
       {
         env: {},
@@ -86,8 +86,9 @@ describe('provon api-key commands', () => {
     expect(requests[0]!.method).toBe('POST');
     expect(new URL(requests[0]!.url).pathname).toBe('/v1/projects/project_1/api-keys');
     await expect(requests[0]!.json()).resolves.toEqual({
+      scope: 'org',
       name: 'CI key',
-      capabilities: ['telemetry:read', 'checks:read'],
+      capabilities: ['telemetry:read', 'guides:read'],
     });
     expect(jsonOutput(chunks)).toMatchObject({
       ok: true,

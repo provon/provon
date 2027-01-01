@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { WidgetDefinition } from '@provon/observability/dashboards/definition';
-import { DEFAULT_SEARCH_WIDGET } from '@provon/observability/dashboards/template';
+import { DEFAULT_DASHBOARD_WIDGETS } from '@provon/observability/dashboards/template';
 import {
   applyPageFiltersToWidgets,
   buildDashboardDrilldownFilters,
@@ -111,13 +111,10 @@ describe('dashboard drilldown filters', () => {
 });
 
 describe('dashboard page filter model', () => {
-  it('leaves search widgets independent of page filters', () => {
-    expect(
-      applyPageFiltersToWidgets(
-        [DEFAULT_SEARCH_WIDGET],
-        [{ column: 'environment', operator: 'eq', value: 'prod' }],
-      ),
-    ).toEqual([DEFAULT_SEARCH_WIDGET]);
+  it('applies dashboard filters to both usage chart types', () => {
+    const filters = [{ column: 'environment', operator: 'eq', value: 'prod' }] as const;
+    const widgets = applyPageFiltersToWidgets(DEFAULT_DASHBOARD_WIDGETS, [...filters]);
+    expect(widgets.map((widget) => widget.config.query.filters)).toEqual([filters, filters]);
   });
   it('serializes page filter conditions into a single URL parameter', () => {
     const params = new URLSearchParams();

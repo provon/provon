@@ -49,8 +49,9 @@ reachability, or Connector actions. Add synthetic checks with a dedicated projec
   <Step title="Guard correlation">
     Send a Guard decision and correlate its `evaluationId` to the guard trace.
   </Step>
-  <Step title="Checks">
-    Confirm `GET /v1/projects/:projectId/checks/context` renders the enabled rules.
+  <Step title="Guides">
+    Confirm `GET /v1/projects/:projectId/guides/context` (or `GET /v1/guides/context` with an API
+    key) renders the enabled guides.
   </Step>
 </Steps>
 
@@ -239,7 +240,7 @@ window independently.
 ### Model provider incident
 
 Preserve the failing Run id and provider error; check credentials and route in
-**Settings → Models**; inspect attempts, guardrail events, and usage reservations; keep evidence.
+**Organization Settings → Models**; inspect attempts, guardrail events, and usage reservations; keep evidence.
 
 ### Ingest backlog
 

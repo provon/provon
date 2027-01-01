@@ -57,7 +57,7 @@ export function pricePerMillionValue(model: ModelPrice, key: string): string {
 }
 
 export function modelPriceId(model: ModelPrice): string {
-  return model.source === 'project_custom' || model.source === 'project_override' ? model.id : '';
+  return model.source === 'org_custom' || model.source === 'org_override' ? model.id : '';
 }
 
 export function baseModelPriceId(model: ModelPrice): string {

@@ -5,12 +5,8 @@ import {
   ENFORCE_OWNER,
   guardrailRuleToCanonical,
 } from '@provon/guardrails/rule-projection';
-import { BUILTIN_CHECK_RULES, hashBuiltinCheckRuleId } from '@provon/checks/rules/definitions';
-import {
-  GUIDE_BINDING_ID,
-  GUIDE_OWNER,
-  checkRuleToCanonical,
-} from '@provon/checks/rules/projection';
+import { BUILTIN_GUIDES, hashBuiltinGuideId } from '@provon/guides/definitions';
+import { GUIDE_BINDING_ID, GUIDE_OWNER, guideToCanonical } from '@provon/guides/projection';
 import { MEMORY_RULE_DEFINITION, MEMORY_RULE_KEY, hashMemoryRuleId } from '@provon/memory';
 import { LEARN_BINDING_ID, LEARN_OWNER, memoryRuleToCanonical } from '@provon/memory/projection';
 import { enforceSeedFor } from './default-enforce.js';
@@ -30,16 +26,16 @@ function envelope(
 }
 
 /**
- * Builds the canonical built-in rule set for one project.
+ * Builds the canonical built-in rule set for one organization.
  *
  * Enforce (guardrails) plugins are seeded disabled with their catalog default
  * action: model-backed or noisy controls stay opt-in. A curated high-precision
  * subset (secret leakage and a catastrophic-command floor) is enabled at block
  * action so an installed guard intercepts irreversible high-impact calls out
- * of the box. Guide (check) families seed enabled at their balanced defaults.
+ * of the box. Guide rules seed enabled at their balanced defaults.
  * Learn (memory) ships disabled because extraction incurs model calls.
  */
-export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRuleSet {
+export function buildBuiltinRuleSet(orgId: string, now: number): BuiltinRuleSet {
   const enforceRules: StoredRule[] = GUARDRAIL_CATALOG.map((descriptor) => {
     const seed = enforceSeedFor(descriptor.id);
     return envelope(
@@ -54,12 +50,12 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
     );
   });
 
-  const guideRules: StoredRule[] = BUILTIN_CHECK_RULES.map((definition) =>
+  const guideRules: StoredRule[] = BUILTIN_GUIDES.map((definition) =>
     envelope(
       GUIDE_OWNER,
       GUIDE_BINDING_ID,
-      checkRuleToCanonical({
-        id: hashBuiltinCheckRuleId(projectId, definition.key),
+      guideToCanonical({
+        id: hashBuiltinGuideId(orgId, definition.key),
         key: definition.key,
         status: 'enabled',
         configuration: definition.defaultConfiguration,
@@ -69,13 +65,13 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
   );
 
   // Memory extraction incurs model calls (screening + extraction), so the
-  // single policy ships disabled; a project opts in and configures focus points.
+  // single policy ships disabled; an organization opts in and configures focus points.
   const learnRules: StoredRule[] = [
     envelope(
       LEARN_OWNER,
       LEARN_BINDING_ID,
       memoryRuleToCanonical({
-        id: hashMemoryRuleId(projectId, MEMORY_RULE_KEY),
+        id: hashMemoryRuleId(orgId, MEMORY_RULE_KEY),
         key: MEMORY_RULE_KEY,
         status: 'disabled',
         configuration: MEMORY_RULE_DEFINITION.defaultConfiguration,
@@ -97,17 +93,17 @@ export function buildBuiltinRuleSet(projectId: string, now: number): BuiltinRule
 }
 
 /**
- * Idempotently provisions a project's unified rule set. Existing rows are kept
+ * Idempotently provisions an organization's unified rule set. Existing rows are kept
  * (ensureRules/ensureFamilySettings use ON CONFLICT DO NOTHING), so repeated
  * first-touch calls never overwrite user edits or duplicate rows.
  */
-export async function provisionProjectRules(
+export async function provisionOrganizationRules(
   store: RuleStore,
-  projectId: string,
+  orgId: string,
   now: number = Date.now(),
 ): Promise<BuiltinRuleSet> {
-  const builtin = buildBuiltinRuleSet(projectId, now);
-  await store.ensureRules(projectId, builtin.rules);
-  await store.ensureFamilySettings(projectId, builtin.familySettings);
+  const builtin = buildBuiltinRuleSet(orgId, now);
+  await store.ensureRules(orgId, builtin.rules);
+  await store.ensureFamilySettings(orgId, builtin.familySettings);
   return builtin;
 }

@@ -24,7 +24,7 @@ export default defineConfig({
     './dist/schema/tenancy.js',
     './dist/schema/auth.js',
     './dist/schema/connectors.js',
-    './dist/schema/project-gateway-settings.js',
+    './dist/schema/organization-gateway-settings.js',
     './dist/schema/project-mcp-gateway-settings.js',
     './dist/schema/rules.js',
     './dist/schema/memory.js',

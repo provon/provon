@@ -27,12 +27,12 @@ flowchart LR
 | Connect Claude Code, Codex, Cursor, OpenCode, or Pi | [Agent hooks](./connect/agent-hooks.md)                                                                                              |
 | Guard my own runtime from code                      | [SDK](./connect/sdks.md) · [TypeScript](./connect/typescript-sdk.md) · [Python](./connect/python-sdk.md) · [Go](./connect/go-sdk.md) |
 | Use DeepSeek Harness                                | [DSH plugin](./connect/dsh.md)                                                                                                       |
-| Let an agent query traces and check rules           | [MCP server](./connect/mcp-server.md)                                                                                                |
+| Let an agent query traces and guides                | [MCP server](./connect/mcp-server.md)                                                                                                |
 | Self-host on Node or Cloudflare                     | [Self-hosting](./self-hosting/index.md) · [Install](./get-started/install.md)                                                        |
 
 ## Choose an integration
 
-All blocking paths evaluate the **same project rules** and return the same decision contract.
+All blocking paths evaluate the **same organization rules** and return the same decision contract.
 They differ only in where the decision is enforced.
 
 | Path                                         | Blocks actions?              | Best for                                                 |
@@ -41,15 +41,19 @@ They differ only in where the decision is enforced.
 | [SDK](./connect/sdks.md)                     | Yes — in your runtime        | Your own app, service, or script                         |
 | [DSH plugin](./connect/dsh.md)               | Yes — in process             | DeepSeek Harness profiles                                |
 | [OTLP ingestion](./tracing/opentelemetry.md) | No — observe only            | Existing instrumentation, evidence-only                  |
-| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, check rules, and guardrails  |
+| [MCP server](./connect/mcp-server.md)        | No — read/investigate        | Agents that inspect traces, guides, and guardrails       |
 
 ## Configure and operate
 
-- **Tasks** — [dispatch and review work](./tasks/index.md) ·
+- **Tasks** — [dispatch and review work](./tasks/index.md) with organization-scoped task runners ·
   [open the inbox for tasks that need attention](./tasks/index.md#inbox)
-- **Rules** — one unified surface in **Settings → Rules** with three families:
+- **Organization settings** — Connected agents, Rules, Models, Memories, and API keys belong to
+  the organization and apply to every project in it
+  (`/settings/organizations/:slug/{agents,rules,models,memories,api-keys}`); project settings cover
+  access, MCP, and lifecycle.
+- **Rules** — one unified surface in **Organization Settings → Rules** with three families:
   **Enforce** ([guardrails](./guardrails/index.md) that act synchronously),
-  **Guide** ([check rules](./checks/index.md) delivered to agents as context and skill), and
+  **Guide** ([guides](./guides/index.md) delivered to agents as context and skill), and
   **Learn** ([memory](./memory/index.md) extracted from settled conversations).
 - **Guardrails** — [overview](./guardrails/index.md) · [rule catalog](./guardrails/rules.md) ·
   [sensitive data](./guardrails/sensitive-data.md) · [prompt safety](./guardrails/prompt-safety.md) ·
@@ -58,8 +62,8 @@ They differ only in where the decision is enforced.
   [testing](./guardrails/testing-and-observability.md)
 - **Traces** — [overview](./tracing/index.md) · [trace model](./tracing/trace-model.md) ·
   [explore](./tracing/explore.md) · [OpenTelemetry](./tracing/opentelemetry.md)
-- **Checks** — [overview](./checks/index.md) · [rule catalog](./checks/rules.md) ·
-  [troubleshooting](./checks/troubleshooting.md) · [Checks API](./api/checks.md)
+- **Guides** — [overview](./guides/index.md) · [configuration](./guides/configuration.md) ·
+  [troubleshooting](./guides/troubleshooting.md) · [Guides API](./api/guides.md)
 - **Memory** — [overview](./memory/index.md) · [memory rules](./memory/rules.md) ·
   [agent injection](./memory/injection.md) · [Memory API](./api/memories.md)
 - **CLI** — [overview](./cli/index.md) · [hook setup](./cli/install-hooks.md) ·
@@ -73,7 +77,7 @@ They differ only in where the decision is enforced.
 ## When something goes wrong
 
 Start with the [setup troubleshooting](./get-started/troubleshooting.md),
-[Checks troubleshooting](./checks/troubleshooting.md), or the
+[Guides troubleshooting](./guides/troubleshooting.md), or the
 [guardrail testing guide](./guardrails/testing-and-observability.md).
 
 For a machine-readable index of every page, see [`llms.txt`](./llms.txt).

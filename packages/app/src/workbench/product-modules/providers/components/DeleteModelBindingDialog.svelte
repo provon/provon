@@ -8,13 +8,13 @@
   import type { ModelBindingTarget } from './model-row-bindings';
 
   let {
-    projectId,
+    organizationId,
     modelLabel,
     targets,
     onClose,
     onDeleted,
   }: {
-    projectId: string;
+    organizationId: string;
     modelLabel: string;
     targets: readonly ModelBindingTarget[];
     onClose: () => void;
@@ -43,7 +43,7 @@
     deleting = true;
     error = null;
     try {
-      const client = apiClient.withProject(projectId);
+      const client = apiClient.withOrganization(organizationId);
       await deleteGatewayProviderKeyModelBinding(client, target.keyId, target.bindingId);
     } catch (cause) {
       error = cause instanceof Error ? cause.message : 'Could not remove model.';

@@ -1,5 +1,4 @@
 import type { InboxCounts, InboxEntry, InboxItemTarget, InboxView } from '@provon/inbox/inbox';
-import type { InboxNotificationPreferences } from '@provon/inbox/inbox-notifications';
 import type { ApiClient } from './client';
 
 export function listInbox(
@@ -14,19 +13,6 @@ export function getInboxEntry(
   taskId: string,
 ): Promise<{ entry: InboxEntry | null }> {
   return client.get(`/inbox/tasks/${encodeURIComponent(taskId)}`);
-}
-
-export function getInboxNotificationPreferences(
-  client: ApiClient,
-): Promise<{ preferences: InboxNotificationPreferences }> {
-  return client.get('/inbox/notifications');
-}
-
-export function updateInboxNotificationPreferences(
-  client: ApiClient,
-  preferences: InboxNotificationPreferences,
-): Promise<{ preferences: InboxNotificationPreferences }> {
-  return client.put('/inbox/notifications', preferences);
 }
 
 export function setInboxItemRead(

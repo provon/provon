@@ -4,6 +4,7 @@
   import * as Tooltip from '$lib/components/ui/tooltip';
   import { desktopAgentsChipSummary } from '$lib/desktop-agents/catalog';
   import { getDesktopHost, type DesktopAgentConnection } from '$lib/desktop-host';
+  import { activeOrganization } from '$lib/workspace/state';
 
   const desktopHost = getDesktopHost();
   let connections = $state<DesktopAgentConnection[]>([]);
@@ -11,7 +12,7 @@
 
   async function openAgentManager(): Promise<void> {
     if (!desktopHost) return;
-    await desktopHost.openAgentManager();
+    await desktopHost.openAgentManager($activeOrganization?.id);
   }
 
   $effect(() => {

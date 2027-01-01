@@ -5,7 +5,7 @@ import { registerApiKeyCommands } from './commands/api-key.js';
 import { registerAuthCommands } from './commands/auth.js';
 import { registerConfigCommands } from './commands/config.js';
 import { registerConnectorCommands } from './commands/connector.js';
-import { registerCheckCommands } from './commands/check.js';
+import { registerGuidesCommands } from './commands/guides.js';
 import { registerDoctorCommand } from './commands/doctor.js';
 import { registerHookCommands } from './commands/hook.js';
 import { registerMemoryCommands } from './commands/memory.js';
@@ -30,6 +30,7 @@ export function createCliProgram(options: CliProgramOptions): Command {
     .version(options.version, '-v, --version', 'print the CLI version')
     .option('--api-key <key>', 'Provon project API key (env: PROVON_API_KEY)')
     .option('--project <id>', 'project id for workspace-scoped API routes (env: PROVON_PROJECT_ID)')
+    .option('--org <id>', 'organization id for organization-scoped routes (env: PROVON_ORG_ID)')
     .option('--profile <name>', 'local auth profile name (env: PROVON_PROFILE)')
     .allowExcessArguments(false)
     .exitOverride();
@@ -49,7 +50,7 @@ export function createCliProgram(options: CliProgramOptions): Command {
   registerApiKeyCommands(program, runtime);
   registerConfigCommands(program, runtime);
   registerConnectorCommands(program, runtime);
-  registerCheckCommands(program, runtime);
+  registerGuidesCommands(program, runtime);
   registerDoctorCommand(program, runtime);
   // The `gateway` and `mcp` command groups are intentionally absent while the
   // AI Gateway and MCP product surfaces are hidden. Their implementations were

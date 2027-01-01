@@ -32,12 +32,17 @@ export interface QuestionMemorySource {
   }): Promise<void>;
 }
 
-export function createQuestionMemorySource(memory: MemoryService): QuestionMemorySource {
+export function createQuestionMemorySource(
+  memory: MemoryService,
+  projectOrganizations: { resolveOrganizationId(projectId: string): Promise<string> },
+): QuestionMemorySource {
   return {
     async recall(projectId, query) {
       const terms = tokenizeQueryTerms(query);
       if (terms.length === 0) return [];
-      const pool = await memory.list(projectId, { status: 'active', limit: 500 });
+      const orgId = await projectOrganizations.resolveOrganizationId(projectId);
+      // Consumption view: organization-visible memories plus this project's isolated ones.
+      const pool = await memory.list(orgId, { status: 'active', limit: 500, projectId });
       const selected = pool
         .map((record) => ({ record, score: memoryMatchScore(record, terms) }))
         .filter((entry) => entry.score > 0)
@@ -55,23 +60,28 @@ export function createQuestionMemorySource(memory: MemoryService): QuestionMemor
       const questionText = renderQuestionPromptText(question.prompt);
       const content = answerMemoryStatement(questionText, answer.text);
       if (!content) return;
-      await memory.applyCandidates(projectId, [
-        {
-          now,
-          candidate: {
-            content,
-            topics: normalizeMemoryTopics(['questions']),
-            confidence: 1,
-            citations: [
-              {
-                conversationId: `question:${question.id}`,
-                evidenceRef: question.id,
-                excerpt: answer.text.slice(0, 200),
-              },
-            ],
+      const orgId = await projectOrganizations.resolveOrganizationId(projectId);
+      await memory.applyCandidates(
+        orgId,
+        [
+          {
+            now,
+            candidate: {
+              content,
+              topics: normalizeMemoryTopics(['questions']),
+              confidence: 1,
+              citations: [
+                {
+                  conversationId: `question:${question.id}`,
+                  evidenceRef: question.id,
+                  excerpt: answer.text.slice(0, 200),
+                },
+              ],
+            },
           },
-        },
-      ]);
+        ],
+        { visibility: 'project', projectId },
+      );
     },
   };
 }

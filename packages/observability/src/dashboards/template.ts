@@ -1,99 +1,49 @@
-import type {
-  QueryDefinition,
-  WidgetLayoutDefinition,
-  QueryWidgetDefinition,
-  SearchWidgetDefinition,
-  SystemTopologyWidgetDefinition,
-  WidgetDefinition,
-  WidgetSeriesLayout,
-  WidgetDisplay,
-} from './definition.js';
-import { defaultDashboardWidgetLayout } from './layout.js';
-import { widgetQueryShapeByDisplay } from './options.js';
-
-function spanWidget(
-  id: string,
-  title: string,
-  display: WidgetDisplay,
-  metric: string,
-  options: {
-    view?: string;
-    query?: Omit<QueryDefinition, 'view' | 'shape' | 'metric'>;
-    layout?: WidgetLayoutDefinition;
-    seriesLayout?: WidgetSeriesLayout;
-  } = {},
-): QueryWidgetDefinition {
-  return {
+import type { WidgetDefinition } from './definition.js';
+export const DEFAULT_DASHBOARD_WIDGETS: WidgetDefinition[] = [
+  {
     kind: 'query',
-    id,
-    title,
-    layout: options.layout ?? defaultDashboardWidgetLayout(display),
+    id: 'agent-spend',
+    title: 'Spend by agent',
+    layout: { columnSpan: 12, rowSpan: 2 },
     config: {
       query: {
-        view: (options.view ?? 'spans') as QueryDefinition['view'],
-        shape: widgetQueryShapeByDisplay[display],
-        metric,
-        ...options.query,
+        view: 'spans',
+        shape: 'timeseries',
+        metric: 'total_cost',
+        dimensions: ['service'],
+        limit: 5,
+        timeBasis: 'span_start',
+        autoTimeBucket: true,
       },
       presentation: {
-        display,
-        seriesLayout: options.seriesLayout,
+        display: 'distribution_trend',
+        timeZone: 'UTC',
+        distribution: {
+          shareTitle: 'Spend share (USD)',
+          trendTitle: 'Spend trend (USD)',
+          totalLabel: 'Total spend',
+          remainderLabel: 'Other agents',
+        },
       },
     },
-  };
-}
-
-/**
- * A regular editable dashboard: compact context, actionable objects, then trends.
- * Widget kinds describe behavior; query displays describe presentation.
- * Business meaning is entirely in each query.
- */
-export const DEFAULT_SEARCH_WIDGET: SearchWidgetDefinition = {
-  kind: 'search',
-  id: 'search',
-  title: 'Session search',
-  layout: { columnSpan: 12, rowSpan: 1 },
-  config: { defaultMode: 'auto' },
-};
-
-export const DEFAULT_SYSTEM_TOPOLOGY_WIDGET: SystemTopologyWidgetDefinition = {
-  kind: 'system-topology',
-  id: 'system-topology',
-  title: 'System map',
-  layout: { columnSpan: 12, rowSpan: 3 },
-  config: {},
-};
-
-export const DEFAULT_DASHBOARD_WIDGETS: WidgetDefinition[] = [
-  DEFAULT_SYSTEM_TOPOLOGY_WIDGET,
-  spanWidget('failed-sessions-kpi', 'Failed sessions', 'metric', 'failed_conversations', {
-    layout: { columnSpan: 4, rowSpan: 1 },
-  }),
-  spanWidget('sessions', 'Sessions', 'metric', 'total_conversations', {
-    layout: { columnSpan: 4, rowSpan: 1 },
-  }),
-  spanWidget('cost', 'Cost', 'metric', 'total_cost', {
-    layout: { columnSpan: 4, rowSpan: 1 },
-  }),
-  spanWidget('failing-agents', 'Failures by subagent', 'horizontal_bar', 'failed_conversations', {
-    query: { dimensions: ['agent'], limit: 5 },
-    layout: { columnSpan: 6, rowSpan: 2 },
-  }),
-  spanWidget('tool-calls', 'Tool calls', 'donut', 'tool_span_count', {
-    query: { dimensions: ['tool'], limit: 6 },
-    layout: { columnSpan: 6, rowSpan: 2 },
-  }),
-  spanWidget('traffic-failures', 'Traffic & failures', 'area', 'total_traces', {
-    query: { dimensions: ['status'], timeBucket: 'hour' },
-    seriesLayout: 'stacked',
-    layout: { columnSpan: 8, rowSpan: 2 },
-  }),
-  // Latency has a different axis and question from traffic volume; keep it
-  // separate instead of reusing the trace-count chart.
-  spanWidget('p95-latency', 'P95 latency', 'line', 'p95_latency', {
-    query: { timeBucket: 'hour' },
-    layout: { columnSpan: 4, rowSpan: 2 },
-  }),
+  },
+  {
+    kind: 'query',
+    id: 'hourly-usage',
+    title: 'Token usage',
+    layout: { columnSpan: 12, rowSpan: 2 },
+    config: {
+      query: {
+        view: 'spans',
+        shape: 'timeseries',
+        metric: 'model_input_tokens',
+        additionalMetrics: ['model_output_tokens'],
+        timeBasis: 'span_start',
+        autoTimeBucket: true,
+      },
+      presentation: { display: 'bar', seriesLayout: 'stacked', timeZone: 'UTC' },
+    },
+  },
 ];
 
 export const DEFAULT_DASHBOARD = {
@@ -106,5 +56,4 @@ export const DEFAULT_DASHBOARD = {
  * template that defines its content.
  */
 export const DEFAULT_PROJECT_DASHBOARD_NAME = 'Overview';
-export const DEFAULT_PROJECT_DASHBOARD_DESCRIPTION =
-  "Your project's system map, sessions, failures, and spend at a glance.";
+export const DEFAULT_PROJECT_DASHBOARD_DESCRIPTION = 'Agent spend and usage for this project.';

@@ -53,7 +53,7 @@ const zones: BoundaryZone[] = [
     includeDirs: [
       'packages/gateway',
       'packages/guardrails',
-      'packages/checks',
+      'packages/guides',
       'packages/model-pricing',
       'packages/observability',
       'packages/tenancy',
@@ -70,7 +70,7 @@ const zones: BoundaryZone[] = [
   {
     name: '@provon/observability',
     dir: 'packages/observability',
-    forbidden: ['@provon/cli', '@provon/checks'],
+    forbidden: ['@provon/cli', '@provon/guides'],
   },
   {
     name: '@provon/metering-store',
@@ -88,7 +88,7 @@ const zones: BoundaryZone[] = [
   {
     name: '@provon/telemetry-store',
     dir: 'packages/telemetry-store',
-    forbidden: ['@provon/checks'],
+    forbidden: ['@provon/guides'],
   },
   {
     name: '@provon/meta-store',

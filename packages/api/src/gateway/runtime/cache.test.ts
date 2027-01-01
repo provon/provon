@@ -3,7 +3,7 @@ import type {
   GatewayProjectRuntimeResolver,
   GatewayProjectRuntimeSnapshot,
 } from '@provon/gateway/routing/types';
-import type { ModelPricingStore, ProjectModelPriceRecord } from '@provon/model-pricing/types';
+import type { ModelPricingStore, OrganizationModelPriceRecord } from '@provon/model-pricing/types';
 import {
   cacheGatewayProjectRuntimeResolver,
   cacheModelPricingStore,
@@ -51,7 +51,7 @@ describe('gateway runtime cache', () => {
     await expect(cached(runtimeInput())).resolves.toMatchObject({ updatedAt: 2 });
   });
 
-  it('caches project runtime snapshots until ttl expiry', async () => {
+  it('caches organization runtime snapshots until ttl expiry', async () => {
     let nowMs = 1_000;
     let loads = 0;
     const cache = new MemoryGatewayRuntimeCache();
@@ -77,7 +77,7 @@ describe('gateway runtime cache', () => {
     expect(cache.gets).toBe(2);
   });
 
-  it('coalesces concurrent project runtime cache misses', async () => {
+  it('coalesces concurrent organization runtime cache misses', async () => {
     let loads = 0;
     const cache = new MemoryGatewayRuntimeCache();
     const resolver: GatewayProjectRuntimeResolver = async () => {
@@ -100,7 +100,7 @@ describe('gateway runtime cache', () => {
     expect(cache.gets).toBe(1);
   });
 
-  it('caches project runtime snapshots in L1 without an external cache', async () => {
+  it('caches organization runtime snapshots in L1 without an external cache', async () => {
     let loads = 0;
     const resolver: GatewayProjectRuntimeResolver = async () => {
       loads += 1;
@@ -121,7 +121,7 @@ describe('gateway runtime cache', () => {
     expect(cacheScope.entries.size).toBe(1);
   });
 
-  it('schedules external project runtime cache writes in the background', async () => {
+  it('schedules external organization runtime cache writes in the background', async () => {
     const cache = new BlockingPutGatewayRuntimeCache();
     const runBackgroundTask = vi.fn();
     const resolver: GatewayProjectRuntimeResolver = async () => runtimeSnapshot({ updatedAt: 1 });
@@ -140,9 +140,9 @@ describe('gateway runtime cache', () => {
     expect(runBackgroundTask).toHaveBeenCalledWith(expect.any(Promise));
   });
 
-  it('falls open when cached project runtime JSON is malformed', async () => {
+  it('falls open when cached organization runtime JSON is malformed', async () => {
     const cache = new MemoryGatewayRuntimeCache();
-    cache.values.set('test:v2:project-runtime:proj_1', { invalid: true });
+    cache.values.set('test:v2:project-runtime:org_1', { invalid: true });
     const resolver = vi.fn<GatewayProjectRuntimeResolver>(async () =>
       runtimeSnapshot({ updatedAt: 42 }),
     );
@@ -157,7 +157,7 @@ describe('gateway runtime cache', () => {
     expect(resolver).toHaveBeenCalledOnce();
   });
 
-  it('caches project model pricing lists and invalidates them on writes', async () => {
+  it('caches organization model pricing lists and invalidates them on writes', async () => {
     let nowMs = 1_000;
     const cache = new MemoryGatewayRuntimeCache();
     const store: ModelPricingStore = {
@@ -189,7 +189,7 @@ describe('gateway runtime cache', () => {
     expect(store.list).toHaveBeenCalledTimes(2);
   });
 
-  it('caches project model pricing lists in L1 without an external cache', async () => {
+  it('caches organization model pricing lists in L1 without an external cache', async () => {
     const store: ModelPricingStore = {
       list: vi.fn(async () => [modelPrice({ updatedAt: 1_000 })]),
       upsert: vi.fn(async () => modelPrice({ updatedAt: 1_001 })),
@@ -211,7 +211,7 @@ describe('gateway runtime cache', () => {
     expect(cacheScope.entries.size).toBe(1);
   });
 
-  it('supports explicit project model pricing invalidation', async () => {
+  it('supports explicit organization model pricing invalidation', async () => {
     let nowMs = 1_000;
     const cache = new MemoryGatewayRuntimeCache();
     const store: ModelPricingStore = {
@@ -234,7 +234,7 @@ describe('gateway runtime cache', () => {
     await expect(cached.list(priceListInput())).resolves.toMatchObject([{ updatedAt: 1_100 }]);
 
     expect(store.list).toHaveBeenCalledTimes(2);
-    expect(cache.deletes).toEqual(['test:v2:model-pricing:org_1:proj_1:all']);
+    expect(cache.deletes).toEqual(['test:v2:model-pricing:org_1:all']);
   });
 
   it('bypasses model pricing cache for provider-scoped reads', async () => {
@@ -288,8 +288,6 @@ function runtimeInput() {
   return {
     requestContext: {
       organizationId: 'org_1',
-      projectId: 'proj_1',
-      actor: { type: 'system' },
     },
     path: '/v1/chat/completions',
     request: new Request('https://gateway.test/v1/chat/completions'),
@@ -299,7 +297,6 @@ function runtimeInput() {
 function runtimeSnapshot(input: { updatedAt: number }): GatewayProjectRuntimeSnapshot {
   return {
     organizationId: 'org_1',
-    projectId: 'proj_1',
     enabled: true,
     config: { providers: [] },
     observability: {},
@@ -313,19 +310,17 @@ function runtimeSnapshot(input: { updatedAt: number }): GatewayProjectRuntimeSna
 function priceListInput() {
   return {
     organizationId: 'org_1',
-    projectId: 'proj_1',
   };
 }
 
-function modelPrice(input: { updatedAt: number }): ProjectModelPriceRecord {
+function modelPrice(input: { updatedAt: number }): OrganizationModelPriceRecord {
   return {
     id: 'mp_1',
     organizationId: 'org_1',
-    projectId: 'proj_1',
     providerId: 'test-provider',
     modelId: 'gpt-test',
     pricingTiers: [],
-    source: 'project_custom',
+    source: 'org_custom',
     baseModelPriceId: null,
     createdAt: 0,
     updatedAt: input.updatedAt,

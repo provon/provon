@@ -28,7 +28,7 @@ describe('generated Pi trace extension', () => {
     const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-pi-plugin-'));
     dirs.push(projectDir);
     const trace = installPiHooks(
-      { projectDir, projectId: 'p', apiKey: 'k', apiUrl: 'https://api.example.test' },
+      { projectDir, apiKey: 'k', apiUrl: 'https://api.example.test' },
       'trace',
     );
     const harnessPath = path.join(projectDir, 'pi-trace-harness.mjs');

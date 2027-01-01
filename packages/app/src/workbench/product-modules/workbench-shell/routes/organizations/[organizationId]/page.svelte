@@ -1,5 +1,4 @@
 <script lang="ts">
-  import { goto } from '$app/navigation';
   import type { WorkspaceProject } from '@provon/api/workbench/api-types';
   import PageHeader from '$lib/components/shell/PageHeader.svelte';
   import { Button } from '$lib/components/ui/button';
@@ -7,12 +6,9 @@
   import { organizationSettingsHref } from '../../../../settings/settings-route';
   import { openSettings } from '../../../../settings/settings-url';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import { capacityGate } from '$lib/workspace/capacity-gate';
-  import { setActiveProject, type Project } from '$lib/workspace/state';
-  import { cn, identityTileClass } from '$lib/utils';
-  import CreateProjectDialog from '../../../components/workspace/CreateProjectDialog.svelte';
+  import ProjectIcon from '$lib/components/workspace/ProjectIcon.svelte';
+  import NewProjectDialog from '../../../components/workspace/NewProjectDialog.svelte';
   import ArrowUpRight from '@lucide/svelte/icons/arrow-up-right';
-  import GalleryVerticalEnd from '@lucide/svelte/icons/gallery-vertical-end';
   import Plus from '@lucide/svelte/icons/plus';
   import Settings from '@lucide/svelte/icons/settings';
 
@@ -28,11 +24,6 @@
 
   let createProjectDialogOpen = $state(false);
 
-  const projectGate = $derived($capacityGate);
-  const projectBlocked = $derived(!projectGate.canCreateProject);
-  const newProjectLabel = $derived(projectBlocked ? 'Upgrade to add a project' : 'New project');
-  const emptyActionLabel = $derived(projectBlocked ? 'Upgrade to add a project' : 'Create project');
-
   const projectCountLabel = $derived(
     data.projects.length === 0
       ? undefined
@@ -42,22 +33,14 @@
   );
 
   function openCreateProject(): void {
-    if (!projectBlocked) {
-      createProjectDialogOpen = true;
-      return;
-    }
-    if (projectGate.projectActionHref) void goto(projectGate.projectActionHref);
-  }
-
-  function handleProjectCreated(project: Project): void {
-    void setActiveProject(project.id);
+    createProjectDialogOpen = true;
   }
 </script>
 
 {#snippet emptyActions()}
   <Button onclick={openCreateProject}>
     <Plus class="size-4" />
-    {emptyActionLabel}
+    New project
   </Button>
 {/snippet}
 
@@ -81,7 +64,7 @@
       </Button>
       <Button onclick={openCreateProject}>
         <Plus class="size-3.5" />
-        {newProjectLabel}
+        New project
       </Button>
     {/snippet}
   </PageHeader>
@@ -94,14 +77,7 @@
             href={workspaceProjectRoutes.dashboard(project.slug)}
             class="group flex min-h-14 items-center gap-3 px-4 py-3 transition-colors hover:bg-muted/40 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none focus-visible:ring-inset"
           >
-            <span
-              class={cn(
-                'flex size-8 shrink-0 items-center justify-center rounded-md',
-                identityTileClass(project.id),
-              )}
-            >
-              <GalleryVerticalEnd class="size-4" />
-            </span>
+            <ProjectIcon seed={project.id} class="size-8" />
             <span class="min-w-0 flex-1 truncate text-body font-medium text-foreground">
               {project.name}
             </span>
@@ -122,7 +98,4 @@
   {/if}
 </section>
 
-<CreateProjectDialog
-  bind:open={createProjectDialogOpen}
-  onProjectCreated={handleProjectCreated}
-/>
+<NewProjectDialog bind:open={createProjectDialogOpen} />

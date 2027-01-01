@@ -1,14 +1,15 @@
 ---
-description: Guardrails inspect prompts, tool calls, and streamed output with deterministic and model-backed rules — log, rewrite, or block before content reaches the model or client.
-updated: 2026-12-19
+description: Guardrails inspect prompts, tool calls, and streamed output with deterministic and model-backed organization rules — log, rewrite, or block before content reaches the model or client.
+updated: 2026-12-31
 ---
 
 # Guardrails
 
 Guardrails are synchronous checks on content crossing the model/tool boundary. A rule records,
 rewrites, or blocks the exchange through the [SDKs](../connect/sdks.md) or
-[agent hooks](../connect/agent-hooks.md). Model-backed checks run
-server-side with a model from **Settings → Models**.
+[agent hooks](../connect/agent-hooks.md). Enforce rules belong to the organization and are shared
+by every project in it. Model-backed checks run server-side with a model from
+**Organization Settings → Models**.
 
 ```mermaid
 flowchart TB
@@ -79,17 +80,20 @@ redacted content.
 
 ## Configure
 
-All three rule families live in **Settings → Rules**: **Enforce** (guardrails),
-**Guide** ([checks](../checks/index.md)), and **Learn** ([memory rules](../memory/rules.md)).
+All three rule families live in **Organization Settings → Rules**
+(`/settings/organizations/:slug/rules`): **Enforce** (guardrails),
+**Guide** ([guides](../guides/index.md)), and **Learn** ([memory rules](../memory/rules.md)).
+One organization Rules document applies to every project; there is no project inheritance layer.
 Choose **Enforce** to filter them. The section
 covers state, action/params, failure strategy, evidence capture, priorities, templates, profile
 import/export, Test/dry-run, hit stats, and **Observe all** / **Pause all** bulk actions.
 
-| Surface     | Entry                                                                                        |
-| ----------- | -------------------------------------------------------------------------------------------- |
-| Workbench   | **Settings → Rules → Enforce**                                                               |
-| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/enforce` |
-| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` (same store, profile shape)             |
+| Surface     | Entry                                                                                                         |
+| ----------- | ------------------------------------------------------------------------------------------------------------- |
+| Workbench   | **Organization Settings → Rules → Enforce**                                                                   |
+| Unified API | `GET/PATCH /v1/organizations/:organizationId/rules[/:ruleId]`, `PUT .../rules/family-settings/enforce`        |
+| Profile API | `GET/PUT /v1/organizations/:organizationId/gateway/guardrails` (same store, profile shape)                    |
+| Project API | `/v1/projects/:projectId/rules...` and `.../gateway/guardrails` — same organization rules for API-key callers |
 
 Contract and revision checks: [Workspace API](../api/workspace.md#unified-rules).
 
@@ -129,18 +133,18 @@ Contract and revision checks: [Workspace API](../api/workspace.md#unified-rules)
 
 ## Troubleshooting
 
-| Symptom                 | Fix                                                                                              |
-| ----------------------- | ------------------------------------------------------------------------------------------------ |
-| Rule never fires        | Check enabled, direction includes the sample side, and action is not Log if a block is expected. |
-| `not_evaluated` in test | Sample lacks the dependency (schemas, tool name for `tool_call`, …).                             |
-| Save returns `400`      | Unsupported action/rule pair, unknown id/category, or out-of-range parameter.                    |
-| Streamed secret leaked  | Chunk mode cannot retract bytes; use `streamMode: "segment"` under Enforce.                      |
-| Model rule inert        | No checker model and policy not closed; set **Settings → Models** or `onCheckerError: "closed"`. |
+| Symptom                 | Fix                                                                                                           |
+| ----------------------- | ------------------------------------------------------------------------------------------------------------- |
+| Rule never fires        | Check enabled, direction includes the sample side, and action is not Log if a block is expected.              |
+| `not_evaluated` in test | Sample lacks the dependency (schemas, tool name for `tool_call`, …).                                          |
+| Save returns `400`      | Unsupported action/rule pair, unknown id/category, or out-of-range parameter.                                 |
+| Streamed secret leaked  | Chunk mode cannot retract bytes; use `streamMode: "segment"` under Enforce.                                   |
+| Model rule inert        | No checker model and policy not closed; set **Organization Settings → Models** or `onCheckerError: "closed"`. |
 
 ## Next
 
 <CardGrid columns="3">
   <Card title="Rule catalog" icon="book-marked" href="./rules.md" desc="Every plugin id, direction, action, config shape."/>
   <Card title="Testing & evidence" icon="radar" href="./testing-and-observability.md" desc="Dry-run/preview, events, block/rewrite contracts."/>
-  <Card title="Check rules" icon="stethoscope" href="../checks/index.md" desc="Deliver project check rules to agents as context and skill."/>
+  <Card title="Guides" icon="stethoscope" href="../guides/index.md" desc="Deliver organization guides to agents as context and skill."/>
 </CardGrid>

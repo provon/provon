@@ -5,7 +5,6 @@ import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
 import type { Permission } from '@provon/auth/access/permissions';
 import type {
   DashboardWidgetQueryExecution,
-  DashboardQueryWidgetDefinition,
   DashboardQueryService,
 } from '@provon/observability/dashboards/query-service';
 import { maxDashboardWidgets } from '@provon/observability/dashboards/constants';
@@ -13,7 +12,7 @@ import { normalizeDashboardDefinition } from '@provon/observability/dashboards/n
 import { resolveTimeRange } from '@provon/observability/time-range';
 import {
   type CreateProjectDashboardRequest,
-  isQueryWidget,
+  type WidgetDefinition,
   type UpdateProjectDashboardRequest,
 } from '@provon/observability/dashboards/definition';
 import {
@@ -25,6 +24,7 @@ import {
 import { jsonErrorResponse } from '../http/hono/responses.js';
 import { readJsonObject } from '../http/request/payload.js';
 import type { ProjectDashboardStore } from '@provon/observability/dashboards/store';
+import { executeDashboardWidgetQueries } from './execute-dashboard-widget-queries.js';
 
 export interface DashboardRoutesOptions {
   authResolver?: AuthResolver;
@@ -240,11 +240,9 @@ async function streamDashboard(
     );
   }
 
-  let widgets: DashboardQueryWidgetDefinition[] = [];
+  let widgets: WidgetDefinition[];
   try {
-    widgets = normalizeDashboardDefinition({ widgets: payload.widgets })
-      .widgets.filter(isQueryWidget)
-      .map((widget) => ({ id: widget.id, title: widget.title, query: widget.config.query }));
+    widgets = normalizeDashboardDefinition({ widgets: payload.widgets }).widgets;
   } catch (err) {
     return jsonErrorResponse(
       400,
@@ -314,7 +312,7 @@ async function streamDashboard(
             ? sendEvent('widget_data', {
                 widgetId: result.widget.id,
                 status: 'success',
-                rows: result.result.rows,
+                ...result.result,
                 trend: result.result.trend ?? null,
                 durationMs: result.durationMs,
               })
@@ -343,7 +341,8 @@ async function streamDashboard(
         const streamStartedAt = Date.now();
         const result =
           widgets.length > 0
-            ? await queryService.executeWidgetsWithPriorRange(
+            ? await executeDashboardWidgetQueries(
+                queryService,
                 requestContext.projectId,
                 widgets,
                 queryStartMs,

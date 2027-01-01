@@ -38,7 +38,7 @@ const document = {
   guide: {
     rules: [
       {
-        id: 'ckrl_file_naming',
+        id: 'gudf_file_naming',
         key: 'file-naming',
         name: 'Code file naming',
         description: 'Check that source file names follow the naming convention.',

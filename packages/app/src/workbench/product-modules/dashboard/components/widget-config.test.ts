@@ -1,12 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { QueryWidgetDefinition } from '@provon/observability/dashboards/definition';
-import { DEFAULT_SEARCH_WIDGET } from '@provon/observability/dashboards/template';
 import { normalizeDashboardDefinition } from '@provon/observability/dashboards/normalizer';
 import {
-  cloneWidget,
   serializeWidgetQueries,
+  additionalMetricOptions,
   compatibleDisplayOptions,
   setWidgetDisplay,
+  setWidgetDimension,
   setWidgetMetric,
   formatValue,
   formatUsd,
@@ -60,14 +60,42 @@ describe('widget-config', () => {
     expect(normalizeDashboardDefinition({ widgets: [w] }).widgets).toEqual([w]);
   });
 
-  it('does not reload query data when a search widget is added or configured', () => {
+  it('configures a distribution while preserving the chosen metric and filters', () => {
     const chart = widget();
-    const search = cloneWidget(DEFAULT_SEARCH_WIDGET);
-    expect(serializeWidgetQueries([search, chart])).toBe(serializeWidgetQueries([chart]));
-    search.title = 'Find trace';
-    search.config.defaultMode = 'user-id';
-    expect(serializeWidgetQueries([chart, search])).toBe(serializeWidgetQueries([chart]));
-    expect(serializeWidgetQueries([search])).toBe('[]');
+    const filters = chart.config.query.filters;
+    const displays = compatibleDisplayOptions(chart).map((option) => option.label);
+    expect(displays).toContain('Distribution & Trend');
+    expect(displays).not.toContain('Spend by agent');
+    expect(displays).not.toContain('Token usage');
+    setWidgetDisplay(chart, 'distribution_trend');
+    setWidgetDimension(chart, 'service');
+    expect(chart.config.query).toMatchObject({
+      metric: 'total_cost',
+      dimensions: ['service'],
+      limit: 5,
+    });
+    expect(chart.config.query.filters).toEqual(filters);
+    expect(normalizeDashboardDefinition({ widgets: [chart] }).widgets[0]?.config.query).toEqual(
+      chart.config.query,
+    );
+    setWidgetDisplay(chart, 'table');
+    expect(normalizeDashboardDefinition({ widgets: [chart] }).widgets[0]?.config.query.shape).toBe(
+      'breakdown',
+    );
+  });
+  it('lets a bar chart combine compatible metrics and clears them when grouping', () => {
+    const chart = widget();
+    setWidgetDisplay(chart, 'bar');
+    setWidgetDimension(chart, 'none');
+    setWidgetMetric(chart, 'model_input_tokens');
+    expect(additionalMetricOptions(chart).map((option) => option.value)).toContain(
+      'model_output_tokens',
+    );
+    chart.config.query.additionalMetrics = ['model_output_tokens'];
+    chart.config.presentation.seriesLayout = 'stacked';
+    expect(normalizeDashboardDefinition({ widgets: [chart] }).widgets).toEqual([chart]);
+    setWidgetDimension(chart, 'service');
+    expect(chart.config.query.additionalMetrics).toBeUndefined();
   });
   it.each(['list', 'summary'] as const)(
     'switches to %s without changing business query',

@@ -27,7 +27,7 @@ function dshProfile(
     bundleInstalled: true,
     keyConfigured: true,
     apiOrigin: 'http://127.0.0.1:3000',
-    projectId: 'project-a',
+    orgId: 'org-a',
     mode: 'protect',
     guardFailMode: null,
     configPath: `/home/test-user/.dsh/profiles/${profile}/cordis.patch.yml`,
@@ -38,24 +38,27 @@ function dshProfile(
 }
 
 describe('connectedAgentIds', () => {
-  it('keeps only installed hook integrations bound to the project', () => {
-    const ids = connectedAgentIds('project-a', {
+  it('keeps only installed hook integrations bound to the organization', () => {
+    const ids = connectedAgentIds('org-a', {
       hooks: () => [
         hookStatus({
           agent: 'claude-code',
-          binding: { projectId: 'project-a', apiUrl: 'http://127.0.0.1:3000' },
+          binding: { orgId: 'org-a', apiUrl: 'http://127.0.0.1:3000' },
         }),
         hookStatus({
           agent: 'codex',
-          binding: { projectId: 'project-b', apiUrl: 'http://127.0.0.1:3000' },
+          binding: { orgId: 'org-b', apiUrl: 'http://127.0.0.1:3000' },
         }),
-        hookStatus({ agent: 'pi', binding: { projectId: 'project-a', apiUrl: null } }),
+        hookStatus({
+          agent: 'pi',
+          binding: { orgId: 'org-a', apiUrl: null },
+        }),
         hookStatus({
           agent: 'cursor',
           target: 'cursor',
           guard: { installed: false, path: null },
           trace: { installed: false, path: null },
-          binding: { projectId: 'project-a', apiUrl: null },
+          binding: { orgId: 'org-a', apiUrl: null },
         }),
       ],
       dsh: () => ({ profileStatuses: [] }),
@@ -64,14 +67,14 @@ describe('connectedAgentIds', () => {
     expect([...ids]).toEqual(['claude-code', 'pi']);
   });
 
-  it('includes DeepSeek Harness only when a profile carries the project plugin', () => {
-    const ids = connectedAgentIds('project-a', {
+  it('includes DeepSeek Harness only when a profile carries the organization plugin', () => {
+    const ids = connectedAgentIds('org-a', {
       hooks: () => [],
       dsh: () => ({
         profileStatuses: [
-          dshProfile('desktop', { projectId: 'project-b' }),
+          dshProfile('desktop', { orgId: 'org-b' }),
           dshProfile('headless', { bundleInstalled: false }),
-          dshProfile('work', { projectId: 'project-a' }),
+          dshProfile('work', { orgId: 'org-a' }),
         ],
       }),
     });
@@ -80,7 +83,7 @@ describe('connectedAgentIds', () => {
   });
 
   it('ignores a plugin profile whose bundle is not present', () => {
-    const ids = connectedAgentIds('project-a', {
+    const ids = connectedAgentIds('org-a', {
       hooks: () => [],
       dsh: () => ({
         profileStatuses: [dshProfile('desktop', { bundleInstalled: false })],

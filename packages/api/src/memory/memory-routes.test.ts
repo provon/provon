@@ -1,6 +1,7 @@
 import type { AuthResolver } from '@provon/auth/resolver';
-import { SingleTenantAuthResolver } from '@provon/auth/resolver';
-import type { RequestContext } from '@provon/auth/request-context';
+import { ForbiddenError, SingleTenantAuthResolver } from '@provon/auth/resolver';
+import type { ApiKeyScopeContext, RequestContext } from '@provon/auth/request-context';
+import type { SessionUser } from '@provon/tenancy/session-user';
 import {
   memoryFingerprint,
   type MemoryListFilter,
@@ -11,12 +12,15 @@ import { describe, expect, it, vi } from 'vitest';
 import { MemoryService } from './memory-service.js';
 import { createMemoryRoutes } from './memory-routes.js';
 
+const ORG = 'org_1';
 const PROJECT = 'proj_1';
 
 function record(overrides: Partial<MemoryRecord>): MemoryRecord {
   return {
     id: 'mmem_1',
-    projectId: PROJECT,
+    orgId: ORG,
+    projectId: null,
+    visibility: 'org',
     status: 'active',
     pinned: false,
     content: 'Prefer concise replies.',
@@ -37,22 +41,33 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { rows: MemoryRecord
       rows.push(cloneRecord(r));
       return cloneRecord(r);
     },
-    async getMemory(_p, id) {
-      const found = rows.find((r) => r.id === id);
+    async getMemory(orgId, id) {
+      const found = rows.find((r) => r.orgId === orgId && r.id === id);
       return found ? cloneRecord(found) : null;
     },
-    async findByFingerprint(_p, fp) {
-      const found = rows.find((r) => r.fingerprint === fp);
+    async findByFingerprint(orgId, fp, scope) {
+      const found = rows.find(
+        (r) =>
+          r.orgId === orgId &&
+          r.fingerprint === fp &&
+          r.visibility === scope.visibility &&
+          (scope.visibility === 'org' || r.projectId === (scope.projectId ?? null)),
+      );
       return found ? cloneRecord(found) : null;
     },
-    async listMemories(p, filter: MemoryListFilter = {}) {
+    async listMemories(orgId, filter: MemoryListFilter = {}) {
       const limit = filter.limit ?? 100;
       const offset = filter.offset ?? 0;
       const scope = filter.status ?? 'active';
       const query = filter.query?.toLowerCase();
       return rows
-        .filter((r) => r.projectId === p)
+        .filter((r) => r.orgId === orgId)
         .filter((r) => scope === 'all' || r.status === scope)
+        .filter((r) =>
+          filter.projectId === undefined
+            ? true
+            : r.visibility === 'org' || r.projectId === filter.projectId,
+        )
         .filter((r) =>
           !query ? true : `${r.content} ${r.topics.join(' ')}`.toLowerCase().includes(query),
         )
@@ -65,13 +80,15 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { rows: MemoryRecord
         .slice(offset, offset + limit)
         .map(cloneRecord);
     },
-    async updateMemory(_p, id, patch) {
-      const index = rows.findIndex((r) => r.id === id);
+    async updateMemory(orgId, id, patch) {
+      const index = rows.findIndex((r) => r.orgId === orgId && r.id === id);
       if (index < 0) return null;
       const row = rows[index]!;
       const next: MemoryRecord = {
         ...row,
         ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.visibility !== undefined ? { visibility: patch.visibility } : {}),
+        ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
         ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
         ...(patch.content !== undefined ? { content: patch.content } : {}),
         ...(patch.topics !== undefined ? { topics: [...patch.topics] } : {}),
@@ -82,8 +99,8 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { rows: MemoryRecord
       rows[index] = next;
       return cloneRecord(next);
     },
-    async deleteMemory(_p, id) {
-      const i = rows.findIndex((r) => r.id === id);
+    async deleteMemory(orgId, id) {
+      const i = rows.findIndex((r) => r.orgId === orgId && r.id === id);
       if (i < 0) return false;
       rows.splice(i, 1);
       return true;
@@ -91,24 +108,44 @@ function inMemoryStore(rows: MemoryRecord[]): MemoryStore & { rows: MemoryRecord
   };
 }
 
+function sessionUser(role: 'OWNER' | 'VIEWER' = 'OWNER'): SessionUser {
+  return {
+    id: 'user_1',
+    email: 'ada@example.com',
+    canCreateOrganizations: true,
+    organizations: [{ id: ORG, slug: 'acme', name: 'Acme', kind: 'standard', role, projects: [] }],
+  } as unknown as SessionUser;
+}
+
+function sessionServices() {
+  return {
+    sessionUserResolver: { resolve: vi.fn(async () => sessionUser()) },
+  };
+}
+
 function appWith(rows: MemoryRecord[], reconciler?: unknown) {
   const store = inMemoryStore(rows);
   return createMemoryRoutes({
-    authResolver: new SingleTenantAuthResolver({ organizationId: 'org_1', projectId: PROJECT }),
+    authResolver: new SingleTenantAuthResolver({ organizationId: ORG, projectId: PROJECT }),
+    sessionServices: sessionServices(),
     service: new MemoryService(store),
     ...(reconciler ? { reconciler: reconciler as never } : {}),
   });
 }
 
-function apiKeyContext(capabilities: readonly string[]): RequestContext {
+function apiKeyContext(
+  capabilities: readonly string[],
+  keyScope: ApiKeyScopeContext = { type: 'project', orgId: ORG, projectId: PROJECT },
+  projectId: string = PROJECT,
+): RequestContext {
   return {
-    organizationId: 'org_1',
-    projectId: PROJECT,
+    organizationId: ORG,
+    projectId,
     actor: {
       type: 'api_key',
       apiKeyId: 'key_1',
       apiKeyCapabilities: capabilities,
-      apiKeyScope: { type: 'project', orgId: 'org_1', projectId: PROJECT },
+      apiKeyScope: keyScope,
       accessState: 'active',
     },
   };
@@ -132,6 +169,25 @@ function appWithApiKey(
   });
 }
 
+function appWithOrganizationApiKey(
+  rows: MemoryRecord[],
+  capabilities: readonly string[] = ['memory:read', 'memory:write'],
+) {
+  const store = inMemoryStore(rows);
+  const authResolver: AuthResolver = {
+    async resolve(request: Request, requestedProjectId?: string) {
+      const header = request.headers.get('x-provon-project-id')?.trim() || undefined;
+      const projectId = requestedProjectId ?? header;
+      if (!projectId) throw new ForbiddenError('organization API keys require a project target');
+      return apiKeyContext(capabilities, { type: 'organization', orgId: ORG }, projectId);
+    },
+  };
+  return createMemoryRoutes({
+    authResolver,
+    service: new MemoryService(store),
+  });
+}
+
 describe('memory routes list and create', () => {
   it('lists stored rows and pages with limit and offset', async () => {
     const app = appWith(
@@ -145,7 +201,35 @@ describe('memory routes list and create', () => {
     expect(body.memories.map((m: MemoryRecord) => m.id)).toEqual(['mmem_2', 'mmem_3']);
   });
 
-  it('creates a memory and deduplicates the same statement', async () => {
+  it('lists organization-visible and only this project memories on project routes', async () => {
+    const app = appWith([
+      record({ id: 'mmem_org' }),
+      record({
+        id: 'mmem_p1',
+        visibility: 'project',
+        projectId: PROJECT,
+        content: 'Project one statement long enough.',
+        fingerprint: memoryFingerprint('Project one statement long enough.'),
+      }),
+      record({
+        id: 'mmem_p2',
+        visibility: 'project',
+        projectId: 'proj_2',
+        content: 'Project two statement long enough.',
+        fingerprint: memoryFingerprint('Project two statement long enough.'),
+      }),
+    ]);
+
+    const res = await app.request(`/v1/projects/${PROJECT}/memories`);
+    const ids = (await res.json()).memories.map((m: MemoryRecord) => m.id);
+    expect(ids).toEqual(expect.arrayContaining(['mmem_org', 'mmem_p1']));
+    expect(ids).not.toContain('mmem_p2');
+
+    const hidden = await app.request(`/v1/projects/${PROJECT}/memories/mmem_p2`);
+    expect(hidden.status).toBe(404);
+  });
+
+  it('creates a project-scoped memory in the project organization and deduplicates it', async () => {
     const rows: MemoryRecord[] = [];
     const app = appWith(rows);
     const create = (body: unknown) =>
@@ -163,6 +247,11 @@ describe('memory routes list and create', () => {
     const created = (await first.json()).memory as MemoryRecord;
     expect(created.content).toBe('Run the release steps in dependency order.');
     expect(created.topics).toEqual(['release']);
+    expect(created).toMatchObject({
+      orgId: ORG,
+      projectId: PROJECT,
+      visibility: 'project',
+    });
     expect(rows).toHaveLength(1);
 
     const second = await create({
@@ -278,6 +367,93 @@ describe('memory routes revise and delete', () => {
   });
 });
 
+describe('memory organization routes', () => {
+  it('lists every memory in the organization and scopes consumption context by project', async () => {
+    const app = appWith([
+      record({ id: 'mmem_org', updatedAt: 3 }),
+      record({
+        id: 'mmem_p1',
+        visibility: 'project',
+        projectId: PROJECT,
+        content: 'Project one statement long enough.',
+        fingerprint: memoryFingerprint('Project one statement long enough.'),
+        updatedAt: 2,
+      }),
+      record({
+        id: 'mmem_p2',
+        visibility: 'project',
+        projectId: 'proj_2',
+        content: 'Project two statement long enough.',
+        fingerprint: memoryFingerprint('Project two statement long enough.'),
+        updatedAt: 1,
+      }),
+      record({
+        id: 'mmem_other_org',
+        orgId: 'org_2',
+        content: 'Other organization statement long enough.',
+        fingerprint: memoryFingerprint('Other organization statement long enough.'),
+      }),
+    ]);
+
+    const list = await app.request(`/v1/organizations/${ORG}/memories`);
+    expect(list.status).toBe(200);
+    const ids = (await list.json()).memories.map((m: MemoryRecord) => m.id);
+    expect(ids).toEqual(expect.arrayContaining(['mmem_org', 'mmem_p1', 'mmem_p2']));
+    expect(ids).not.toContain('mmem_other_org');
+
+    const withProject = await app.request(
+      `/v1/organizations/${ORG}/memories/context?projectId=${PROJECT}`,
+    );
+    const withProjectIds = (await withProject.json()).memories.map((m: MemoryRecord) => m.id);
+    expect(withProjectIds).toEqual(expect.arrayContaining(['mmem_org', 'mmem_p1']));
+    expect(withProjectIds).not.toContain('mmem_p2');
+
+    const orgOnly = await app.request(`/v1/organizations/${ORG}/memories/context`);
+    const orgOnlyIds = (await orgOnly.json()).memories.map((m: MemoryRecord) => m.id);
+    expect(orgOnlyIds).toEqual(['mmem_org']);
+  });
+
+  it('creates organization-visible memories by default and project-scoped memories when asked', async () => {
+    const rows: MemoryRecord[] = [];
+    const app = appWith(rows);
+    const post = (body: unknown) =>
+      app.request(`/v1/organizations/${ORG}/memories`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      });
+
+    const orgCreate = await post({ content: 'Organization-wide statement long enough.' });
+    expect(orgCreate.status).toBe(200);
+    expect((await orgCreate.json()).memory).toMatchObject({
+      orgId: ORG,
+      projectId: null,
+      visibility: 'org',
+    });
+
+    const projectCreate = await post({
+      content: 'Project scoped statement long enough.',
+      visibility: 'project',
+      projectId: 'proj_2',
+    });
+    expect(projectCreate.status).toBe(200);
+    expect((await projectCreate.json()).memory).toMatchObject({
+      orgId: ORG,
+      projectId: 'proj_2',
+      visibility: 'project',
+    });
+  });
+
+  it('requires a signed-in organization member', async () => {
+    const app = createMemoryRoutes({
+      authResolver: new SingleTenantAuthResolver({ organizationId: ORG, projectId: PROJECT }),
+      service: new MemoryService(inMemoryStore([record()])),
+    });
+    const response = await app.request(`/v1/organizations/${ORG}/memories`);
+    expect(response.status).toBe(401);
+  });
+});
+
 describe('memory context route', () => {
   it('renders active memories only through the shared context block', async () => {
     const app = appWith([
@@ -335,6 +511,45 @@ describe('memory public key-derived routes', () => {
       ).status,
     ).toBe(200);
     expect((await app.request('/v1/memories/mmem_1', { method: 'DELETE' })).status).toBe(200);
+  });
+
+  it('derives the organization from an organization API key and uses the header project', async () => {
+    const app = appWithOrganizationApiKey([
+      record({ id: 'mmem_org' }),
+      record({
+        id: 'mmem_p2',
+        visibility: 'project',
+        projectId: 'proj_2',
+        content: 'Project two statement long enough.',
+        fingerprint: memoryFingerprint('Project two statement long enough.'),
+      }),
+      record({
+        id: 'mmem_other_org',
+        orgId: 'org_2',
+        content: 'Other organization statement long enough.',
+        fingerprint: memoryFingerprint('Other organization statement long enough.'),
+      }),
+    ]);
+
+    const list = await app.request('/v1/memories', {
+      headers: { 'x-provon-project-id': PROJECT },
+    });
+    expect(list.status).toBe(200);
+    const ids = (await list.json()).memories.map((m: MemoryRecord) => m.id);
+    expect(ids).toEqual(expect.arrayContaining(['mmem_org', 'mmem_p2']));
+    expect(ids).not.toContain('mmem_other_org');
+
+    const created = await app.request('/v1/memories', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', 'x-provon-project-id': PROJECT },
+      body: JSON.stringify({ content: 'Organization key created statement.' }),
+    });
+    expect(created.status).toBe(200);
+    expect((await created.json()).memory).toMatchObject({
+      orgId: ORG,
+      projectId: PROJECT,
+      visibility: 'project',
+    });
   });
 
   it('requires an API key with memory capability on public routes', async () => {

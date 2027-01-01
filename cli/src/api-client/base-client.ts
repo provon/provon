@@ -6,6 +6,7 @@ export interface CliApiClientOptions {
   accessToken: string;
   credentialType: 'project_api_key' | 'user_access';
   projectId?: string;
+  organizationId?: string;
   fetchImpl: typeof fetch;
 }
 
@@ -35,6 +36,7 @@ export class BaseApiClient {
   protected readonly otlpTracesUrl: string;
   protected readonly accessToken: string;
   protected readonly projectId?: string;
+  protected readonly organizationId?: string;
   protected readonly fetchImpl: typeof fetch;
 
   constructor(opts: CliApiClientOptions) {
@@ -43,6 +45,7 @@ export class BaseApiClient {
     this.otlpTracesUrl = stripTrailingSlash(opts.otlpTracesUrl);
     this.accessToken = opts.accessToken;
     this.projectId = opts.projectId;
+    this.organizationId = opts.organizationId;
     this.fetchImpl = opts.fetchImpl;
   }
 
@@ -52,6 +55,10 @@ export class BaseApiClient {
 
   get resolvedProjectId(): string | undefined {
     return this.projectId;
+  }
+
+  get resolvedOrganizationId(): string | undefined {
+    return this.organizationId;
   }
 
   get resolvedCredentialType(): CliApiClientOptions['credentialType'] {
@@ -74,6 +81,12 @@ export class BaseApiClient {
   protected apiPath(path: string): string {
     if (!this.projectId) return `/v1${path}`;
     return `/v1/projects/${encodeURIComponent(this.projectId)}${path}`;
+  }
+
+  /** Organization-qualified path for organization-scoped management routes. */
+  protected organizationApiPath(path: string): string {
+    if (!this.organizationId) return this.apiPath(path);
+    return `/v1/organizations/${encodeURIComponent(this.organizationId)}${path}`;
   }
 
   protected async requestJson<T>(

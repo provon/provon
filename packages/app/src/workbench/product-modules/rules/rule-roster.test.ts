@@ -1,11 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { guardrailPluginIds } from '../guardrails/guardrail-rules';
 import type { GuardrailRule } from '@provon/guardrails/types';
-import {
-  defaultCheckRuleConfiguration,
-  type CheckRule,
-  type CheckRuleKey,
-} from '@provon/checks/rules/definitions';
+import { defaultGuideConfiguration, type Guide, type GuideKey } from '@provon/guides/definitions';
 import {
   defaultMemoryRuleConfiguration,
   MEMORY_RULE_KEY,
@@ -35,12 +31,12 @@ function enforceRule(
 }
 
 function guideRule(
-  key: CheckRuleKey,
+  key: GuideKey,
   status: 'enabled' | 'disabled',
-  configuration = defaultCheckRuleConfiguration(key),
-): CheckRule {
+  configuration = defaultGuideConfiguration(key),
+): Guide {
   return {
-    id: `ckrl_test_${key}`,
+    id: `gudf_test_${key}`,
     key,
     name: key,
     description: key,
@@ -49,7 +45,7 @@ function guideRule(
   };
 }
 
-const ALL_KEYS: CheckRuleKey[] = [
+const ALL_KEYS: GuideKey[] = [
   'file-naming',
   'required-files',
   'docs-terminology',
@@ -57,7 +53,7 @@ const ALL_KEYS: CheckRuleKey[] = [
   'ui-visual',
 ];
 
-function allGuideRules(): CheckRule[] {
+function allGuides(): Guide[] {
   return ALL_KEYS.map((key) => guideRule(key, 'enabled'));
 }
 
@@ -82,7 +78,7 @@ function allLearnRules(): MemoryRule[] {
 
 describe('rule roster mapping', () => {
   it('maps all 17 enforce plugins, 5 guide rules, and the single learn policy', () => {
-    const roster = buildRoster([], allGuideRules(), allLearnRules());
+    const roster = buildRoster([], allGuides(), allLearnRules());
     expect(roster.filter((entry) => entry.family === 'enforce')).toHaveLength(17);
     expect(roster.filter((entry) => entry.family === 'guide')).toHaveLength(5);
     expect(roster.filter((entry) => entry.family === 'learn')).toHaveLength(1);
@@ -90,7 +86,7 @@ describe('rule roster mapping', () => {
   });
 
   it('assigns every rule to one of the six categories', () => {
-    const roster = buildRoster([], allGuideRules(), allLearnRules());
+    const roster = buildRoster([], allGuides(), allLearnRules());
     const groups = groupEntriesByCategory(roster);
     const categorized = groups.flatMap((group) => group.entries);
     expect(categorized).toHaveLength(23);
@@ -112,7 +108,7 @@ describe('rule roster mapping', () => {
   });
 
   it('places the mixed families in the confirmed categories', () => {
-    const roster = buildRoster([], allGuideRules(), []);
+    const roster = buildRoster([], allGuides(), []);
     const categoryOf = (key: string) => roster.find((entry) => entry.key === key)?.category;
     expect(categoryOf('pii')).toBe('data');
     expect(categoryOf('structured_output')).toBe('data');
@@ -164,7 +160,7 @@ describe('presence / add state', () => {
 
   it('keeps a disabled but tuned guide rule added', () => {
     const configuration = {
-      ...defaultCheckRuleConfiguration('docs-terminology'),
+      ...defaultGuideConfiguration('docs-terminology'),
       severity: 'high' as const,
     };
     expect(isGuideAdded(guideRule('docs-terminology', 'disabled', configuration))).toBe(true);
@@ -252,7 +248,7 @@ describe('rule family visual code', () => {
   });
 
   it('does not carry a per-rule icon on roster entries', () => {
-    const roster = buildRoster([], allGuideRules(), allLearnRules());
+    const roster = buildRoster([], allGuides(), allLearnRules());
     for (const entry of roster) {
       expect(entry).not.toHaveProperty('icon');
     }

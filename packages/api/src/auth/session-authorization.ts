@@ -29,3 +29,16 @@ export function assertProjectOrganizationId(user: SessionUser, projectId: string
   }
   throw new ForbiddenError('Forbidden');
 }
+
+/** Organization role check for session-authenticated organization configuration. */
+export function assertOrganizationPermission(
+  user: SessionUser,
+  organizationId: string,
+  permission: Permission,
+) {
+  const organization = user.organizations.find((candidate) => candidate.id === organizationId);
+  if (!organization || !hasPermission(organization.role, permission)) {
+    throw new ForbiddenError('Forbidden');
+  }
+  return organization;
+}

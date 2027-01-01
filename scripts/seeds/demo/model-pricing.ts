@@ -25,37 +25,35 @@ const SEED_MODEL_PRICING_BASE_IDS = [
   'catalog_anthropic_claude_sonnet_5_5',
 ] as const;
 
-export function seedModelPricingProfileIds(projectId: string) {
+export function seedModelPricingProfileIds(organizationId: string) {
   return {
-    openaiGpt62Sol: seedModelPricingId(projectId, 'openai-gpt-6.2-sol'),
-    openaiGpt62Astra: seedModelPricingId(projectId, 'openai-gpt-6.2-astra'),
-    anthropicClaudeOpus: seedModelPricingId(projectId, 'anthropic-claude-opus'),
-    anthropicClaudeSonnet: seedModelPricingId(projectId, 'anthropic-claude-sonnet'),
+    openaiGpt62Sol: seedModelPricingId(organizationId, 'openai-gpt-6.2-sol'),
+    openaiGpt62Astra: seedModelPricingId(organizationId, 'openai-gpt-6.2-astra'),
+    anthropicClaudeOpus: seedModelPricingId(organizationId, 'anthropic-claude-opus'),
+    anthropicClaudeSonnet: seedModelPricingId(organizationId, 'anthropic-claude-sonnet'),
   } as const;
 }
 
 export async function seedModelPricing(
   db: MetaDb,
   organizationId: string,
-  projectId: string,
   anchorMs: number,
 ): Promise<ModelPricingSeedResult> {
   const defaults = new Map(listDefaultModelPrices().map((model) => [model.id, model]));
   const seedModels = SEED_MODEL_PRICING_BASE_IDS.map((baseId, index) => {
     const model = defaults.get(baseId);
     if (!model) throw new Error(`Missing default model pricing definition ${baseId}`);
-    return projectModelPrice(model, projectId, anchorMs, index);
+    return projectModelPrice(model, organizationId, anchorMs, index);
   });
 
   const definitionRows: Array<typeof metaSchema.modelPricingDefinitions.$inferInsert> =
     seedModels.map((model) => ({
       id: model.id,
       orgId: organizationId,
-      projectId: projectId,
       providerId: model.providerId,
       modelId: model.modelId,
       normalizedModelId: normalizeModelId(model.modelId),
-      source: 'project_override',
+      source: 'org_override',
       baseModelPriceId: model.baseModelPriceId,
       createdAt: model.createdAt,
       updatedAt: model.updatedAt,
@@ -103,7 +101,7 @@ export async function seedModelPricing(
 
 function projectModelPrice(
   model: ModelPrice,
-  projectId: string,
+  organizationId: string,
   anchorMs: number,
   index: number,
 ): ModelPrice & {
@@ -111,12 +109,14 @@ function projectModelPrice(
   createdAt: number;
   updatedAt: number;
 } {
-  const id = seedDefinitionId(projectId, model.id);
+  const id = seedDefinitionId(organizationId, model.id);
   const createdAt = anchorMs + (30 + index) * 60 * 60 * 1000;
   return {
     ...model,
     id,
-    pricingTiers: model.pricingTiers.map((tier) => projectPricingTier(tier, projectId, model.id)),
+    pricingTiers: model.pricingTiers.map((tier) =>
+      projectPricingTier(tier, organizationId, model.id),
+    ),
     baseModelPriceId: model.id,
     createdAt,
     updatedAt: createdAt + 60_000,
@@ -125,10 +125,10 @@ function projectModelPrice(
 
 function projectPricingTier(
   tier: PricingTier,
-  projectId: string,
+  organizationId: string,
   baseModelId: string,
 ): PricingTier {
-  const tierId = seedHashId('mptr', [projectId, baseModelId, tier.id]);
+  const tierId = seedHashId('mptr', [organizationId, baseModelId, tier.id]);
   return {
     ...tier,
     id: tierId,
@@ -136,8 +136,8 @@ function projectPricingTier(
   };
 }
 
-function seedDefinitionId(projectId: string, baseModelId: string): string {
-  const profileIds = seedModelPricingProfileIds(projectId);
+function seedDefinitionId(organizationId: string, baseModelId: string): string {
+  const profileIds = seedModelPricingProfileIds(organizationId);
   switch (baseModelId) {
     case 'catalog_openai_gpt_6_2_sol':
       return profileIds.openaiGpt62Sol;
@@ -148,12 +148,12 @@ function seedDefinitionId(projectId: string, baseModelId: string): string {
     case 'catalog_anthropic_claude_sonnet_5_5':
       return profileIds.anthropicClaudeSonnet;
     default:
-      return seedModelPricingId(projectId, baseModelId);
+      return seedModelPricingId(organizationId, baseModelId);
   }
 }
 
-function seedModelPricingId(projectId: string, value: string): string {
-  return seedHashId('mpov', [projectId, value]);
+function seedModelPricingId(organizationId: string, value: string): string {
+  return seedHashId('mpov', [organizationId, value]);
 }
 
 function seedModelPricingPriceId(tierId: string, usageType: string): string {

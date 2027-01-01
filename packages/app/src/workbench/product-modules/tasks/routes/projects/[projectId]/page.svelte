@@ -19,7 +19,7 @@
     role="alert"
   >
     <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-    <span class="min-w-0 flex-1">{message}</span>
+    <span class="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{message}</span>
   </div>
 {/snippet}
 
@@ -35,7 +35,6 @@
   {#key data.projectId}
     <TaskComposer
       projectId={data.projectId}
-      projectName={data.projectName}
       projectSlug={data.projectSlug}
       sourceFolderBindings={data.sourceFolderBindings}
       canConfigureSourceFolders={data.canConfigureSourceFolders}

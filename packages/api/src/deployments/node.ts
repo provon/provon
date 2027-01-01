@@ -33,7 +33,7 @@ const NODE_DEPLOYMENT_ROUTES = apiRouteCapabilitySet([
   'gatewayManagement',
   'gatewayProxy',
   'workspace',
-  'checks',
+  'guides',
   'rules',
   'playground',
   'mcpManagement',

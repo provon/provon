@@ -147,7 +147,6 @@ export function applyPageFiltersToWidgets(
 
   return widgets.map((widget) => {
     const nextWidget = cloneWidget(widget);
-    if (nextWidget.kind !== 'query') return nextWidget;
     nextWidget.config.query.filters = mergeMetricFilters(
       globalFilters,
       nextWidget.config.query.filters ?? [],

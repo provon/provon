@@ -6,9 +6,10 @@ import type { Rule, RuleFamilySettings, RuleStore, StoredRule } from '@provon/ru
 import { createGuardRoutes } from '../guard/guard-routes.js';
 import { createProjectToolChecks } from '../mcp/project-tool-checks.js';
 import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
-import { provisionProjectRules } from './builtin-rules.js';
+import { provisionOrganizationRules } from './builtin-rules.js';
 import { RulesService } from './rules-service.js';
 
+const ORG = 'org_1';
 const PROJECT = 'wiring-project';
 const DENYLIST_ID = 'provon.guard.tool-call-denylist';
 
@@ -98,6 +99,10 @@ class InMemoryRuleStore implements RuleStore {
       if (!this.family.has(key)) this.family.set(key, value);
     }
   }
+
+  async deleteRule(projectId: string, ruleId: string) {
+    return this.rules.delete(`${projectId}:${ruleId}`);
+  }
 }
 
 function hookAuthResolver(): AuthResolver {
@@ -139,34 +144,34 @@ describe('rule-backed guardrail policy reaches the synchronous execution planes'
     const store = new InMemoryRuleStore();
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    const policy = await source.get({ projectId: PROJECT });
+    const policy = await source.get({ organizationId: ORG });
     expect(policy.posture).toBe('off');
     expect(policy.rules.every((rule) => rule.enabled === false)).toBe(true);
   });
 
   it('provisions the secure-by-default baseline as enforce posture', async () => {
     const store = new InMemoryRuleStore();
-    await provisionProjectRules(store, PROJECT);
+    await provisionOrganizationRules(store, ORG);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    const policy = await source.get({ projectId: PROJECT });
+    const policy = await source.get({ organizationId: ORG });
     expect(policy.posture).toBe('enforce');
     expect(policy.rules.filter((rule) => rule.enabled)).toHaveLength(2);
   });
 
   it('lets RulesService-enabled rules block the agent-hook evaluation endpoint', async () => {
     const store = new InMemoryRuleStore();
-    await provisionProjectRules(store, PROJECT);
+    await provisionOrganizationRules(store, ORG);
     const service = new RulesService(store);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    const patched = await service.patchEnforceRule(PROJECT, DENYLIST_ID, {
+    const patched = await service.patchEnforceRule(ORG, DENYLIST_ID, {
       enabled: true,
       config: { action: 'block', rules: [{ tool: 'Bash' }] },
     });
     expect(patched).not.toBeNull();
 
-    const policy = await source.get({ projectId: PROJECT });
+    const policy = await source.get({ organizationId: ORG });
     expect(policy.posture).toBe('enforce');
     expect(policy.rules.find((rule) => rule.id === DENYLIST_ID)?.enabled).toBe(true);
 
@@ -195,11 +200,11 @@ describe('rule-backed guardrail policy reaches the synchronous execution planes'
 
   it('lets the same rule back the MCP project tool checks', async () => {
     const store = new InMemoryRuleStore();
-    await provisionProjectRules(store, PROJECT);
+    await provisionOrganizationRules(store, ORG);
     const service = new RulesService(store);
     const source = createRuleBackedToolCheckPolicySource(store);
 
-    await service.patchEnforceRule(PROJECT, DENYLIST_ID, {
+    await service.patchEnforceRule(ORG, DENYLIST_ID, {
       enabled: true,
       config: { action: 'block', rules: [{ tool: 'Bash' }] },
     });

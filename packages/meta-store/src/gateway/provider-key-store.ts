@@ -70,7 +70,6 @@ export class DrizzleGatewayProviderKeyStore implements GatewayProviderKeyListSto
   async list(input: ListGatewayProviderKeysInput): Promise<GatewayProviderKeyWithCredentials[]> {
     const keyPredicates = [
       eq(gatewayProviderKeys.orgId, input.organizationId),
-      eq(gatewayProviderKeys.projectId, input.projectId),
       isNull(gatewayProviderKeys.deletedAt),
     ];
     if (!input.includeDisabled) keyPredicates.push(eq(gatewayProviderKeys.enabled, true));
@@ -117,7 +116,6 @@ export class DrizzleGatewayProviderKeyStore implements GatewayProviderKeyListSto
 
     const bindingPredicates = [
       eq(gatewayProviderKeyModelBindings.orgId, input.organizationId),
-      eq(gatewayProviderKeyModelBindings.projectId, input.projectId),
       inArray(gatewayProviderKeyModelBindings.keyId, [...keys.keys()]),
     ];
     if (!input.includeDisabled) {
@@ -161,7 +159,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
     const store = new DrizzleGatewayProviderKeyStore(this.db);
     const keys = await store.list({
       organizationId: input.organizationId,
-      projectId: input.projectId,
       provider: input.provider,
       includeDisabled: input.includeDisabled ?? true,
     });
@@ -183,7 +180,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
         .where(
           and(
             eq(gatewayProviderKeys.orgId, input.organizationId),
-            eq(gatewayProviderKeys.projectId, input.projectId),
             eq(gatewayProviderKeys.provider, input.provider),
             isNull(gatewayProviderKeys.deletedAt),
           ),
@@ -196,7 +192,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
     await this.db.insert(gatewayProviderKeys).values({
       id,
       orgId: input.organizationId,
-      projectId: input.projectId,
       provider: input.provider,
       driverId: input.driverId ?? input.provider,
       providerKind: input.providerKind ?? 'preset',
@@ -215,13 +210,13 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
       createdAt: now,
       updatedAt: now,
     });
-    return this.getKey(input.organizationId, input.projectId, id);
+    return this.getKey(input.organizationId, id);
   }
 
   async updateKey(
     input: UpdateGatewayProviderKeyInput,
   ): Promise<GatewayProviderKeyManagementRecord> {
-    await this.assertKey(input.organizationId, input.projectId, input.keyId);
+    await this.assertKey(input.organizationId, input.keyId);
     const updates: Partial<typeof gatewayProviderKeys.$inferInsert> = {
       updatedAt: this.now(),
     };
@@ -243,34 +238,33 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
     await this.db
       .update(gatewayProviderKeys)
       .set(updates)
-      .where(keyIdentity(input.organizationId, input.projectId, input.keyId));
-    return this.getKey(input.organizationId, input.projectId, input.keyId);
+      .where(keyIdentity(input.organizationId, input.keyId));
+    return this.getKey(input.organizationId, input.keyId);
   }
 
-  async deleteKey(input: {
-    organizationId: string;
-    projectId: string;
-    keyId: string;
-  }): Promise<void> {
-    await this.assertKey(input.organizationId, input.projectId, input.keyId);
+  async deleteKey(input: { organizationId: string; keyId: string }): Promise<void> {
+    await this.assertKey(input.organizationId, input.keyId);
     const now = this.now();
     await this.db
       .update(gatewayProviderKeys)
       .set({ enabled: false, deletedAt: now, updatedAt: now })
-      .where(keyIdentity(input.organizationId, input.projectId, input.keyId));
+      .where(keyIdentity(input.organizationId, input.keyId));
   }
 
   async createCredential(
     input: CreateGatewayProviderCredentialInput,
   ): Promise<GatewayProviderCredentialManagementRecord> {
-    await this.assertKey(input.organizationId, input.projectId, input.keyId);
+    await this.assertKey(input.organizationId, input.keyId);
     const now = this.now();
     const id = createGatewayProviderCredentialId();
-    const encryptedSecret = await this.encryptCredentialSecret(input.projectId, id, input.apiKey);
+    const encryptedSecret = await this.encryptCredentialSecret(
+      input.organizationId,
+      id,
+      input.apiKey,
+    );
     await this.db.insert(gatewayProviderCredentials).values({
       id,
       orgId: input.organizationId,
-      projectId: input.projectId,
       keyId: input.keyId,
       label: nullableString(input.label),
       encryptedSecret,
@@ -279,18 +273,13 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
       createdAt: now,
       updatedAt: now,
     });
-    return this.getCredential(input.organizationId, input.projectId, input.keyId, id);
+    return this.getCredential(input.organizationId, input.keyId, id);
   }
 
   async updateCredential(
     input: UpdateGatewayProviderCredentialInput,
   ): Promise<GatewayProviderCredentialManagementRecord> {
-    await this.assertCredential(
-      input.organizationId,
-      input.projectId,
-      input.keyId,
-      input.credentialId,
-    );
+    await this.assertCredential(input.organizationId, input.keyId, input.credentialId);
     const updates: Partial<typeof gatewayProviderCredentials.$inferInsert> = {
       updatedAt: this.now(),
     };
@@ -299,7 +288,7 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
     if (input.priority !== undefined) updates.priority = input.priority;
     if (input.apiKey !== undefined) {
       updates.encryptedSecret = await this.encryptCredentialSecret(
-        input.projectId,
+        input.organizationId,
         input.credentialId,
         input.apiKey,
       );
@@ -307,36 +296,23 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
     await this.db
       .update(gatewayProviderCredentials)
       .set(updates)
-      .where(
-        credentialIdentity(input.organizationId, input.projectId, input.keyId, input.credentialId),
-      );
-    return this.getCredential(
-      input.organizationId,
-      input.projectId,
-      input.keyId,
-      input.credentialId,
-    );
+      .where(credentialIdentity(input.organizationId, input.keyId, input.credentialId));
+    return this.getCredential(input.organizationId, input.keyId, input.credentialId);
   }
 
   async upsertModelBinding(
     input: UpsertGatewayProviderKeyModelBindingInput,
   ): Promise<GatewayProviderKeyModelBindingRecord> {
-    await this.assertKey(input.organizationId, input.projectId, input.keyId);
+    await this.assertKey(input.organizationId, input.keyId);
     const now = this.now();
     const gatewayModelId = input.gatewayModelId.trim();
     const upstreamModelId = (input.upstreamModelId ?? input.gatewayModelId).trim();
     const normalizedGatewayModelId = normalizeModel(gatewayModelId);
     const normalizedUpstreamModelId = normalizeModel(upstreamModelId);
     const existing = input.bindingId
-      ? await this.selectModelBinding(
-          input.organizationId,
-          input.projectId,
-          input.keyId,
-          input.bindingId,
-        )
+      ? await this.selectModelBinding(input.organizationId, input.keyId, input.bindingId)
       : await this.selectModelBindingByGatewayModel(
           input.organizationId,
-          input.projectId,
           input.keyId,
           normalizedGatewayModelId,
         );
@@ -369,18 +345,16 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
           and(
             eq(gatewayProviderKeyModelBindings.id, existing.id),
             eq(gatewayProviderKeyModelBindings.orgId, input.organizationId),
-            eq(gatewayProviderKeyModelBindings.projectId, input.projectId),
             eq(gatewayProviderKeyModelBindings.keyId, input.keyId),
           ),
         );
-      return this.getModelBinding(input.organizationId, input.projectId, input.keyId, existing.id);
+      return this.getModelBinding(input.organizationId, input.keyId, existing.id);
     }
 
     const id = createGatewayModelBindingId();
     await this.db.insert(gatewayProviderKeyModelBindings).values({
       id,
       orgId: input.organizationId,
-      projectId: input.projectId,
       keyId: input.keyId,
       gatewayModelId,
       normalizedGatewayModelId,
@@ -398,13 +372,12 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
       createdAt: now,
       updatedAt: now,
     });
-    return this.getModelBinding(input.organizationId, input.projectId, input.keyId, id);
+    return this.getModelBinding(input.organizationId, input.keyId, id);
   }
 
   async deleteModelBinding(input: DeleteGatewayProviderKeyModelBindingInput): Promise<void> {
     const existing = await this.selectModelBinding(
       input.organizationId,
-      input.projectId,
       input.keyId,
       input.bindingId,
     );
@@ -418,7 +391,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
         and(
           eq(gatewayProviderKeyModelBindings.id, input.bindingId),
           eq(gatewayProviderKeyModelBindings.orgId, input.organizationId),
-          eq(gatewayProviderKeyModelBindings.projectId, input.projectId),
           eq(gatewayProviderKeyModelBindings.keyId, input.keyId),
         ),
       );
@@ -426,12 +398,10 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
 
   private async getKey(
     organizationId: string,
-    projectId: string,
     keyId: string,
   ): Promise<GatewayProviderKeyManagementRecord> {
     const keys = await this.list({
       organizationId,
-      projectId,
       includeDisabled: true,
     });
     const key = keys.find((entry) => entry.id === keyId);
@@ -441,11 +411,10 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
 
   private async getCredential(
     organizationId: string,
-    projectId: string,
     keyId: string,
     credentialId: string,
   ): Promise<GatewayProviderCredentialManagementRecord> {
-    const row = await this.assertCredential(organizationId, projectId, keyId, credentialId);
+    const row = await this.assertCredential(organizationId, keyId, credentialId);
     const credential = mapCredential(row);
     const maskedSecretByCredentialId = await this.maskedSecretsByCredentialId([credential]);
     return toManagementCredential(
@@ -456,24 +425,22 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
 
   private async getModelBinding(
     organizationId: string,
-    projectId: string,
     keyId: string,
     bindingId: string,
   ): Promise<GatewayProviderKeyModelBindingRecord> {
-    const row = await this.selectModelBinding(organizationId, projectId, keyId, bindingId);
+    const row = await this.selectModelBinding(organizationId, keyId, bindingId);
     if (!row) throw new Error('Gateway Provider Key model binding was not found');
     return mapModelBinding(row);
   }
 
   private async assertKey(
     organizationId: string,
-    projectId: string,
     keyId: string,
   ): Promise<typeof gatewayProviderKeys.$inferSelect> {
     const row = await this.db
       .select()
       .from(gatewayProviderKeys)
-      .where(keyIdentity(organizationId, projectId, keyId))
+      .where(keyIdentity(organizationId, keyId))
       .limit(1)
       .then((rows) => rows[0]);
     if (!row) throw new Error('Gateway Provider Key was not found');
@@ -482,15 +449,14 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
 
   private async assertCredential(
     organizationId: string,
-    projectId: string,
     keyId: string,
     credentialId: string,
   ): Promise<typeof gatewayProviderCredentials.$inferSelect> {
-    await this.assertKey(organizationId, projectId, keyId);
+    await this.assertKey(organizationId, keyId);
     const row = await this.db
       .select()
       .from(gatewayProviderCredentials)
-      .where(credentialIdentity(organizationId, projectId, keyId, credentialId))
+      .where(credentialIdentity(organizationId, keyId, credentialId))
       .limit(1)
       .then((rows) => rows[0]);
     if (!row) throw new Error('Gateway Provider Credential was not found');
@@ -499,7 +465,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
 
   private async selectModelBinding(
     organizationId: string,
-    projectId: string,
     keyId: string,
     bindingId: string,
   ): Promise<typeof gatewayProviderKeyModelBindings.$inferSelect | undefined> {
@@ -510,7 +475,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
         and(
           eq(gatewayProviderKeyModelBindings.id, bindingId),
           eq(gatewayProviderKeyModelBindings.orgId, organizationId),
-          eq(gatewayProviderKeyModelBindings.projectId, projectId),
           eq(gatewayProviderKeyModelBindings.keyId, keyId),
         ),
       )
@@ -520,7 +484,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
 
   private async selectModelBindingByGatewayModel(
     organizationId: string,
-    projectId: string,
     keyId: string,
     normalizedGatewayModelId: string,
   ): Promise<typeof gatewayProviderKeyModelBindings.$inferSelect | undefined> {
@@ -530,7 +493,6 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
       .where(
         and(
           eq(gatewayProviderKeyModelBindings.orgId, organizationId),
-          eq(gatewayProviderKeyModelBindings.projectId, projectId),
           eq(gatewayProviderKeyModelBindings.keyId, keyId),
           eq(gatewayProviderKeyModelBindings.normalizedGatewayModelId, normalizedGatewayModelId),
         ),
@@ -540,13 +502,13 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
   }
 
   private encryptCredentialSecret(
-    projectId: string,
+    organizationId: string,
     credentialId: string,
     apiKey: string,
   ): Promise<string> {
     return encryptGatewayCredential({
       authSecret: this.credentialSecretKey,
-      projectId,
+      organizationId,
       credentialId: credentialId,
       secret: JSON.stringify({ apiKey: apiKey.trim() }),
     });
@@ -571,7 +533,7 @@ export class DrizzleGatewayProviderKeyManagementStore implements GatewayProvider
     try {
       const secretText = await decryptGatewayCredential({
         authSecret: this.credentialSecretKey,
-        projectId: credential.projectId,
+        organizationId: credential.organizationId,
         credentialId: credential.id,
         encryptedSecret: credential.encryptedSecret,
       });
@@ -600,7 +562,6 @@ export function createDrizzleGatewayCapabilityMatrixResolver({
   return async ({ requestContext, includeDisabled = true, nowMs }) => {
     const keys = await store.list({
       organizationId: requestContext.organizationId,
-      projectId: requestContext.projectId,
       includeDisabled,
     });
     return buildGatewayCapabilityMatrix({
@@ -611,25 +572,18 @@ export function createDrizzleGatewayCapabilityMatrixResolver({
   };
 }
 
-function keyIdentity(organizationId: string, projectId: string, keyId: string) {
+function keyIdentity(organizationId: string, keyId: string) {
   return and(
     eq(gatewayProviderKeys.id, keyId),
     eq(gatewayProviderKeys.orgId, organizationId),
-    eq(gatewayProviderKeys.projectId, projectId),
     isNull(gatewayProviderKeys.deletedAt),
   );
 }
 
-function credentialIdentity(
-  organizationId: string,
-  projectId: string,
-  keyId: string,
-  credentialId: string,
-) {
+function credentialIdentity(organizationId: string, keyId: string, credentialId: string) {
   return and(
     eq(gatewayProviderCredentials.id, credentialId),
     eq(gatewayProviderCredentials.orgId, organizationId),
-    eq(gatewayProviderCredentials.projectId, projectId),
     eq(gatewayProviderCredentials.keyId, keyId),
     isNull(gatewayProviderCredentials.deletedAt),
   );
@@ -638,7 +592,6 @@ function credentialIdentity(
 function keyCredentialPredicates(input: ListGatewayProviderKeysInput) {
   const predicates = [
     eq(gatewayProviderCredentials.orgId, input.organizationId),
-    eq(gatewayProviderCredentials.projectId, input.projectId),
     isNull(gatewayProviderCredentials.deletedAt),
   ];
   if (!input.includeDisabled) predicates.push(eq(gatewayProviderCredentials.enabled, true));

@@ -1,9 +1,10 @@
-import Bell from '@lucide/svelte/icons/bell';
 import Brain from '@lucide/svelte/icons/brain';
 import Building2 from '@lucide/svelte/icons/building-2';
 import FolderKanban from '@lucide/svelte/icons/folder-kanban';
 import KeyRound from '@lucide/svelte/icons/key-round';
 import Layers from '@lucide/svelte/icons/layers';
+import Bot from '@lucide/svelte/icons/bot';
+import Monitor from '@lucide/svelte/icons/monitor';
 import ScrollText from '@lucide/svelte/icons/scroll-text';
 import ShieldCheck from '@lucide/svelte/icons/shield-check';
 import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -108,6 +109,51 @@ export function buildSettingsNavigation({
           href: organizationSettingsHref(organization.slug, 'members'),
           icon: Users,
         },
+        {
+          id: 'api-keys',
+          label: 'API keys',
+          href: organizationSettingsHref(organization.slug, 'api-keys'),
+          icon: KeyRound,
+        },
+        {
+          id: 'models',
+          label: 'Models',
+          href: organizationSettingsHref(organization.slug, 'models'),
+          icon: Layers,
+        },
+        {
+          id: 'rules',
+          label: 'Rules',
+          href: organizationSettingsHref(organization.slug, 'rules'),
+          icon: ScrollText,
+        },
+        {
+          id: 'memories',
+          label: 'Memories',
+          href: organizationSettingsHref(organization.slug, 'memories'),
+          icon: Brain,
+        },
+      ],
+    });
+  }
+
+  if (organization) {
+    groups.push({
+      id: 'agents',
+      label: 'Agents',
+      items: [
+        {
+          id: 'providers',
+          label: 'Agent providers',
+          href: organizationSettingsHref(organization.slug, 'providers'),
+          icon: Bot,
+        },
+        {
+          id: 'devices',
+          label: 'Devices',
+          href: organizationSettingsHref(organization.slug, 'devices'),
+          icon: Monitor,
+        },
       ],
     });
   }
@@ -125,36 +171,6 @@ export function buildSettingsNavigation({
         label: 'Access',
         href: projectSettingsHref(project.slug, 'access'),
         icon: UserRoundCog,
-      },
-      {
-        id: 'api-keys',
-        label: 'API keys',
-        href: projectSettingsHref(project.slug, 'api-keys'),
-        icon: KeyRound,
-      },
-      {
-        id: 'notifications',
-        label: 'Notifications',
-        href: projectSettingsHref(project.slug, 'notifications'),
-        icon: Bell,
-      },
-      {
-        id: 'models',
-        label: 'Models',
-        href: projectSettingsHref(project.slug, 'models'),
-        icon: Layers,
-      },
-      {
-        id: 'rules',
-        label: 'Rules',
-        href: projectSettingsHref(project.slug, 'rules'),
-        icon: ScrollText,
-      },
-      {
-        id: 'memories',
-        label: 'Memories',
-        href: projectSettingsHref(project.slug, 'memories'),
-        icon: Brain,
       },
       ...(mcpEnabled
         ? [

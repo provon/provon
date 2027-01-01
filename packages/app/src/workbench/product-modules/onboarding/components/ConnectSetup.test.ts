@@ -5,11 +5,13 @@ const path = new URL('./ConnectSetup.svelte', import.meta.url);
 const source = readFileSync(path, 'utf8');
 
 describe('ConnectSetup', () => {
-  it('embeds the desktop agent manager scoped to the onboarding project', () => {
+  it('embeds the desktop agent manager scoped to the onboarding organization', () => {
     expect(source).toContain("import DesktopConnectSetup from './DesktopConnectSetup.svelte'");
     expect(source).toContain('const desktopAgentManager = desktopHost?.agentManager ?? null;');
     expect(source).toContain('{#if desktopAgentManager}');
-    expect(source).toContain('<DesktopConnectSetup {projectId} manager={desktopAgentManager} />');
+    expect(source).toContain(
+      '<DesktopConnectSetup {organizationId} manager={desktopAgentManager} />',
+    );
   });
 
   it('keeps terminal and API key setup under a discovery below the embedded manager', () => {

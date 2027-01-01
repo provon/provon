@@ -150,7 +150,7 @@ function lastOutputLine(output: string): string | null {
 export interface DshPluginConfigOverrides {
   apiKey?: string;
   apiOrigin?: string;
-  projectId?: string;
+  organizationId?: string;
   mode?: 'protect' | 'observe';
   guardFailMode?: 'open' | 'closed';
   memoryMode?: 'off' | 'inject';
@@ -193,7 +193,8 @@ export function writeDshPluginConfig(
   const config: Record<string, unknown> = { ...(entry.config ?? {}) };
   if (overrides.apiKey) config.apiKey = overrides.apiKey;
   if (overrides.apiOrigin) config.apiOrigin = overrides.apiOrigin;
-  if (overrides.projectId) config.projectId = overrides.projectId;
+  delete config.projectId;
+  if (overrides.organizationId) config.orgId = overrides.organizationId;
   if (overrides.mode) config.mode = overrides.mode;
   if (overrides.guardFailMode) config.guardFailMode = overrides.guardFailMode;
   if (overrides.memoryMode) config.memoryMode = overrides.memoryMode;
@@ -368,7 +369,7 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
     const write = writeDshPluginConfig(profile, {
       apiKey: options.apiKey,
       apiOrigin: options.apiOrigin,
-      projectId: options.projectId,
+      organizationId: options.organizationId,
       mode: options.mode,
       guardFailMode: options.guardFailMode,
       memoryMode: options.memoryMode,
@@ -467,7 +468,7 @@ export interface DshProfileStatus {
   bundleInstalled: boolean;
   keyConfigured: boolean;
   apiOrigin: string | null;
-  projectId: string | null;
+  orgId: string | null;
   mode: string | null;
   guardFailMode: string | null;
   configPath: string | null;
@@ -484,7 +485,7 @@ export interface DshPluginStatus {
   bundleInstalled: boolean;
   keyConfigured: boolean;
   apiOrigin: string | null;
-  projectId: string | null;
+  orgId: string | null;
   mode: string | null;
   guardFailMode: string | null;
   profileStatuses: DshProfileStatus[];
@@ -529,7 +530,7 @@ function dshProfileStatus(profile: string): DshProfileStatus {
     bundleInstalled: dshBundlePresent(profile),
     keyConfigured: profileKeyConfigured(config),
     apiOrigin: stringField(config, 'apiOrigin'),
-    projectId: stringField(config, 'projectId'),
+    orgId: stringField(config, 'orgId'),
     mode: stringField(config, 'mode'),
     guardFailMode: stringField(config, 'guardFailMode'),
     configPath: path.join(dir, 'cordis.patch.yml'),
@@ -552,7 +553,7 @@ export function dshPluginStatus(options: { profile?: string } = {}): DshPluginSt
     bundleInstalled: dshBundlePresent(profile),
     keyConfigured: profileKeyConfigured(config),
     apiOrigin: stringField(config, 'apiOrigin'),
-    projectId: stringField(config, 'projectId'),
+    orgId: stringField(config, 'orgId'),
     mode: stringField(config, 'mode'),
     guardFailMode: stringField(config, 'guardFailMode'),
     profileStatuses: resolved.profiles.map(dshProfileStatus),

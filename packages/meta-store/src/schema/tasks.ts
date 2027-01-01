@@ -9,6 +9,9 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import type {
   TaskRunnerCapabilities,
+  TaskRunnerCheckResult,
+  TaskRunnerCheckStatus,
+  TaskRunnerLaunchProfile,
   TaskRunnerStatus,
   AgentTaskContextRef,
   AgentTaskAttachment,
@@ -17,9 +20,21 @@ import type {
   AgentTaskQuestionStatus,
   AgentTaskRunStatus,
   AgentTaskStage,
+  TaskRunSelection,
   TaskSourceFolder,
 } from '@provon/tasks/tasks';
-import { projects } from './tenancy.js';
+import { organizations, projects } from './tenancy.js';
+
+export const disabledAgentProviders = sqliteTable(
+  'disabled_agent_providers',
+  {
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    agent: text('agent').notNull(),
+  },
+  (table) => ({ pk: primaryKey({ columns: [table.organizationId, table.agent] }) }),
+);
 
 export const projectTaskSourceFolders = sqliteTable(
   'project_task_source_folders',
@@ -39,10 +54,10 @@ export const projectTaskSourceFolders = sqliteTable(
 export const taskRunners = sqliteTable(
   'task_runners',
   {
-    projectId: text('project_id')
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
       .notNull()
-      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    id: text('id').notNull(),
+      .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
     deviceId: text('device_id').notNull(),
     deviceName: text('device_name').notNull(),
     agent: text('agent').notNull(),
@@ -51,7 +66,15 @@ export const taskRunners = sqliteTable(
     capabilities: text('capabilities', { mode: 'json' })
       .$type<TaskRunnerCapabilities>()
       .notNull()
-      .default({ models: [] }),
+      .default({ models: [], model_discovery: { source: 'fallback', reason: 'Not reported.' } }),
+    acceptingTasks: integer('accepting_tasks', { mode: 'boolean' }).notNull().default(true),
+    launchProfile: text('launch_profile', { mode: 'json' })
+      .$type<TaskRunnerLaunchProfile>()
+      .notNull()
+      .default({ command: null, arguments: [] }),
+    credentialKeyId: text('credential_key_id').notNull().default(''),
+    agentCredentialKeyId: text('agent_credential_key_id'),
+    disconnectedAt: integer('disconnected_at'),
     maxConcurrentTasks: integer('max_concurrent_tasks').notNull().default(1),
     wakeSeq: integer('wake_seq').notNull().default(0),
     lastSeenAt: integer('last_seen_at').notNull(),
@@ -59,13 +82,42 @@ export const taskRunners = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => ({
-    pk: primaryKey({ columns: [table.projectId, table.id] }),
-    deviceAgentUnique: uniqueIndex('idx_task_runners_project_device_agent').on(
-      table.projectId,
+    orgDeviceAgentUnique: uniqueIndex('idx_task_runners_org_device_agent').on(
+      table.organizationId,
       table.deviceId,
       table.agent,
     ),
-    statusIdx: index('idx_task_runners_project_status').on(table.projectId, table.status),
+    orgStatusIdx: index('idx_task_runners_org_status').on(table.organizationId, table.status),
+  }),
+);
+
+export const taskRunnerChecks = sqliteTable(
+  'task_runner_checks',
+  {
+    id: text('id').primaryKey(),
+    organizationId: text('organization_id')
+      .notNull()
+      .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    runnerId: text('runner_id')
+      .notNull()
+      .references(() => taskRunners.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+    status: text('status').$type<TaskRunnerCheckStatus>().notNull().default('pending'),
+    result: text('result', { mode: 'json' }).$type<TaskRunnerCheckResult>(),
+    error: text('error'),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+    completedAt: integer('completed_at'),
+  },
+  (table) => ({
+    runnerCreatedIdx: index('idx_task_runner_checks_runner_created').on(
+      table.runnerId,
+      table.createdAt,
+    ),
+    runnerStatusUpdatedIdx: index('idx_task_runner_checks_runner_status_updated').on(
+      table.runnerId,
+      table.status,
+      table.updatedAt,
+    ),
   }),
 );
 
@@ -144,13 +196,12 @@ export const agentTaskRuns = sqliteTable(
       .onDelete('cascade')
       .onUpdate('cascade'),
     runnerFk: foreignKey({
-      columns: [table.projectId, table.runnerId],
-      foreignColumns: [taskRunners.projectId, taskRunners.id],
+      columns: [table.runnerId],
+      foreignColumns: [taskRunners.id],
     })
       .onDelete('cascade')
       .onUpdate('cascade'),
     queueIdx: index('idx_agent_task_runs_runner_status_created').on(
-      table.projectId,
       table.runnerId,
       table.status,
       table.createdAt,
@@ -217,6 +268,39 @@ export const agentTaskComments = sqliteTable(
       .onDelete('cascade')
       .onUpdate('cascade'),
     taskCreatedIdx: index('idx_agent_task_comments_task_created').on(
+      table.projectId,
+      table.taskId,
+      table.createdAt,
+    ),
+  }),
+);
+
+export const agentTaskQueuedFollowUps = sqliteTable(
+  'agent_task_queued_follow_ups',
+  {
+    projectId: text('project_id').notNull(),
+    id: text('id').notNull(),
+    taskId: text('task_id').notNull(),
+    authorType: text('author_type').notNull(),
+    authorId: text('author_id').notNull(),
+    body: text('body').notNull(),
+    attachments: text('attachments', { mode: 'json' })
+      .$type<AgentTaskAttachment[]>()
+      .notNull()
+      .default([]),
+    selection: text('selection', { mode: 'json' }).$type<TaskRunSelection>(),
+    createdAt: integer('created_at').notNull(),
+    updatedAt: integer('updated_at').notNull(),
+  },
+  (table) => ({
+    pk: primaryKey({ columns: [table.projectId, table.id] }),
+    taskFk: foreignKey({
+      columns: [table.projectId, table.taskId],
+      foreignColumns: [agentTasks.projectId, agentTasks.id],
+    })
+      .onDelete('cascade')
+      .onUpdate('cascade'),
+    taskCreatedIdx: index('idx_agent_task_queued_follow_ups_task_created').on(
       table.projectId,
       table.taskId,
       table.createdAt,

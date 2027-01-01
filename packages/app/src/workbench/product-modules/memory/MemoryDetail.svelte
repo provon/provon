@@ -28,13 +28,13 @@
   import { memoryHeadline } from './memory-view-model';
 
   let {
-    projectId,
+    organizationId,
     initialMemory,
     onClose,
     onDeleted,
     onUpdated,
   }: {
-    projectId: string;
+    organizationId: string;
     initialMemory: MemoryRecord;
     onClose: () => void;
     onDeleted: (memoryId: string) => void;
@@ -73,7 +73,7 @@
     }
     saving = true;
     try {
-      memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
+      memory = await updateMemory(apiClient.withOrganization(organizationId), memory.id, {
         content,
       });
       editing = false;
@@ -91,7 +91,7 @@
     const nextStatus = memory.status === 'archived' ? 'active' : 'archived';
     statusBusy = true;
     try {
-      memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
+      memory = await updateMemory(apiClient.withOrganization(organizationId), memory.id, {
         status: nextStatus,
       });
       onUpdated(memory);
@@ -109,7 +109,7 @@
     if (pinBusy) return;
     pinBusy = true;
     try {
-      memory = await updateMemory(apiClient.withProject(projectId), memory.id, {
+      memory = await updateMemory(apiClient.withOrganization(organizationId), memory.id, {
         pinned: !memory.pinned,
       });
       onUpdated(memory);
@@ -128,7 +128,7 @@
   async function confirmDelete(): Promise<void> {
     deleting = true;
     try {
-      await deleteMemory(apiClient.withProject(projectId), memory.id);
+      await deleteMemory(apiClient.withOrganization(organizationId), memory.id);
       toast.success('Memory deleted');
       onDeleted(memory.id);
     } catch (cause) {
@@ -146,8 +146,9 @@
   function openCitation(citation: MemoryRecord['citations'][number]): void {
     const conversationId = citation.conversationId || citation.traceId || '';
     if (!conversationId) return;
+    if (!memory.projectId) return;
     openTraceExplorerTrace(
-      projectId,
+      memory.projectId,
       conversationTraceStub(conversationId, citation.traceId ?? null, Date.now()),
       'trajectory',
     );
@@ -222,6 +223,18 @@
         <div class="flex min-w-0 flex-col gap-0.5">
           <dt class="text-caption font-medium text-muted-foreground">Updated</dt>
           <dd class="m-0 text-label font-medium text-foreground">{formatDate(memory.updatedAt)}</dd>
+        </div>
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <dt class="text-caption font-medium text-muted-foreground">Scope</dt>
+          <dd class="m-0 text-label font-medium text-foreground">
+            {memory.visibility === 'org' ? 'Organization' : 'Project'}
+          </dd>
+        </div>
+        <div class="flex min-w-0 flex-col gap-0.5">
+          <dt class="text-caption font-medium text-muted-foreground">Origin project</dt>
+          <dd class="m-0 text-label font-medium text-foreground">
+            {memory.projectId ?? 'Organization'}
+          </dd>
         </div>
       </dl>
     </section>

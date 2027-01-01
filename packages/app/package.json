@@ -56,7 +56,7 @@
     "@provon/tasks": "workspace:*",
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
-    "@provon/checks": "workspace:*",
+    "@provon/guides": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/guardrails": "workspace:*",
     "@provon/mcp": "workspace:*",

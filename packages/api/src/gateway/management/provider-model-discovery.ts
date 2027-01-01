@@ -16,7 +16,6 @@ export type DiscoveryFamily = 'chat' | 'decision';
 
 export interface DiscoverStoredModelsInput {
   organizationId: string;
-  projectId: string;
   keyId: string;
 }
 
@@ -65,7 +64,6 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
   async function loadKey(input: DiscoverStoredModelsInput) {
     const keys = await deps.keyStore.list({
       organizationId: input.organizationId,
-      projectId: input.projectId,
       includeDisabled: true,
     });
     const key = keys.find((candidate) => candidate.id === input.keyId);
@@ -80,15 +78,16 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
   }
 
   async function decryptPrimarySecret(
-    projectId: string,
+    organizationId: string,
     keyId: string,
     credentials: { id: string; encryptedSecret: string; enabled: boolean }[],
   ): Promise<string | null> {
+    void keyId;
     const credential = credentials.find((candidate) => candidate.enabled) ?? credentials[0];
     if (!credential?.encryptedSecret) return null;
     return decryptGatewayCredential({
       authSecret: deps.credentialSecretKey,
-      projectId,
+      organizationId,
       credentialId: credential.id,
       encryptedSecret: credential.encryptedSecret,
     });
@@ -116,7 +115,7 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
     input: DiscoverStoredModelsInput,
   ): Promise<DiscoverProviderModelsResult> {
     const key = await loadKey(input);
-    const apiKey = await decryptPrimarySecret(input.projectId, key.id, key.credentials);
+    const apiKey = await decryptPrimarySecret(input.organizationId, key.id, key.credentials);
     return discoverProviderModels({
       provider: key.provider,
       driverId: key.driverId,
@@ -148,7 +147,7 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
     }
 
     const key = await loadKey(input);
-    const { organizationId, projectId, keyId } = input;
+    const { organizationId, keyId } = input;
     const hasEnabledBinding = key.modelBindings.some((binding) => binding.enabled);
     let materialized = false;
 
@@ -165,7 +164,6 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
       for (const model of catalogProvider.models) {
         await deps.managementStore.upsertModelBinding({
           organizationId,
-          projectId,
           keyId,
           gatewayModelId: model.id,
           enabled: true,
@@ -194,7 +192,6 @@ export function createProviderModelDiscoveryService(deps: ProviderModelDiscovery
       const mergedEndpoints = mergeEndpoints(existing?.endpointTypes ?? [], familyEndpoints);
       await deps.managementStore.upsertModelBinding({
         organizationId,
-        projectId,
         keyId,
         ...(existing ? { bindingId: existing.id } : {}),
         gatewayModelId: modelId,

@@ -102,7 +102,7 @@
     "@provon/api": "workspace:*",
     "@provon/auth": "workspace:*",
     "@provon/agent-catalog": "workspace:*",
-    "@provon/checks": "workspace:*",
+    "@provon/guides": "workspace:*",
     "@provon/gateway": "workspace:*",
     "@provon/mcp": "workspace:*",
     "@provon/meta-store": "workspace:*",

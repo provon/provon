@@ -44,8 +44,7 @@ in connected coding agents.
 
 In an open task, an automatic answer lets the agent pick up the same task. Choose **Why?** in the
 task thread to see the evidence, or **Change answer** to correct it. Answers from people can
-become [project memory](./docs/memory/index.md#who-writes-memory), so a later agent can reuse
-the decision.
+become [memory](./docs/memory/index.md#who-writes-memory), so a later agent can reuse the decision.
 
 ## Team-native from the first task
 
@@ -53,34 +52,34 @@ Start with a project of your own. You can come back tomorrow and see what the ag
 you decided, and what’s still open. When you work with teammates, share the task link. They can
 pick up from the same progress and decisions without needing your chat.
 
-Tasks, memory, and rules belong to the project. [Project memory](./docs/memory/injection.md)
-gives supported agents the same decisions and conventions at session start, even when people use
-different coding agents. [Guardrails](./docs/guardrails/index.md) enforce project rules at
+Tasks and traces belong to the project; Rules, Models, API keys, and the memory library belong to
+the organization and apply to every project in it. [Memory](./docs/memory/injection.md) gives
+supported agents the same decisions and conventions at session start, even when people use
+different coding agents. [Guardrails](./docs/guardrails/index.md) enforce organization rules at
 connected boundaries.
 
-[Checks](./docs/checks/index.md) deliver team rules — such as file naming, required files, and
-terminology — to agents as context or skills; the agent decides which rules fit its current task
-and checks its own work.
+[Guides](./docs/guides/index.md) deliver organization standards — such as file naming, required
+files, custom instructions, and terminology — to agents as context or skills; the agent decides
+which guides fit its current task and checks its own work.
 
 ## Quickstart
 
 You can [explore the demo](https://demo.provon.dev) or run a task with your own agent:
 
-1. **Connect one agent.** On macOS, open a project in [Provon Desktop](./desktop/README.md) and use
-   **Agents on This Computer**. For a terminal setup, open a managed or
-   [self-hosted Workbench](./docs/get-started/install.md), then follow the
+1. **Connect one agent.** On macOS, open your organization in [Provon Desktop](./desktop/README.md)
+   and use **Agents on This Computer** (or **Organization Settings → Agents**). Connected agents
+   belong to the organization and can run tasks in any of its projects. For a terminal setup, open
+   a managed or [self-hosted Workbench](./docs/get-started/install.md), then follow the
    [CLI runner guide](./docs/cli/index.md#task-runner).
-2. **Give it a task.** Select **New task** in the sidebar, add a repository folder on the
-   runner’s machine, and choose your agent. Try: “Inspect this repository’s tests. Before
-   recommending a change, ask me whether to prioritize faster feedback or more coverage. Leave
-   the files untouched.”
+2. **Give it a task.** Select **New task** in the sidebar, choose an organization runner, add a
+   repository folder for this project on the runner’s machine, and dispatch the task. Try:
+   “Inspect this repository’s tests. Before recommending a change, ask me whether to prioritize
+   faster feedback or more coverage. Leave the files untouched.”
 3. **Follow the question.** Open the task from the sidebar and choose **Answer and continue** if
    it is still open, or **Why?** if Provon answered it. The next run uses the answer and reports
    its recommendation in the same task.
 
-Keep the runner online while work is executing. To get notified when a task needs input, open
-[Inbox notifications](./docs/tasks/index.md#inbox-notifications) in Project Settings and
-keep the project open in Workbench.
+Keep the runner online while work is executing.
 
 ## Learn more
 

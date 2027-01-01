@@ -28,12 +28,14 @@
     setActiveProjectContext,
   } from '$lib/workspace/state';
   import { cn } from '$lib/utils';
+  import { AgentSettingsInventory } from '../agent-settings-inventory.svelte';
   import {
     organizationExtensionSettingsHref,
     organizationSettingsHref,
     parseSettingsPath,
     projectSettingsHref,
     settingsRouteKey,
+    type OrganizationSettingsSection,
   } from '../settings-route';
   import {
     findWorkspaceOrganization,
@@ -63,16 +65,17 @@
   import AccountProfileSection from './AccountProfileSection.svelte';
   import AccountSecuritySection from './AccountSecuritySection.svelte';
   import OrganizationGeneralSection from './OrganizationGeneralSection.svelte';
+  import OrganizationAgentProvidersSection from './OrganizationAgentProvidersSection.svelte';
+  import OrganizationAgentDevicesSection from './OrganizationAgentDevicesSection.svelte';
+  import OrganizationApiKeysSection from './OrganizationApiKeysSection.svelte';
+  import OrganizationMemoriesSection from './OrganizationMemoriesSection.svelte';
   import OrganizationMembersSection from './OrganizationMembersSection.svelte';
+  import OrganizationModelsSection from './OrganizationModelsSection.svelte';
+  import OrganizationRulesSection from './OrganizationRulesSection.svelte';
   import ProjectAccessSection from './ProjectAccessSection.svelte';
-  import ProjectApiKeysSection from './ProjectApiKeysSection.svelte';
   import ProjectDangerSection from './ProjectDangerSection.svelte';
   import ProjectGeneralSection from './ProjectGeneralSection.svelte';
   import ProjectMcpSection from './ProjectMcpSection.svelte';
-  import ProjectMemoriesSection from './ProjectMemoriesSection.svelte';
-  import ProjectModelsSection from './ProjectModelsSection.svelte';
-  import ProjectNotificationsSection from './ProjectNotificationsSection.svelte';
-  import ProjectRulesSection from './ProjectRulesSection.svelte';
 
   let { workspace }: { workspace: WorkspaceSummary | null } = $props();
 
@@ -94,6 +97,12 @@
       : null,
   );
   const routeKey = $derived(route ? settingsRouteKey(route) : '');
+  const agentProviderId = $derived(
+    (historyHref
+      ? new URL(historyHref, 'http://settings.local').searchParams
+      : currentSettingsSearchParams()
+    ).get('provider'),
+  );
   const connectedProvider = $derived(
     settingsPathname ? currentSettingsSearchParams().get('connectedProvider') : null,
   );
@@ -146,6 +155,28 @@
   });
 
   const activeEntry = $derived(settingsStore.entry(activeScopeKey));
+  const agentSection = $derived(
+    route?.scope === 'organization' &&
+      (route.section === 'providers' || route.section === 'devices')
+      ? route.section
+      : null,
+  );
+  const agentInventories = new Map<string, AgentSettingsInventory>();
+  const agentInventory = $derived.by(() => {
+    const id = scopeOrganization?.id;
+    if (!agentSection || !id) return null;
+    let inventory = agentInventories.get(id);
+    if (!inventory) {
+      inventory = new AgentSettingsInventory(id);
+      agentInventories.set(id, inventory);
+    }
+    return inventory;
+  });
+
+  $effect(() => {
+    const inventory = agentInventory;
+    if (inventory) return inventory.watch();
+  });
   const activeData = $derived(activeEntry?.status === 'ready' ? activeEntry.data : null);
   const projectSettingsEntry = $derived(
     scopeProject ? settingsStore.entry(projectSettingsScopeKey(scopeProject.id)) : null,
@@ -200,7 +231,7 @@
   let modelsPlayground = $state(false);
   const contentPaneFills = $derived(
     modelsPlayground ||
-      (route?.scope === 'project' &&
+      (route?.scope === 'organization' &&
         (route.section === 'api-keys' || route.section === 'memories')),
   );
 
@@ -324,12 +355,7 @@
     const nextHref =
       'extension' in route && route.extension
         ? organizationExtensionSettingsHref(updated.slug, route.section)
-        : organizationSettingsHref(
-            updated.slug,
-            route.section === 'general' || route.section === 'members'
-              ? route.section
-              : 'general',
-          );
+        : organizationSettingsHref(updated.slug, route.section as OrganizationSettingsSection);
     if (currentSettingsHref() !== nextHref) {
       navigateSettings(nextHref);
     }
@@ -378,6 +404,13 @@
   // Stable reference so the Models drill-in effect does not re-run on parent re-renders.
   function handlePlaygroundChange(active: boolean): void {
     modelsPlayground = active;
+  }
+
+  function playgroundProjectSlugFor(organizationId: string): string | null {
+    if ($activeProject?.organizationId === organizationId) return $activeProject.slug;
+    return (
+      workspace?.projects.find((project) => project.organizationId === organizationId)?.slug ?? null
+    );
   }
 </script>
 
@@ -545,11 +578,37 @@
                   {dirtyTracker}
                   onSaved={handleOrganizationSaved}
                 />
-              {:else}
+              {:else if route.section === 'members'}
                 <OrganizationMembersSection
                   organization={data.organization}
                   {dirtyTracker}
                   onChanged={handleSettingsChanged}
+                />
+              {:else if route.section === 'providers' && agentInventory}
+                <OrganizationAgentProvidersSection
+                  organization={data.organization}
+                  inventory={agentInventory}
+                  providerId={agentProviderId}
+                  onNavigate={requestNavigateHref}
+                />
+              {:else if route.section === 'devices' && agentInventory}
+                <OrganizationAgentDevicesSection
+                  organization={data.organization}
+                  inventory={agentInventory}
+                  providerId={agentProviderId}
+                  onNavigate={requestNavigateHref}
+                />
+              {:else if route.section === 'api-keys'}
+                <OrganizationApiKeysSection organization={data.organization} />
+              {:else if route.section === 'rules'}
+                <OrganizationRulesSection organization={data.organization} />
+              {:else if route.section === 'memories'}
+                <OrganizationMemoriesSection organization={data.organization} />
+              {:else if route.section === 'models'}
+                <OrganizationModelsSection
+                  organization={data.organization}
+                  playgroundProjectSlug={playgroundProjectSlugFor(data.organization.id)}
+                  onPlaygroundChange={handlePlaygroundChange}
                 />
               {/if}
             {:else if data.scope === 'project' && route.scope === 'project'}
@@ -566,21 +625,8 @@
                   onChanged={handleSettingsChanged}
                   onOpenOrganizationSettings={handleOpenOrganizationSettings}
                 />
-              {:else if route.section === 'api-keys'}
-                <ProjectApiKeysSection project={data.project} />
-              {:else if route.section === 'notifications'}
-                <ProjectNotificationsSection project={data.project} />
-              {:else if route.section === 'rules'}
-                <ProjectRulesSection project={data.project} />
-              {:else if route.section === 'memories'}
-                <ProjectMemoriesSection project={data.project} />
               {:else if route.section === 'mcp'}
                 <ProjectMcpSection project={data.project} />
-              {:else if route.section === 'models' && scopeProject}
-                <ProjectModelsSection
-                  project={scopeProject}
-                  onPlaygroundChange={handlePlaygroundChange}
-                />
               {:else if data.project.capabilities.canDeleteProject}
                 <ProjectDangerSection project={data.project} onDeleted={handleProjectDeleted} />
               {:else}

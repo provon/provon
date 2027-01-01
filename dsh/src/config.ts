@@ -1,6 +1,7 @@
 import os from 'node:os';
 import path from 'node:path';
 import Schema from '@deepseek-ai/schemastery';
+import { taskTraceConfigFromEnv } from '@provon/observability/trace/task-telemetry';
 import { normalizeApiOrigin, resolveOtelOrigin } from './endpoints.js';
 
 export type ProtectionMode = 'observe' | 'protect';
@@ -22,12 +23,10 @@ export interface Config {
   apiOrigin: string;
   /** OTLP/HTTP trace origin; defaults to a value derived from `apiOrigin`. */
   otelOrigin?: string;
-  /** Project API key. Prefer `apiKeyEnv` so the key stays out of the patch file. */
+  /** Provon API key. Prefer `apiKeyEnv` so the key stays out of the patch file. */
   apiKey?: string;
   /** Environment variable read when `apiKey` is absent. */
   apiKeyEnv: string;
-  /** Project id override; otherwise discovered from the API key. */
-  projectId?: string;
   /** Observe records decisions without blocking; protect enforces deny decisions. */
   mode: ProtectionMode;
   guardEnabled: boolean;
@@ -53,11 +52,10 @@ export const Config: Schema<Config> = Schema.object({
   ),
   apiKey: Schema.string()
     .role('secret')
-    .description('Project API key. Prefer apiKeyEnv so the key stays out of the profile patch.'),
+    .description('Provon API key. Prefer apiKeyEnv so the key stays out of the profile patch.'),
   apiKeyEnv: Schema.string()
     .description('Environment variable read when apiKey is empty.')
     .default('PROVON_API_KEY'),
-  projectId: Schema.string().description('Optional project override; discovered from the API key.'),
   mode: Schema.union(['observe', 'protect'] as const)
     .description('observe records decisions without blocking; protect enforces denials.')
     .default('protect'),
@@ -80,13 +78,10 @@ export const Config: Schema<Config> = Schema.object({
 });
 
 /** Config with environment fallbacks and derived paths applied. */
-export interface ResolvedConfig extends Omit<
-  Config,
-  'apiKey' | 'otelOrigin' | 'projectId' | 'spoolDir'
-> {
+export interface ResolvedConfig extends Omit<Config, 'apiKey' | 'otelOrigin' | 'spoolDir'> {
   apiKey?: string;
   otelOrigin: string;
-  projectId?: string;
+  readonly projectId?: string;
   spoolDir: string;
 }
 
@@ -101,7 +96,7 @@ export function resolveConfig(
     apiOrigin,
     otelOrigin: resolveOtelOrigin(config.otelOrigin, apiOrigin),
     apiKey,
-    projectId: config.projectId?.trim() || undefined,
+    projectId: taskTraceConfigFromEnv(env)?.project_id,
     mode: config.mode === 'observe' ? 'observe' : 'protect',
     traceContent: config.traceContent === 'summary' ? 'summary' : 'full',
     guardFailMode: config.guardFailMode === 'closed' ? 'closed' : 'open',

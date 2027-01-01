@@ -1,11 +1,11 @@
 ---
 description: REST reference for trace, conversation, and observed-user reads — search, trace overview, spans, attachments, trajectory content, pagination, limits, and errors.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Trace Read API
 
-Project-scoped reads over normalized traces, conversations, and observed users. Writes use the
+Project-attributed reads over normalized traces, conversations, and observed users. Writes use the
 [OTLP/HTTP API](./otlp.md); reads share the `/v1/traces` prefix but use `GET`:
 
 ```text
@@ -13,13 +13,15 @@ POST /v1/traces  → ingest OTLP
 GET  /v1/traces  → query trace summaries
 ```
 
-All public routes authenticate with a project API key carrying `telemetry:read`. The key selects the
-organization and project; callers cannot override the project with a query parameter. Signed-in
-Workbench callers use the project-qualified twin of every path (`/v1/projects/:projectId/...`).
+All public routes authenticate with an API key carrying `telemetry:read`. A project-scoped key
+selects its project; an organization API key must name the project target with
+`x-provon-project-id` (or use the project-qualified path). Callers cannot override the project with
+a query parameter. Signed-in Workbench callers use the project-qualified twin of every path
+(`/v1/projects/:projectId/...`).
 
 ```bash
 export PROVON_API_URL="https://<your-provon-api-origin>/v1"   # local: http://127.0.0.1:3000/v1
-export PROVON_API_KEY="your_project_api_key"
+export PROVON_API_KEY="your_api_key"
 ```
 
 ## Route map
@@ -43,8 +45,10 @@ export PROVON_API_KEY="your_project_api_key"
 | `GET`  | `/observed-users`                                         | Aggregated observed-user list             |
 | `GET`  | `/observed-users/:userId`                                 | Read one observed user                    |
 
-Every route above also exists under `/projects/:projectId`. See [API overview](./index.md) for the
-two-route convention and [authentication](./authentication.md) for capabilities.
+Every route above also exists under `/projects/:projectId`. Organization API keys call the public
+routes with an `x-provon-project-id` header or use the project-qualified paths. See
+[API overview](./index.md) for the route convention and [authentication](./authentication.md) for
+capabilities.
 
 ## List and search traces
 
@@ -230,7 +234,7 @@ read-after-ingest verification, poll the known trace ID with bounded backoff.
 | Status        | Meaning                                                                                       |
 | ------------- | --------------------------------------------------------------------------------------------- |
 | `400`         | Invalid cursor, mutually exclusive cursor/anchor, too many content refs, malformed `pluginId` |
-| `401` / `403` | Missing/invalid key, or key lacks `telemetry:read`                                            |
+| `401` / `403` | Missing/invalid key, key lacks `telemetry:read`, or organization key missing a project target |
 | `404`         | Trace, span, user, or attachment not found in the project                                     |
 | `409`         | Anchor trace not in conversation, or trajectory cursor not found                              |
 | `413`         | Serialized overview/trajectory/forest response exceeds 1,000,000 bytes                        |

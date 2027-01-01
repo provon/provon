@@ -83,14 +83,14 @@ export function createGatewayByokResolver(
     resolveCredential: ({ credential, target, requestContext }) =>
       cachedValue({
         cache: secrets,
-        key: cacheKey(requestContext.projectId, credential.id, String(credential.updatedAt)),
+        key: cacheKey(requestContext.organizationId, credential.id, String(credential.updatedAt)),
         nowMs: now(),
         ttlMs,
         load: async () =>
           parseCredential(
             await decryptGatewayCredential({
               authSecret: options.credentialSecretKey,
-              projectId: requestContext.projectId,
+              organizationId: requestContext.organizationId,
               credentialId: credential.id,
               encryptedSecret: credential.secret,
             }),
@@ -101,7 +101,7 @@ export function createGatewayByokResolver(
   return async (input) => {
     if (input.authType && input.authType !== 'byok') return null;
     if (input.runtimeSnapshot) return resolveSnapshot(input);
-    const config = await loadConfig(options, input.requestContext.projectId, now(), ttlMs);
+    const config = await loadConfig(options, input.requestContext.organizationId, now(), ttlMs);
     if (!config) return null;
     const targets = await loadTargets({
       keyStore,
@@ -109,7 +109,6 @@ export function createGatewayByokResolver(
       ttlMs: options.targetProjectionCacheTtlMs ?? ttlMs,
       nowMs: now(),
       organizationId: input.requestContext.organizationId,
-      projectId: input.requestContext.projectId,
       provider: input.provider,
     });
     return resolveSnapshot({
@@ -131,19 +130,18 @@ export function createGatewayRoutingResolver(
   });
   return async (input) => {
     if (input.runtimeSnapshot) return resolveSnapshot(input);
-    const config = await loadConfig(options, input.requestContext.projectId, now(), ttlMs);
+    const config = await loadConfig(options, input.requestContext.organizationId, now(), ttlMs);
     if (!config) return null;
     const runtimeTargets = gatewayAutoRouterEnabled(config)
       ? await cachedValue({
           cache: targets,
-          key: cacheKey(input.requestContext.organizationId, input.requestContext.projectId),
+          key: cacheKey(input.requestContext.organizationId),
           nowMs: now(),
           ttlMs,
           load: async () =>
             (
               await keyStore.listEnabled({
                 organizationId: input.requestContext.organizationId,
-                projectId: input.requestContext.projectId,
                 authType: 'byok',
               })
             ).map(toGatewayProviderKeyRuntimeTargetProjection),
@@ -158,18 +156,18 @@ export function createGatewayRoutingResolver(
 
 async function loadConfig(
   options: GatewaySettingsResolverOptions | GatewayByokResolverOptions,
-  projectId: string,
+  organizationId: string,
   nowMs: number,
   ttlMs: number,
 ) {
-  const settings = await getCachedGatewaySettings(options.db, { projectId }, { nowMs, ttlMs });
+  const settings = await getCachedGatewaySettings(options.db, { organizationId }, { nowMs, ttlMs });
   if (!settings?.enabled) return null;
   // Raw config JSON is composed/normalized at the API assembly boundary.
   return normalizeGatewaySettingsDocument(settings.config, options.providerRegistry);
 }
 
 function snapshotFor(
-  context: { organizationId: string; projectId: string },
+  context: { organizationId: string },
   config: ReturnType<typeof normalizeGatewayConfig>,
   targets: GatewayProviderKeyRuntimeTargetProjection[],
 ): GatewayProjectRuntimeSnapshot {
@@ -191,10 +189,9 @@ async function loadTargets(input: {
   ttlMs: number;
   nowMs: number;
   organizationId: string;
-  projectId: string;
   provider: string;
 }): Promise<GatewayProviderKeyRuntimeTargetProjection[]> {
-  const key = ['gateway:target-projection', input.organizationId, input.projectId, input.provider]
+  const key = ['gateway:target-projection', input.organizationId, input.provider]
     .map(encodeURIComponent)
     .join(':');
   if (input.cache && input.ttlMs > 0) {
@@ -207,7 +204,6 @@ async function loadTargets(input: {
   const value = (
     await input.keyStore.listEnabled({
       organizationId: input.organizationId,
-      projectId: input.projectId,
       provider: input.provider,
       authType: 'byok',
     })

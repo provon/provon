@@ -227,7 +227,6 @@ export async function seedDemoMemberships(
 export async function seedDemoApiKey(
   db: MetaDb,
   organizationId: string,
-  projectId: string,
 ): Promise<SeedDemoResult['apiKey']> {
   const now = Date.now();
   // The public demo key stays read/ingest scoped so a leaked tour credential can
@@ -237,7 +236,8 @@ export async function seedDemoApiKey(
     {
       id: TEST_API_KEY_ID,
       orgId: organizationId,
-      projectId: projectId,
+      scope: 'org',
+      projectId: null,
       capabilities: [...DEFAULT_PROJECT_API_KEY_CAPABILITIES, 'mcp:invoke'],
       hashedSecretKey: hashApiSecret(TEST_API_SECRET),
       displaySecretKey: maskApiSecret(TEST_API_SECRET),
@@ -250,7 +250,8 @@ export async function seedDemoApiKey(
     {
       id: TEST_CI_API_KEY_ID,
       orgId: organizationId,
-      projectId: projectId,
+      scope: 'org',
+      projectId: null,
       capabilities: ['telemetry:ingest', 'telemetry:read'],
       hashedSecretKey: hashApiSecret(TEST_CI_API_SECRET),
       displaySecretKey: maskApiSecret(TEST_CI_API_SECRET),

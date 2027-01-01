@@ -21,8 +21,10 @@ export interface RunnerAgentModelOption {
 }
 
 export interface AgentInvocationInput {
-  /** Executable resolved by agent discovery for the adapter's target. */
+  /** Executable selected by the claimed run's launch profile. */
   command: string;
+  /** Server-managed additions placed before the adapter-owned arguments. */
+  additionalArguments?: readonly string[];
   prompt: string;
   model: string | null;
   reasoningEffort: string | null;
@@ -33,11 +35,10 @@ export interface AgentInvocationInput {
   provonPluginPatchPath?: string;
 }
 
-/** Project connection the runner hands to an agent's in-process Provon plugin. */
+/** Connection the runner hands to an agent's in-process Provon plugin. */
 export interface ProvonPluginConnection {
   apiUrl: string;
   apiKey: string;
-  projectId: string;
 }
 
 export interface AgentInvocation {
@@ -63,7 +64,8 @@ export interface DispatchableAgentAdapter {
   /** Hook/plugin target key used to discover the CLI executable. */
   target: AgentCatalogTarget;
   label: string;
-  models: RunnerAgentModelOption[];
+  /** Catalog models offered when live discovery fails or is unsupported. */
+  fallbackModels: RunnerAgentModelOption[];
   /** Catalog launch profile this adapter executes. */
   launch: AgentLaunchProfile;
   buildInvocation(input: AgentInvocationInput): AgentInvocation;
@@ -99,6 +101,50 @@ function permissionModeArgs(flag: string, permission: AgentLaunchPermission): st
   return value ? [flag, value] : [];
 }
 
+const RESERVED_ADDITIONAL_ARGUMENTS: Record<DispatchableAgentId, readonly string[]> = {
+  'claude-code': [
+    '-p',
+    '--print',
+    '--output-format',
+    '--verbose',
+    '--permission-mode',
+    '--model',
+    '--effort',
+    '--resume',
+  ],
+  codex: [
+    'exec',
+    '--json',
+    '--skip-git-repo-check',
+    '--sandbox',
+    '-m',
+    '--model',
+    '-c',
+    '--config',
+  ],
+  'deepseek-harness': ['--profile', '--patch', '--session-id', '--permission-mode', '--json'],
+  pi: ['-p', '--print', '--mode'],
+};
+
+/** Reject launch arguments that could replace behavior owned by a runner adapter. */
+export function validateAdditionalAgentArguments(
+  adapter: Pick<DispatchableAgentAdapter, 'id' | 'label'>,
+  args: readonly string[],
+): void {
+  const reserved = new Set(RESERVED_ADDITIONAL_ARGUMENTS[adapter.id]);
+  const reservedOptions = RESERVED_ADDITIONAL_ARGUMENTS[adapter.id];
+  for (const arg of args) {
+    const option = arg.startsWith('--') ? arg.split('=', 1)[0]! : arg;
+    const attachedShortOption = reservedOptions.some(
+      (candidate) => candidate.length === 2 && arg.length > 2 && arg.startsWith(candidate),
+    );
+    if (!reserved.has(option) && !attachedShortOption) continue;
+    throw new Error(
+      `Invalid ${adapter.label} launch profile: "${arg}" is reserved by the runner. Remove it from the launch profile; Provon controls the prompt, model, reasoning effort, output format, session resume, permission mode, and plugin patch.`,
+    );
+  }
+}
+
 /** How one dispatchable agent's CLI is launched and extended, keyed by catalog id. */
 interface AgentLauncher {
   buildInvocation(input: AgentInvocationInput, launch: AgentLaunchProfile): AgentInvocation;
@@ -112,6 +158,7 @@ const AGENT_LAUNCHERS: Record<DispatchableAgentId, AgentLauncher> = {
       const args = ['-p', input.prompt, '--output-format', 'stream-json', '--verbose'];
       args.push(...permissionModeArgs('--permission-mode', launch.permission));
       if (input.model) args.push('--model', input.model);
+      if (input.reasoningEffort) args.push('--effort', input.reasoningEffort);
       if (launch.resume && input.resumeAgentSessionId)
         args.push('--resume', input.resumeAgentSessionId);
       return { command: input.command, args };
@@ -146,7 +193,6 @@ const AGENT_LAUNCHERS: Record<DispatchableAgentId, AgentLauncher> = {
         '  config:',
         `    apiOrigin: ${JSON.stringify(connection.apiUrl)}`,
         `    apiKey: ${JSON.stringify(connection.apiKey)}`,
-        `    projectId: ${JSON.stringify(connection.projectId)}`,
         '    mode: protect',
         '    memoryMode: inject',
         '',
@@ -185,9 +231,14 @@ export const DISPATCHABLE_AGENTS: readonly DispatchableAgentAdapter[] = (() => {
       id: entry.id,
       target: entry.target,
       label: entry.label,
-      models: launch.models.map(runnerModelOption),
+      fallbackModels: launch.fallbackModels.map(runnerModelOption),
       launch,
-      buildInvocation: (input) => launcher.buildInvocation(input, launch),
+      buildInvocation: (input) => {
+        const additionalArguments = input.additionalArguments ?? [];
+        validateAdditionalAgentArguments(entry, additionalArguments);
+        const invocation = launcher.buildInvocation(input, launch);
+        return { command: invocation.command, args: [...additionalArguments, ...invocation.args] };
+      },
       parseLine: STREAM_PARSERS[launch.stream],
       ...(launcher.provonPluginConfig ? { provonPluginConfig: launcher.provonPluginConfig } : {}),
       ...(launcher.launchEnvironment ? { launchEnvironment: launcher.launchEnvironment } : {}),

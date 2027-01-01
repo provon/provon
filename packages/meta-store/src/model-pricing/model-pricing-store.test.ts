@@ -10,7 +10,6 @@ describe('DrizzleModelPricingStore', () => {
       const store = createDrizzleModelPricingStore({ db: createMetaDb(client) });
       const model = await store.upsert({
         organizationId: 'org_1',
-        projectId: 'project_1',
         providerId: ' Custom ',
         modelId: ' Kimi-K2.7-Code ',
         pricingTiers: [
@@ -27,12 +26,13 @@ describe('DrizzleModelPricingStore', () => {
 
       expect(model.providerId).toBe('custom');
       expect(model.modelId).toBe('Kimi-K2.7-Code');
+      expect(model.source).toBe('org_custom');
     } finally {
       client.close();
     }
   });
 
-  it('requires project-custom prices to be provider scoped', async () => {
+  it('requires organization-custom prices to be provider scoped', async () => {
     const client = await createTestClient();
     try {
       const store = createDrizzleModelPricingStore({ db: createMetaDb(client) });
@@ -40,7 +40,6 @@ describe('DrizzleModelPricingStore', () => {
       await expect(
         store.upsert({
           organizationId: 'org_1',
-          projectId: 'project_1',
           providerId: null,
           modelId: 'kimi-k2.7-code',
           pricingTiers: [
@@ -71,7 +70,6 @@ describe('DrizzleModelPricingStore', () => {
       const original = await store.upsert({
         id: 'model_price_1',
         organizationId: 'org_1',
-        projectId: 'project_1',
         providerId: 'openai',
         modelId: 'original-model',
         pricingTiers: [
@@ -100,7 +98,6 @@ describe('DrizzleModelPricingStore', () => {
         store.upsert({
           id: original.id,
           organizationId: 'org_1',
-          projectId: 'project_1',
           providerId: 'openai',
           modelId: 'replacement-model',
           pricingTiers: [
@@ -116,9 +113,7 @@ describe('DrizzleModelPricingStore', () => {
         }),
       ).rejects.toThrow();
 
-      await expect(
-        store.list({ organizationId: 'org_1', projectId: 'project_1' }),
-      ).resolves.toEqual([original]);
+      await expect(store.list({ organizationId: 'org_1' })).resolves.toEqual([original]);
     } finally {
       client.close();
     }
@@ -133,7 +128,6 @@ describe('DrizzleModelPricingStore', () => {
       const store = createDrizzleModelPricingStore({ db: createMetaDb(client) });
       const model = await store.upsert({
         organizationId: 'org_1',
-        projectId: 'project_1',
         providerId: 'anthropic',
         modelId: 'claude-sonnet-4.5',
         pricingTiers: [
@@ -171,7 +165,6 @@ describe('DrizzleModelPricingStore', () => {
       await expect(
         store.upsert({
           organizationId: 'org_1',
-          projectId: 'project_1',
           providerId: 'alibaba',
           modelId: 'qwen3-coder',
           pricingTiers: [
@@ -217,16 +210,9 @@ async function createTestClient(): Promise<Client> {
     CREATE TABLE organizations (
       id TEXT PRIMARY KEY NOT NULL
     );
-    CREATE TABLE projects (
-      id TEXT PRIMARY KEY NOT NULL,
-      org_id TEXT NOT NULL,
-      UNIQUE (id, org_id),
-      FOREIGN KEY (org_id) REFERENCES organizations(id)
-    );
     CREATE TABLE model_pricing_definitions (
       id TEXT PRIMARY KEY NOT NULL,
       org_id TEXT NOT NULL,
-      project_id TEXT NOT NULL,
       provider_id TEXT,
       model_id TEXT NOT NULL,
       normalized_model_id TEXT NOT NULL,
@@ -235,11 +221,16 @@ async function createTestClient(): Promise<Client> {
       created_at INTEGER NOT NULL,
       updated_at INTEGER NOT NULL,
       FOREIGN KEY (org_id) REFERENCES organizations(id) ON UPDATE cascade ON DELETE cascade,
-      FOREIGN KEY (project_id, org_id) REFERENCES projects(id, org_id)
-        ON UPDATE cascade ON DELETE cascade
+      CONSTRAINT model_pricing_definitions_source_check
+        CHECK (source in ('org_override', 'org_custom')),
+      CONSTRAINT model_pricing_definitions_custom_provider_check
+        CHECK (source <> 'org_custom' OR provider_id IS NOT NULL)
     );
-    CREATE UNIQUE INDEX idx_model_pricing_definitions_project_provider_model_unique
-      ON model_pricing_definitions (project_id, provider_id, normalized_model_id);
+    CREATE UNIQUE INDEX idx_model_pricing_definitions_org_base_unique
+      ON model_pricing_definitions (org_id, base_model_price_id)
+      WHERE base_model_price_id IS NOT NULL;
+    CREATE UNIQUE INDEX idx_model_pricing_definitions_org_provider_model_unique
+      ON model_pricing_definitions (org_id, provider_id, normalized_model_id);
     CREATE TABLE model_pricing_tiers (
       id TEXT PRIMARY KEY NOT NULL,
       definition_id TEXT NOT NULL,
@@ -265,7 +256,6 @@ async function createTestClient(): Promise<Client> {
     CREATE UNIQUE INDEX idx_model_pricing_prices_tier_usage
       ON model_pricing_prices (tier_id, usage_type);
     INSERT INTO organizations (id) VALUES ('org_1');
-    INSERT INTO projects (id, org_id) VALUES ('project_1', 'org_1');
   `);
   return client;
 }

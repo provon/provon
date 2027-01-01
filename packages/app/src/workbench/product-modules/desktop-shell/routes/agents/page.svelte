@@ -2,7 +2,7 @@
   import AgentConnectionsPanel from '$lib/desktop-agents/AgentConnectionsPanel.svelte';
   import AgentStatusIcon from '$lib/desktop-agents/AgentStatusIcon.svelte';
   import { AgentManagerModel } from '$lib/desktop-agents/manager-state.svelte';
-  import { projectBannerPresentation } from '$lib/desktop-agents/manager-view';
+  import { organizationBannerPresentation } from '$lib/desktop-agents/manager-view';
   import { desktopShellBridge } from '$lib/desktop-shell/bridge';
   import ShellFrame from '../../components/ShellFrame.svelte';
 
@@ -16,7 +16,7 @@
     };
   });
 
-  const banner = $derived(projectBannerPresentation(model.view, model.failed));
+  const banner = $derived(organizationBannerPresentation(model.view, model.failed));
 </script>
 
 <svelte:head>
@@ -29,8 +29,8 @@
       Agents on This Computer
     </h1>
     <div
-      id="project"
-      class="flex min-w-0 items-center gap-1.5 text-label font-medium {banner?.tone === 'project'
+      id="organization"
+      class="flex min-w-0 items-center gap-1.5 text-label font-medium {banner?.tone === 'organization'
         ? 'text-success-muted-foreground'
         : 'font-normal text-muted-foreground'}"
     >

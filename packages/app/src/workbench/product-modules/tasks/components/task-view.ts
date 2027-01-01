@@ -1,16 +1,18 @@
 import {
   agentTaskStatusGroup,
   type TaskRunnerView,
+  type AgentTaskQuestion,
   type AgentTaskRun,
   type AgentTaskRunStatus,
   type AgentTaskStage,
   type AgentTaskStatusGroup,
   type AgentTaskView,
+  type TaskAttention,
 } from '@provon/tasks/tasks';
 
 export const AGENT_TASK_STAGE_LABELS: Record<AgentTaskStage, string> = {
   queued: 'Queued',
-  working: 'In progress',
+  working: 'Working',
   needs_input: 'Needs input',
   review: 'In review',
   accepted: 'Accepted',
@@ -19,7 +21,7 @@ export const AGENT_TASK_STAGE_LABELS: Record<AgentTaskStage, string> = {
 
 export const AGENT_TASK_STATUS_LABELS: Record<AgentTaskStatusGroup, string> = {
   queued: 'Queued',
-  in_progress: 'In progress',
+  in_progress: 'Working',
   needs_input: 'Needs input',
   review: 'In review',
   closed: 'Closed',
@@ -38,7 +40,7 @@ export const AGENT_TASK_RUN_STATUS_LABELS: Record<AgentTaskRunStatus, string> = 
   running: 'Running',
   completed: 'Completed',
   failed: 'Failed',
-  cancelled: 'Cancelled',
+  cancelled: 'Canceled',
 };
 
 export type TaskStageBadgeVariant = 'secondary' | 'info' | 'success' | 'destructive' | 'warning';
@@ -62,12 +64,67 @@ export function isClosedAgentTaskStage(stage: AgentTaskStage): boolean {
   return stage === 'accepted' || stage === 'canceled';
 }
 
-/** Narrow the task list to one coarse status group; an empty filter keeps every task. */
-export function filterAgentTasksByStatusGroup<T extends Pick<AgentTaskView, 'stage'>>(
-  tasks: readonly T[],
-  status: AgentTaskStatusGroup | '',
-): readonly T[] {
-  return status ? tasks.filter((task) => agentTaskStatusGroup(task.stage) === status) : tasks;
+export interface AgentTaskDisplayStatus {
+  label: string;
+  tone: TaskStageBadgeVariant;
+}
+
+/**
+ * The short status a task list or detail header shows: the stage, refined by
+ * whether the task is waiting on an answer, a failed run, or an offline runner.
+ */
+export function agentTaskDisplayStatus(
+  task: Pick<AgentTaskView, 'stage'> & {
+    latest_run?: Pick<AgentTaskRun, 'status' | 'failure_reason' | 'cancel_requested_at'> | null;
+    open_question?: Pick<AgentTaskQuestion, 'id'> | null;
+    attention?: Pick<TaskAttention, 'kind'> | null;
+  },
+): AgentTaskDisplayStatus {
+  const run = task.latest_run ?? null;
+  if (
+    isAgentTaskCanceling({
+      stage: task.stage,
+      latest_run: run ? { cancel_requested_at: run.cancel_requested_at } : null,
+    })
+  ) {
+    return { label: 'Canceling', tone: 'secondary' };
+  }
+  switch (task.stage) {
+    case 'queued':
+      return task.attention?.kind === 'reconnect'
+        ? { label: 'Waiting for runner', tone: 'warning' }
+        : { label: 'Queued', tone: 'secondary' };
+    case 'working':
+      return task.attention?.kind === 'reconnect'
+        ? { label: 'Waiting for runner', tone: 'warning' }
+        : { label: 'Working', tone: 'info' };
+    case 'needs_input':
+      if (task.open_question) return { label: 'Needs answer', tone: 'warning' };
+      if (run?.status === 'failed') return { label: 'Failed', tone: 'destructive' };
+      return { label: 'Needs input', tone: 'warning' };
+    case 'review':
+      return { label: 'In review', tone: 'warning' };
+    case 'accepted':
+      return { label: 'Accepted', tone: 'success' };
+    case 'canceled':
+      return { label: 'Canceled', tone: 'secondary' };
+  }
+}
+
+/** Text color class matching a task display tone. */
+export function agentTaskDisplayToneClass(tone: TaskStageBadgeVariant): string {
+  switch (tone) {
+    case 'info':
+      return 'text-info';
+    case 'warning':
+      return 'text-warning';
+    case 'destructive':
+      return 'text-destructive';
+    case 'success':
+      return 'text-success';
+    default:
+      return 'text-muted-foreground';
+  }
 }
 
 /** A live task whose active run was asked to stop and is awaiting runner acknowledgment. */

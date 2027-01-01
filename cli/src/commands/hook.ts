@@ -72,7 +72,6 @@ export function registerHookCommands(program: Command, runtime: CliRuntime): voi
       writeSuccess(runtime, {
         scope: options.projectDir ? 'project' : 'global',
         credential: {
-          projectId: credential.projectId || null,
           apiUrl: credential.apiUrl ?? null,
           projectApiKeyConfigured: Boolean(credential.apiKey),
         },

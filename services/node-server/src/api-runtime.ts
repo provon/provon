@@ -169,6 +169,7 @@ export function createApiRuntime(opts: CreateApiRuntimeOptions): ApiRuntime {
               modelClient: gatewayRuntime.modelInvoker,
               projectOrganizations,
             }),
+            projectOrganizations,
           }),
           {
             spanSink: new TraceStoreMemoryExtractionSpanSink(runtime.observability.traceStore),

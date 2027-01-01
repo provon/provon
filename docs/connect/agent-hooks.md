@@ -33,8 +33,8 @@ sequenceDiagram
     ```bash
     provon auth login
     ```
-    The installer reads the active profile, `--project` / `--api-key` flags, or
-    `PROVON_API_KEY` / `PROVON_PROJECT_ID`.
+    Provide an API key through `--api-key`, `PROVON_API_KEY`, or a configured API key profile.
+    Desktop connection management uses the selected organization to provision and track its key.
   </Step>
   <Step title="Install for your agents">
     ```bash
@@ -51,6 +51,10 @@ sequenceDiagram
 </Steps>
 
 Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks are untouched.
+The server derives the organization from the key. The runner supplies the task's project to that
+run's child process through `PROVON_TASK_TRACE_CONFIG`. Interactive sessions use organization
+Guard and Guides rules. Project Trace uploads, model review, Memory, and Questions use the
+dispatched task's project.
 
 - Hermes and Kimi Code configure only user-level hooks (`~/.hermes/config.yaml` and
   `~/.kimi-code/config.toml`); `--project-dir` is ignored for them. Hermes asks for first-use
@@ -141,19 +145,21 @@ install time, so a minimal GUI `PATH` does not need a global `provon`.
 ## Session context injection
 
 With the default `--memory-mode inject`, Claude Code, Codex, CodeBuddy, Droid, Qwen Code, Qoder,
-Kimi Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach the shared project memory
-through `hookSpecificOutput.additionalContext` on the session-start event (`SessionStart` /
-`sessionStart`). The same event also delivers the enabled project check rules from
-`GET /checks/context` (independent of memory mode), so the agent can apply the rules that fit its
-current task. The hook fetches each block once and freezes the bounded result for the session:
+Kimi Code, ZCode, MiniMax Code, TRAE, WorkBuddy, and Cursor attach the shared organization/project
+memory for dispatched tasks through `hookSpecificOutput.additionalContext` on the session-start event (`SessionStart` /
+`sessionStart`). The same event also delivers the enabled organization guides from
+`GET /v1/guides/context` in both interactive and task sessions, independently of memory mode.
+The hook fetches each applicable block once and freezes the bounded result for the session:
 
 ```bash
 provon hook install --memory-mode inject   # session-start memory context (default)
 provon hook install --memory-mode off       # no memory context
 ```
 
-Injection is best-effort with a 4-second timeout and never affects guarding. Project keys need
-`checks:read` for check rules; the desktop device and task runner keys include it. OpenCode, Pi,
+Injection is best-effort with a 4-second timeout and never affects guarding. Keys need
+`guides:read` for guides and `memory:read` for memory; the desktop organization key and the
+task runner's agent key include them. Connected agents belong to the organization and can run
+tasks in any project of that organization; interactive sessions have no project. OpenCode, Pi,
 Oh-My-Pi, Antigravity, Copilot CLI, and Hermes have no verified stdout context contract for the
 injected shape; they can call the Memory REST API. Qwen Code and Qoder project hooks require
 approving the project hook configuration or trusting the folder before they run.
@@ -161,8 +167,8 @@ Full host matrix and modes: [Memory injection](../memory/injection.md).
 
 ## Default protection for new projects
 
-New projects receive a small high-precision blocking baseline, so the guard stops high-impact calls
-with no setup:
+New organizations receive a small high-precision blocking baseline when their Rules document is
+first provisioned, so the guard stops high-impact calls with no setup:
 
 - **Secret leakage** (`secret-leak`, block) for credentials and keys in arguments/context.
 - **Catastrophic-command floor** on the tool denylist (root recursive `rm`, `mkfs`, block-device
@@ -170,8 +176,9 @@ with no setup:
   and argv arrays are not bypassed.
 
 Model-backed rules start audit/off because they need a model and carry false-positive cost. Edit or
-disable everything in **Settings → Rules → Enforce**. The baseline is seeded only at project creation;
-existing stored configuration is never overwritten.
+disable everything in **Organization Settings → Rules → Enforce**. The baseline is seeded only when
+the organization Rules document is first provisioned; existing stored configuration is never
+overwritten.
 
 ## Evidence in traces
 
@@ -188,16 +195,18 @@ explorer. Decision spans store rule ids and bounded reasons, not raw tool argume
 3. Confirm the call is denied in the host and a decision span appears in the task run trace or
    Dashboard Sessions list.
 4. Switch the rule to Audit and repeat: the call proceeds with a `would_block` span.
+5. For interactive sessions, confirm `provon hook status` shows the organization binding; run a
+   dispatched task to see project-attributed traces and memory/guides context.
 
 ## Troubleshooting
 
-| Symptom                   | Likely cause                                                    | Fix                                                                            |
-| ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------ |
-| Installs but never denies | No enabled Block rule, all Off/Log, or key lacks `guard:invoke` | Check **Settings → Rules → Enforce**; use a default-capability key; reinstall. |
-| Denies everything         | Broad Block rule or `closed` during outage                      | Set the rule to Log; verify API origin reachability from the agent shell.      |
-| Missing decision spans    | Evidence events absent or key lacks `telemetry:ingest`          | Re-run install; check key and `provon hook status`.                            |
-| "Untrusted hook" prompt   | Host requires explicit approval                                 | Approve in the agent's hook/trust settings.                                    |
-| No memory context         | Mode `off`, no active memories, or unsupported host             | Use `--memory-mode inject` on Claude/Cursor; otherwise configure MCP.          |
+| Symptom                   | Likely cause                                                    | Fix                                                                                         |
+| ------------------------- | --------------------------------------------------------------- | ------------------------------------------------------------------------------------------- |
+| Installs but never denies | No enabled Block rule, all Off/Log, or key lacks `guard:invoke` | Check **Organization Settings → Rules → Enforce**; use a default-capability key; reinstall. |
+| Denies everything         | Broad Block rule or `closed` during outage                      | Set the rule to Log; verify API origin reachability from the agent shell.                   |
+| Missing decision spans    | Evidence events absent or key lacks `telemetry:ingest`          | Re-run install; check key and `provon hook status`.                                         |
+| "Untrusted hook" prompt   | Host requires explicit approval                                 | Approve in the agent's hook/trust settings.                                                 |
+| No memory context         | Mode `off`, no active memories, or unsupported host             | Use `--memory-mode inject` on Claude/Cursor; otherwise configure MCP.                       |
 
 ## Uninstall
 

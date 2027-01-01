@@ -21,6 +21,10 @@
  * Types only — no runtime code, no imports from resource modules.
  */
 import type { ApiKeyCapability } from '@provon/auth/credentials/api-key-capabilities';
+import type { ApiKeyScope } from '@provon/auth/credentials/api-key';
+
+export type { ApiKeyScope };
+export type { ConnectedAgentDevice } from '@provon/auth/credentials/project-api-key-store';
 import type { MembershipRole } from '@provon/auth/access/roles';
 import type { OrganizationKind } from '@provon/tenancy/workspace-store';
 import type {
@@ -52,11 +56,6 @@ export type { GatewaySettingsDocument };
 export type GatewaySettingsRecord = Omit<GatewaySliceSettingsRecord, 'config'> & {
   config: GatewaySettingsDocument;
 };
-/**
- * The system topology served to the Workbench composes the neutral gateway
- * facts with the guardrails mode owned by that capability.
- */
-export type { ProjectSystemTopology as GatewaySystemTopology } from '../gateway/management/system-topology.js';
 export type {
   GatewayUsagePolicy,
   GatewayUsagePolicyUsageSummary,
@@ -84,6 +83,11 @@ export interface WorkspaceProject {
   description: string;
   activatedAt: number | null;
   role: MembershipRole;
+}
+
+export interface CreatedWorkspaceProject extends WorkspaceProject {
+  // Present only when this request asked for and created the project's first API key.
+  apiKey?: CreatedProjectApiKey;
 }
 
 export interface WorkspaceSummary {
@@ -175,7 +179,9 @@ export interface OrganizationSettings {
 export interface ProjectApiKey {
   id: string;
   organizationId: string;
-  projectId: string;
+  scope: ApiKeyScope;
+  /** Set only for `scope = 'project'` keys. */
+  projectId: string | null;
   capabilities: readonly ApiKeyCapability[];
   maskedSecretKey: string;
   name: string | null;
@@ -199,9 +205,8 @@ export interface ProjectApiKeyView extends ProjectApiKey {
 }
 
 export interface ProjectApiKeysView {
-  project: {
+  organization: {
     id: string;
-    organizationId: string;
     name: string;
     role: MembershipRole;
   };

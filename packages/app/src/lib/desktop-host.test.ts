@@ -65,13 +65,68 @@ describe('desktopHostFrom', () => {
     ]);
   });
 
+  it('normalizes the task runner device and local start/stop actions', async () => {
+    const device = vi.fn(async () => ({
+      deviceId: ' device_1 ',
+      deviceName: ' This computer ',
+    }));
+    const start = vi.fn(async () => undefined);
+    const stop = vi.fn(async () => undefined);
+    const host = desktopHostFrom({
+      openAgentManager: () => undefined,
+      taskRunner: { device, start, stop },
+    });
+
+    await expect(host?.taskRunner?.device()).resolves.toEqual({
+      deviceId: 'device_1',
+      deviceName: 'This computer',
+    });
+    await host?.taskRunner?.start();
+    await host?.taskRunner?.stop?.();
+    expect(device).toHaveBeenCalledOnce();
+    expect(start).toHaveBeenCalledOnce();
+    expect(stop).toHaveBeenCalledOnce();
+  });
+
+  it('normalizes missing or malformed task runner device fields to null', async () => {
+    const unavailable = desktopHostFrom({
+      openAgentManager: () => undefined,
+      taskRunner: {
+        device: async () => ({ deviceId: null, deviceName: null }),
+        start: async () => undefined,
+      },
+    });
+    await expect(unavailable?.taskRunner?.device()).resolves.toEqual({
+      deviceId: null,
+      deviceName: null,
+    });
+
+    const malformed = desktopHostFrom({
+      openAgentManager: () => undefined,
+      taskRunner: {
+        device: async () => ({ deviceId: 7, deviceName: ' ' }),
+        start: async () => undefined,
+      },
+    });
+    await expect(malformed?.taskRunner?.device()).resolves.toEqual({
+      deviceId: null,
+      deviceName: null,
+    });
+
+    const incomplete = desktopHostFrom({
+      openAgentManager: () => undefined,
+      taskRunner: { start: async () => undefined },
+    });
+    expect(incomplete?.taskRunner).toBeUndefined();
+  });
+
   it('normalizes local agent connections and change notifications from the bridge', async () => {
     let notify: ((connections: unknown) => void) | undefined;
     const unsubscribe = vi.fn();
     const agentConnections = vi.fn(async () => [
-      { agent: 'claude-code', projectId: 'p1' },
-      { agent: ' codex ', projectId: 7 },
-      { agent: 'claude-code', projectId: 'p2' },
+      { agent: 'claude-code', organizationId: 'org_1' },
+      { agent: ' codex ', organizationId: 7 },
+      { agent: 'claude-code', organizationId: 'org_2' },
       { agent: '' },
     ]);
     const onAgentConnectionsChanged = vi.fn((listener: (connections: unknown) => void) => {
@@ -85,14 +140,14 @@ describe('desktopHostFrom', () => {
     });
 
     await expect(host?.agentConnections?.()).resolves.toEqual([
-      { agent: 'claude-code', projectId: 'p1' },
-      { agent: 'codex', projectId: null },
+      { agent: 'claude-code', organizationId: 'org_1' },
+      { agent: 'codex', organizationId: null },
     ]);
 
     const updates: unknown[] = [];
     const stop = host?.onAgentConnectionsChanged?.((connections) => updates.push(connections));
-    notify?.([{ agent: 'cursor', projectId: 'p2' }]);
-    expect(updates).toEqual([[{ agent: 'cursor', projectId: 'p2' }]]);
+    notify?.([{ agent: 'cursor', organizationId: 'org_2' }]);
+    expect(updates).toEqual([[{ agent: 'cursor', organizationId: 'org_2' }]]);
     stop?.();
     expect(unsubscribe).toHaveBeenCalledOnce();
   });

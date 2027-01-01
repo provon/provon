@@ -16,14 +16,14 @@ import {
 
 export type AgentPresence = 'installed' | 'config-only' | 'not-found';
 
-/** Capabilities granted to the per-project device key created by the desktop. */
+/** Capabilities granted to the organization device key created by the desktop. */
 const DESKTOP_DEVICE_KEY_CAPABILITIES = [
   'guard:invoke',
   'telemetry:ingest',
   'tasks:run',
   'memory:read',
   'memory:write',
-  'checks:read',
+  'guides:read',
 ] as const;
 
 interface HookInstallationStatus {
@@ -51,7 +51,7 @@ export interface DshProfileStatus {
   bundleInstalled: boolean;
   keyConfigured: boolean;
   apiOrigin: string | null;
-  projectId: string | null;
+  orgId: string | null;
   mode: string | null;
   guardFailMode: string | null;
   configPath: string | null;
@@ -68,7 +68,7 @@ export interface DshPluginStatus {
   bundleInstalled: boolean;
   keyConfigured: boolean;
   apiOrigin: string | null;
-  projectId: string | null;
+  orgId: string | null;
   mode: string | null;
   guardFailMode: string | null;
   profileStatuses: DshProfileStatus[];
@@ -77,7 +77,7 @@ export interface DshPluginStatus {
 export interface AgentProfileConnection {
   profile: string;
   installed: boolean;
-  projectId: string | null;
+  organizationId: string | null;
   apiUrl: string | null;
   configPath: string | null;
 }
@@ -88,7 +88,7 @@ export interface AgentEditionConnection {
   presence: AgentPresence;
   connectable: boolean;
   installed: boolean;
-  projectId: string | null;
+  organizationId: string | null;
   apiUrl: string | null;
   configPath: string | null;
 }
@@ -98,7 +98,8 @@ export interface AgentConnection {
   presence: AgentPresence;
   connectable: boolean;
   installed: boolean;
-  projectId: string | null;
+  /** Organization the installed integration authenticates against. */
+  organizationId: string | null;
   apiUrl: string | null;
   /** Injected hook/plugin location with the home directory compacted to `~`. */
   configPath: string | null;
@@ -110,21 +111,18 @@ export interface AgentConnection {
 
 export interface LocalAgentConnection {
   agent: string;
-  projectId: string | null;
+  organizationId: string | null;
 }
 
-export interface WorkspaceProjectRef {
+export interface WorkspaceOrganizationRef {
   id: string;
   slug: string;
   name: string;
-  organizationId: string;
-  organizationName: string | null;
 }
 
 export interface AgentConnectionsView {
   agents: AgentConnection[];
-  project: WorkspaceProjectRef | null;
-  projects: WorkspaceProjectRef[];
+  organization: WorkspaceOrganizationRef | null;
   workspaceError: string | null;
   scanError: string | null;
   signedOut: boolean;
@@ -140,7 +138,7 @@ export interface ConnectionDeps {
 }
 
 export interface ConnectAgentsInput {
-  projectRef: string;
+  organizationRef: string;
   agents: readonly string[];
   /** Harness profile chosen for an agent, e.g. `deepseek-harness` → `web`. */
   profiles?: Record<string, string>;
@@ -150,7 +148,7 @@ export interface ConnectAgentsInput {
 
 export interface DisconnectAgentsInput {
   agents: readonly string[];
-  projectRef?: string | null;
+  organizationRef?: string | null;
   profiles?: Record<string, string>;
   editions?: Record<string, string>;
 }
@@ -175,7 +173,7 @@ interface DshInstallPayload {
 }
 
 interface AgentBinding {
-  projectId: string;
+  orgId: string;
   apiUrl: string | null;
 }
 
@@ -220,33 +218,33 @@ interface AgentActionTarget {
 }
 
 /**
- * Lists each supported agent together with the project its installed integration
- * actually points at (from `provon hook status` and `provon plugin status dsh`,
- * not the CLI profile).
+ * Lists each supported agent together with the organization its installed
+ * integration points at (from `provon hook status` and `provon plugin status
+ * dsh`, not the CLI profile). Connected agents are organization-bound.
  */
 export async function listConnections(
   deps: ConnectionDeps,
-  projectRef?: string | null,
+  organizationRef?: string | null,
 ): Promise<AgentConnectionsView> {
   const scan = await scanAgentStatuses(deps);
   const agents = scan.statuses.map(toAgentConnection);
-  let projects: WorkspaceProjectRef[] = [];
-  let project: WorkspaceProjectRef | null = null;
+  let organization: WorkspaceOrganizationRef | null = null;
   let workspaceError: string | null = null;
   let signedOut = false;
   try {
     const workspace = await fetchWorkspace(deps);
-    projects = collectProjects(workspace);
-    if (projectRef) {
-      project =
-        projects.find((entry) => entry.id === projectRef || entry.slug === projectRef) ?? null;
-      if (!project) workspaceError = 'Open a project you can access to connect an agent.';
+    if (organizationRef) {
+      organization = findOrganization(workspace, organizationRef);
+      if (!organization) workspaceError = 'Open an organization you can access to manage agents.';
+    } else if ((workspace.organizations ?? []).length === 1 && workspace.organizations) {
+      const only = workspace.organizations[0]!;
+      organization = { id: only.id, slug: only.slug, name: only.name };
     }
   } catch (error) {
     if (error instanceof WorkspaceSignInRequiredError) signedOut = true;
     else workspaceError = errorMessage(error);
   }
-  return { agents, project, projects, workspaceError, scanError: scanError(scan), signedOut };
+  return { agents, organization, workspaceError, scanError: scanError(scan), signedOut };
 }
 
 /**
@@ -263,8 +261,11 @@ export function localAgentConnections(agents: readonly AgentConnection[]): Local
         : [agent];
     for (const installation of installations) {
       if (!installation.installed) continue;
-      const { projectId } = installation;
-      connections.set(JSON.stringify([agent.agent, projectId]), { agent: agent.agent, projectId });
+      const organizationId = installation.organizationId;
+      connections.set(JSON.stringify([agent.agent, organizationId]), {
+        agent: agent.agent,
+        organizationId,
+      });
     }
   }
   return [...connections.values()];
@@ -280,14 +281,98 @@ export async function listLocalAgentConnections(
   return localAgentConnections(scan.statuses.map(toAgentConnection));
 }
 
+/** Refreshes the Workbench inventory from the installed hooks and plugins. */
+export async function syncDeviceAgentConnections(
+  deps: ConnectionDeps,
+): Promise<LocalAgentConnection[] | null> {
+  const state = await deps.stateStore.read();
+  if (Object.keys(state.keys).length === 0) return null;
+  const scan = await scanAgentStatuses(deps);
+  await reportDeviceAgentConnections(deps, scan, state);
+  return scanError(scan) ? null : localAgentConnections(scan.statuses.map(toAgentConnection));
+}
+
+async function reportDeviceAgentConnections(
+  deps: ConnectionDeps,
+  scan: AgentStatusScan,
+  state: AgentConnectionsState,
+): Promise<void> {
+  // An incomplete local scan must not erase a device's last verified inventory.
+  if (scanError(scan) || undiscoveredManagedEdition(scan, state)) return;
+  let runnerStatus: { deviceId: string | null; deviceName: string | null };
+  try {
+    runnerStatus = await deps.cli<{ deviceId: string | null; deviceName: string | null }>([
+      'runner',
+      'status',
+    ]);
+  } catch (error) {
+    console.warn('[desktop] runner device identity unavailable:', errorMessage(error));
+    return;
+  }
+  const deviceId = runnerStatus.deviceId?.trim() ?? '';
+  if (!deviceId) {
+    console.warn('[desktop] runner status did not return a device id; connection sync skipped');
+    return;
+  }
+  const byOrganization = new Map<string, Set<string>>();
+  const apiOrigin = deps.apiOrigin.replace(/\/+$/, '');
+  for (const agent of scan.statuses) {
+    const installations = agent.editions?.length
+      ? agent.editions
+      : agent.profiles?.length
+        ? agent.profiles
+        : [agent];
+    for (const { installed, binding } of installations) {
+      if (!installed || !binding || binding.apiUrl?.replace(/\/+$/, '') !== apiOrigin) {
+        continue;
+      }
+      const agents = byOrganization.get(binding.orgId) ?? new Set<string>();
+      agents.add(agent.agent);
+      byOrganization.set(binding.orgId, agents);
+    }
+  }
+  const deviceName =
+    (runnerStatus.deviceName ?? deps.hostname ?? osHostname()).trim().slice(0, 100) || 'Desktop';
+  await Promise.all(
+    Object.entries(state.keys).map(([organizationId, key]) =>
+      putDeviceAgentConnections(deps, key, deviceId, deviceName, [
+        ...(byOrganization.get(organizationId) ?? []),
+      ]),
+    ),
+  );
+}
+
+async function putDeviceAgentConnections(
+  deps: ConnectionDeps,
+  key: DeviceKeyRecord,
+  deviceId: string,
+  deviceName: string,
+  agents: string[],
+): Promise<void> {
+  try {
+    const response = await deps.api('/v1/agent-connections', {
+      method: 'PUT',
+      credentials: 'omit',
+      headers: {
+        authorization: `Bearer ${key.secret}`,
+        'content-type': 'application/json',
+      },
+      body: JSON.stringify({ device_id: deviceId, deviceName, agents }),
+    });
+    if (!response.ok) throw new Error(`HTTP ${response.status}`);
+  } catch (error) {
+    console.warn('[desktop] agent connection sync failed:', errorMessage(error));
+  }
+}
+
 /**
- * Connects the selected agents to one cloud project.
+ * Connects the selected agents to one cloud organization.
  *
  * Local files (selected hook configs, dsh profile config, and the desktop CLI
  * profile) are snapshotted first. Any failure restores them and revokes a newly
  * created key, so a failed switch leaves the previous working connection
- * intact. Keys are reused per project and unreferenced desktop keys are revoked
- * after success.
+ * intact. Keys are reused per organization and unreferenced desktop keys are
+ * revoked after success.
  */
 export async function connectAgents(
   deps: ConnectionDeps,
@@ -297,8 +382,8 @@ export async function connectAgents(
   if (selected.length === 0) throw new Error('Select at least one agent to connect.');
 
   const workspace = await fetchWorkspace(deps);
-  const project = findProject(workspace, input.projectRef);
-  if (!project) throw new Error('Open a project you can access and try again.');
+  const organization = findOrganization(workspace, input.organizationRef);
+  if (!organization) throw new Error('Open an organization you can access and try again.');
 
   const scan = await scanAgentStatuses(deps);
   const targets = selected.map((agent): AgentActionTarget => {
@@ -317,12 +402,13 @@ export async function connectAgents(
   const snapshots = await snapshotFiles([...snapshotPaths]);
 
   const state = await deps.stateStore.read();
-  const key = await resolveProjectKey(deps, project, state.keys[project.id]);
+  const key = await resolveOrganizationKey(deps, organization, state.keys[organization.id]);
   const newlyInstalledDshProfiles: Array<string | null> = [];
   let installed = false;
   try {
+    // The key authenticates the integration. The organization ID labels the local connection.
     const installEnv = {
-      PROVON_PROJECT_ID: project.id,
+      PROVON_ORG_ID: organization.id,
       PROVON_API_KEY: key.secret,
       PROVON_API_URL: deps.apiOrigin,
     };
@@ -363,7 +449,7 @@ export async function connectAgents(
       if (result.profile) target.profile = result.profile;
     }
     installed = true;
-    await deps.cli(['auth', 'token', 'set', '--project', project.id], {
+    await deps.cli(['auth', 'token', 'set', '--org', organization.id], {
       PROVON_API_KEY: key.secret,
       PROVON_API_URL: deps.apiOrigin,
     });
@@ -381,7 +467,7 @@ export async function connectAgents(
       version: 1,
       keys: {
         ...state.keys,
-        [project.id]: { keyId: key.keyId, secret: key.secret, name: key.name },
+        [organization.id]: { keyId: key.keyId, secret: key.secret, name: key.name },
       },
       agents: [...new Set([...state.agents, ...selected])],
       profiles,
@@ -415,7 +501,7 @@ export async function connectAgents(
     if (key.created) {
       try {
         const revoked = await deps.api(
-          `/v1/projects/${encodeURIComponent(project.id)}/api-keys/${encodeURIComponent(key.keyId)}`,
+          `/v1/organizations/${encodeURIComponent(organization.id)}/api-keys/${encodeURIComponent(key.keyId)}`,
           { method: 'DELETE' },
         );
         if (!revoked.ok && revoked.status !== 404) {
@@ -431,7 +517,7 @@ export async function connectAgents(
     throw new Error(`${errorMessage(error)}${suffix}`);
   }
 
-  await pruneUnusedKeys(deps, project.id).catch((error) => {
+  await pruneUnusedKeys(deps, organization.id).catch((error) => {
     console.warn('[desktop] unused key cleanup failed', error);
   });
   // The bundled CLI owns the local task runner; starting it is idempotent and
@@ -439,7 +525,7 @@ export async function connectAgents(
   await deps.cli(['runner', 'start']).catch((error) => {
     console.warn('[desktop] task runner start failed', error);
   });
-  return listConnections(deps, project.id);
+  return listConnections(deps, organization.id);
 }
 
 /**
@@ -465,16 +551,16 @@ export async function disconnectAgents(
   return disconnectTargets(
     deps,
     targets.filter((target) => installationFor(target)?.installed),
-    input.projectRef ?? null,
+    input.organizationRef ?? null,
   );
 }
 
 async function disconnectTargets(
   deps: ConnectionDeps,
   targets: readonly AgentActionTarget[],
-  projectRef: string | null,
+  organizationRef: string | null,
 ): Promise<AgentConnectionsView> {
-  if (targets.length === 0) return listConnections(deps, projectRef);
+  if (targets.length === 0) return listConnections(deps, organizationRef);
 
   const snapshotPaths = new Set<string>([deps.cliConfigPath, deps.stateStore.filePath]);
   for (const target of targets) {
@@ -510,6 +596,7 @@ async function disconnectTargets(
     }
     await forgetManagedAgents(deps, targets);
     await syncProfileAndKeys(deps, after);
+    await reconcileTaskRunner(deps, after);
   } catch (error) {
     const rollbackErrors: string[] = [];
     for (const target of targets) {
@@ -533,7 +620,27 @@ async function disconnectTargets(
     throw new Error(`${errorMessage(error)}${suffix}`);
   }
 
-  return listConnections(deps, projectRef);
+  return listConnections(deps, organizationRef);
+}
+
+/**
+ * Keeps the bundled task runner aligned with the integrations still bound to an
+ * organization: restart it when agents remain so removed agents lose their
+ * runner slot, and stop it when none remain so a disconnected agent cannot
+ * claim tasks through an already running daemon.
+ */
+async function reconcileTaskRunner(deps: ConnectionDeps, scan: AgentStatusScan): Promise<void> {
+  const state = await deps.stateStore.read();
+  const remaining = boundOrganizations(scan, state).organizations;
+  if (remaining.size > 0) {
+    await deps.cli(['runner', 'start']).catch((error) => {
+      console.warn('[desktop] task runner restart failed', error);
+    });
+    return;
+  }
+  await deps.cli(['runner', 'stop']).catch((error) => {
+    console.warn('[desktop] task runner stop failed', error);
+  });
 }
 
 /**
@@ -586,20 +693,21 @@ async function desktopManagedTargets(deps: ConnectionDeps): Promise<AgentActionT
 export async function clearDesktopCredentials(deps: ConnectionDeps): Promise<void> {
   const state = await deps.stateStore.read();
   const scan = await scanAgentStatuses(deps);
-  const bound = boundProjects(scan, state);
+  const bound = boundOrganizations(scan, state);
   const ownershipKnown = !scanError(scan) && !undiscoveredManagedEdition(scan, state);
+  await reportDeviceAgentConnections(deps, scan, state);
   await deps.cli(['auth', 'logout']).catch((error) => {
     console.warn('[desktop] CLI profile cleanup failed', error);
   });
   const retainedKeys: Record<string, DeviceKeyRecord> = {};
-  for (const [projectId, key] of Object.entries(state.keys)) {
-    if (!bound.known || bound.projects.has(projectId)) {
-      retainedKeys[projectId] = key;
+  for (const [organizationId, key] of Object.entries(state.keys)) {
+    if (!bound.known || bound.organizations.has(organizationId)) {
+      retainedKeys[organizationId] = key;
       continue;
     }
     await deps
       .api(
-        `/v1/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(key.keyId)}`,
+        `/v1/organizations/${encodeURIComponent(organizationId)}/api-keys/${encodeURIComponent(key.keyId)}`,
         { method: 'DELETE' },
       )
       .catch((error) => {
@@ -781,7 +889,7 @@ function dshStatus(status: DshPluginStatus): ManagedAgentStatus {
   const profiles: ManagedProfileStatus[] = status.profileStatuses.map((entry) => ({
     profile: entry.profile,
     installed: entry.bundleInstalled,
-    binding: entry.projectId ? { projectId: entry.projectId, apiUrl: entry.apiOrigin } : null,
+    binding: entry.orgId ? { orgId: entry.orgId, apiUrl: entry.apiOrigin } : null,
     configPath: compactHomePath(entry.configPath),
     snapshotPaths: [entry.configPath, entry.manifestPath, entry.lockfilePath].filter(
       (path): path is string => Boolean(path),
@@ -806,7 +914,7 @@ function dshStatus(status: DshPluginStatus): ManagedAgentStatus {
     presence: status.presence,
     connectable: status.connectable,
     installed: status.bundleInstalled,
-    binding: status.projectId ? { projectId: status.projectId, apiUrl: status.apiOrigin } : null,
+    binding: status.orgId ? { orgId: status.orgId, apiUrl: status.apiOrigin } : null,
     configPath: null,
     snapshotPaths: [],
     profiles,
@@ -950,7 +1058,7 @@ function toAgentConnection(entry: ManagedAgentStatus): AgentConnection {
     presence: entry.presence,
     connectable: entry.connectable,
     installed: entry.installed,
-    projectId: entry.binding?.projectId ?? null,
+    organizationId: entry.binding?.orgId ?? null,
     apiUrl: entry.binding?.apiUrl ?? null,
     configPath: entry.configPath,
   };
@@ -959,7 +1067,7 @@ function toAgentConnection(entry: ManagedAgentStatus): AgentConnection {
     connection.profiles = entry.profiles.map((profile) => ({
       profile: profile.profile,
       installed: profile.installed,
-      projectId: profile.binding?.projectId ?? null,
+      organizationId: profile.binding?.orgId ?? null,
       apiUrl: profile.binding?.apiUrl ?? null,
       configPath: profile.configPath,
     }));
@@ -972,7 +1080,7 @@ function toAgentConnection(entry: ManagedAgentStatus): AgentConnection {
       presence: edition.presence,
       connectable: edition.connectable,
       installed: edition.installed,
-      projectId: edition.binding?.projectId ?? null,
+      organizationId: edition.binding?.orgId ?? null,
       apiUrl: edition.binding?.apiUrl ?? null,
       configPath: edition.configPath,
     }));
@@ -994,32 +1102,25 @@ async function fetchWorkspace(deps: ConnectionDeps): Promise<WorkspaceSummary> {
   return (await response.json()) as WorkspaceSummary;
 }
 
-function findProject(workspace: WorkspaceSummary, ref: string): WorkspaceProjectRef | null {
-  const matches = collectProjects(workspace).filter(
-    (project) => project.id === ref || project.slug === ref,
+function findOrganization(
+  workspace: WorkspaceSummary,
+  ref: string,
+): WorkspaceOrganizationRef | null {
+  const matches = (workspace.organizations ?? []).filter(
+    (organization) => organization.id === ref || organization.slug === ref,
   );
-  return matches.length === 1 ? matches[0]! : null;
+  const organization = matches.length === 1 ? matches[0]! : null;
+  return organization
+    ? { id: organization.id, slug: organization.slug, name: organization.name }
+    : null;
 }
 
-function collectProjects(workspace: WorkspaceSummary): WorkspaceProjectRef[] {
-  const organizations = new Map(
-    (workspace.organizations ?? []).map((organization) => [organization.id, organization.name]),
-  );
-  return (workspace.projects ?? []).map((project) => ({
-    id: project.id,
-    slug: project.slug,
-    name: project.name,
-    organizationId: project.organizationId,
-    organizationName: organizations.get(project.organizationId) ?? null,
-  }));
-}
-
-async function resolveProjectKey(
+async function resolveOrganizationKey(
   deps: ConnectionDeps,
-  project: WorkspaceProjectRef,
+  organization: WorkspaceOrganizationRef,
   existing: DeviceKeyRecord | undefined,
 ): Promise<DeviceKeyRecord & { created: boolean }> {
-  const endpoint = `/v1/projects/${encodeURIComponent(project.id)}/api-keys`;
+  const endpoint = `/v1/organizations/${encodeURIComponent(organization.id)}/api-keys`;
   if (existing) {
     const listResponse = await deps.api(endpoint);
     if (listResponse.status === 401) {
@@ -1027,7 +1128,7 @@ async function resolveProjectKey(
     }
     if (!listResponse.ok) {
       throw new Error(
-        `Could not verify the existing desktop key for ${project.name} (HTTP ${listResponse.status}).`,
+        `Could not verify the existing desktop key for ${organization.name} (HTTP ${listResponse.status}).`,
       );
     }
     const view = (await listResponse.json()) as ProjectApiKeysView;
@@ -1047,28 +1148,30 @@ async function resolveProjectKey(
     body: JSON.stringify({
       name,
       capabilities: DESKTOP_DEVICE_KEY_CAPABILITIES,
+      scope: 'org',
     }),
   });
   if (!response.ok) {
-    throw new Error(`Could not create a key for ${project.name} (HTTP ${response.status}).`);
+    throw new Error(`Could not create a key for ${organization.name} (HTTP ${response.status}).`);
   }
   const created = (await response.json()) as CreatedProjectApiKey;
   if (
     typeof created.secretKey !== 'string' ||
     !created.secretKey ||
-    created.projectId !== project.id ||
+    created.organizationId !== organization.id ||
+    created.scope !== 'org' ||
     typeof created.id !== 'string' ||
     !created.id
   ) {
     if (typeof created.id === 'string' && created.id) {
       await deps
         .api(
-          `/v1/projects/${encodeURIComponent(project.id)}/api-keys/${encodeURIComponent(created.id)}`,
+          `/v1/organizations/${encodeURIComponent(organization.id)}/api-keys/${encodeURIComponent(created.id)}`,
           { method: 'DELETE' },
         )
         .catch(() => null);
     }
-    throw new Error('Provon returned an invalid project key.');
+    throw new Error('Provon returned an invalid organization key.');
   }
   return { keyId: created.id, secret: created.secretKey, name, created: true };
 }
@@ -1078,22 +1181,22 @@ function deviceKeyName(hostname: string): string {
   return cleaned ? `Desktop Agent Hooks (${cleaned})` : 'Desktop Agent Hooks';
 }
 
-async function pruneUnusedKeys(deps: ConnectionDeps, activeProjectId: string): Promise<void> {
+async function pruneUnusedKeys(deps: ConnectionDeps, activeOrganizationId: string): Promise<void> {
   const state = await deps.stateStore.read();
-  const bound = boundProjects(await scanAgentStatuses(deps), state);
+  const scan = await scanAgentStatuses(deps);
+  const bound = boundOrganizations(scan, state);
+  await reportDeviceAgentConnections(deps, scan, state);
   if (!bound.known) return;
   const nextKeys: Record<string, DeviceKeyRecord> = {};
-  const revoked: DeviceKeyRecord[] = [];
-  const revokedProjects: string[] = [];
+  const revoked: { organizationId: string; key: DeviceKeyRecord }[] = [];
   let changed = false;
-  for (const [projectId, key] of Object.entries(state.keys)) {
-    if (projectId === activeProjectId || bound.projects.has(projectId)) {
-      nextKeys[projectId] = key;
+  for (const [organizationId, key] of Object.entries(state.keys)) {
+    if (organizationId === activeOrganizationId || bound.organizations.has(organizationId)) {
+      nextKeys[organizationId] = key;
       continue;
     }
     changed = true;
-    revoked.push(key);
-    revokedProjects.push(projectId);
+    revoked.push({ organizationId, key });
   }
   if (changed) {
     await deps.stateStore.write({
@@ -1101,12 +1204,10 @@ async function pruneUnusedKeys(deps: ConnectionDeps, activeProjectId: string): P
       keys: nextKeys,
     });
   }
-  for (let index = 0; index < revoked.length; index += 1) {
-    const projectId = revokedProjects[index]!;
-    const key = revoked[index]!;
+  for (const { organizationId, key } of revoked) {
     await deps
       .api(
-        `/v1/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(key.keyId)}`,
+        `/v1/organizations/${encodeURIComponent(organizationId)}/api-keys/${encodeURIComponent(key.keyId)}`,
         { method: 'DELETE' },
       )
       .catch(() => null);
@@ -1115,45 +1216,46 @@ async function pruneUnusedKeys(deps: ConnectionDeps, activeProjectId: string): P
 
 async function syncProfileAndKeys(deps: ConnectionDeps, scan: AgentStatusScan): Promise<void> {
   const state = await deps.stateStore.read();
-  const bound = boundProjects(scan, state);
-  const currentProfileProject = await readActiveCliProject(deps.cliConfigPath);
+  const bound = boundOrganizations(scan, state);
+  const currentProfile = await readActiveCliProfile(deps.cliConfigPath);
 
-  let nextProfileProject: string | null = null;
+  let next: { organizationId: string } | null = null;
   if (bound.known) {
-    if (currentProfileProject && bound.projects.has(currentProfileProject)) {
-      nextProfileProject = currentProfileProject;
+    if (currentProfile?.organizationId && bound.organizations.has(currentProfile.organizationId)) {
+      next = { organizationId: currentProfile.organizationId };
     } else {
-      nextProfileProject = [...bound.projects].find((projectId) => state.keys[projectId]) ?? null;
+      const organizationId = [...bound.organizations].find((id) => Boolean(state.keys[id]));
+      if (organizationId) next = { organizationId };
     }
-  } else {
-    nextProfileProject = currentProfileProject;
+  } else if (currentProfile?.organizationId) {
+    next = { organizationId: currentProfile.organizationId };
   }
 
-  if (nextProfileProject) {
-    const key = state.keys[nextProfileProject];
-    if (key && nextProfileProject !== currentProfileProject) {
-      await deps.cli(['auth', 'token', 'set', '--project', nextProfileProject], {
+  if (next) {
+    const key = state.keys[next.organizationId];
+    const changed = next.organizationId !== currentProfile?.organizationId;
+    if (key && changed) {
+      await deps.cli(['auth', 'token', 'set', '--org', next.organizationId], {
         PROVON_API_KEY: key.secret,
         PROVON_API_URL: deps.apiOrigin,
       });
     }
-  } else if (currentProfileProject) {
+  } else if (currentProfile) {
     await deps.cli(['auth', 'logout']);
   }
 
+  await reportDeviceAgentConnections(deps, scan, state);
   if (!bound.known) return;
   const nextKeys: Record<string, DeviceKeyRecord> = {};
-  const revoked: DeviceKeyRecord[] = [];
-  const revokedProjects: string[] = [];
+  const revoked: { organizationId: string; key: DeviceKeyRecord }[] = [];
   let changed = false;
-  for (const [projectId, key] of Object.entries(state.keys)) {
-    if (projectId === nextProfileProject || bound.projects.has(projectId)) {
-      nextKeys[projectId] = key;
+  for (const [organizationId, key] of Object.entries(state.keys)) {
+    if (organizationId === next?.organizationId || bound.organizations.has(organizationId)) {
+      nextKeys[organizationId] = key;
       continue;
     }
     changed = true;
-    revoked.push(key);
-    revokedProjects.push(projectId);
+    revoked.push({ organizationId, key });
   }
   if (changed) {
     await deps.stateStore.write({
@@ -1161,12 +1263,10 @@ async function syncProfileAndKeys(deps: ConnectionDeps, scan: AgentStatusScan): 
       keys: nextKeys,
     });
   }
-  for (let index = 0; index < revoked.length; index += 1) {
-    const projectId = revokedProjects[index]!;
-    const key = revoked[index]!;
+  for (const { organizationId, key } of revoked) {
     await deps
       .api(
-        `/v1/projects/${encodeURIComponent(projectId)}/api-keys/${encodeURIComponent(key.keyId)}`,
+        `/v1/organizations/${encodeURIComponent(organizationId)}/api-keys/${encodeURIComponent(key.keyId)}`,
         { method: 'DELETE' },
       )
       .catch(() => null);
@@ -1182,14 +1282,14 @@ function undiscoveredManagedEdition(scan: AgentStatusScan, state: AgentConnectio
   });
 }
 
-function boundProjects(
+function boundOrganizations(
   scan: AgentStatusScan,
   state: AgentConnectionsState,
 ): {
   known: boolean;
-  projects: Set<string>;
+  organizations: Set<string>;
 } {
-  const projects = new Set<string>();
+  const organizations = new Set<string>();
   let known = !scanError(scan) && !undiscoveredManagedEdition(scan, state);
   for (const agent of scan.statuses) {
     const installations = agent.editions?.length
@@ -1199,23 +1299,30 @@ function boundProjects(
         : [agent];
     for (const installation of installations) {
       if (!installation.installed) continue;
-      const projectId = installation.binding?.projectId;
-      if (projectId) projects.add(projectId);
+      const organizationId = installation.binding?.orgId;
+      if (organizationId) organizations.add(organizationId);
       else known = false;
     }
   }
-  return { known, projects };
+  return { known, organizations };
 }
 
-async function readActiveCliProject(configPath: string): Promise<string | null> {
+async function readActiveCliProfile(
+  configPath: string,
+): Promise<{ organizationId: string | null } | null> {
   try {
     const parsed = JSON.parse(await readFile(configPath, 'utf8')) as {
       activeProfile?: unknown;
-      profiles?: Record<string, { projectId?: unknown }>;
+      profiles?: Record<string, { organizationId?: unknown }>;
     };
     const active = typeof parsed.activeProfile === 'string' ? parsed.activeProfile : 'default';
-    const projectId = parsed.profiles?.[active]?.projectId;
-    return typeof projectId === 'string' && projectId ? projectId : null;
+    const profile = parsed.profiles?.[active];
+    if (!profile) return null;
+    const organizationId =
+      typeof profile.organizationId === 'string' && profile.organizationId
+        ? profile.organizationId
+        : null;
+    return { organizationId };
   } catch {
     return null;
   }

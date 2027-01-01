@@ -3,7 +3,7 @@ import type {
   ConversationSummaryRow,
   ConversationTrajectoryPageRow,
   ConversationTrajectoryTurnRow,
-  CheckRuleRow,
+  GuideRow,
   GuardrailProfileRow,
   GuardrailStatsRow,
   ObservedUserSummaryRow,
@@ -193,7 +193,7 @@ export interface ProjectToolSummary {
   activatedAt: number | null;
 }
 
-export interface CheckRuleToolSummary {
+export interface GuideToolSummary {
   id: string;
   key: string;
   name: string;
@@ -425,10 +425,7 @@ function trajectoryContentKey(traceId: string, spanId: string): string {
   return `${traceId}:${spanId}`;
 }
 
-export function projectCheckRule(
-  row: CheckRuleRow,
-  includeConfiguration = false,
-): CheckRuleToolSummary {
+export function projectGuide(row: GuideRow, includeConfiguration = false): GuideToolSummary {
   return {
     id: row.id,
     key: row.key,

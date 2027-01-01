@@ -20,9 +20,24 @@ export function isMemoryStatus(value: unknown): value is MemoryStatus {
 }
 
 /**
- * The durable memory record. One row is one actionable statement the whole
- * team — people and agents — may reuse in later sessions. Memory is
- * project-scoped: there is no per-user axis.
+ * Consumption reach of an organization memory. `org` memories are shared with
+ * every project in the organization; `project` memories stay isolated to their
+ * origin project (`projectId`). The memory library always lists every row in
+ * the organization regardless of visibility.
+ */
+export const MEMORY_VISIBILITIES = ['org', 'project'] as const;
+
+export type MemoryVisibility = (typeof MEMORY_VISIBILITIES)[number];
+
+export function isMemoryVisibility(value: unknown): value is MemoryVisibility {
+  return typeof value === 'string' && (MEMORY_VISIBILITIES as readonly string[]).includes(value);
+}
+
+/**
+ * The durable memory record. One row is one actionable statement the team —
+ * people and agents — may reuse in later sessions. Every memory belongs to the
+ * organization; `visibility` decides whether it is shared across the
+ * organization or isolated to its origin project.
  */
 export interface MemoryCitation {
   conversationId: string;
@@ -35,7 +50,10 @@ export interface MemoryCitation {
 
 export interface MemoryRecord {
   id: string;
-  projectId: string;
+  orgId: string;
+  /** Origin project (null for organization-authoring without a project). */
+  projectId: string | null;
+  visibility: MemoryVisibility;
   /** Lifecycle state; `archived` rows are retained but excluded from retrieval. */
   status: MemoryStatus;
   /** Human-curated top-layer marker: pinned rows are injected first and never auto-archived. */
@@ -51,7 +69,9 @@ export interface MemoryRecord {
 }
 
 export interface MemoryRecordInput {
-  projectId: string;
+  orgId: string;
+  projectId?: string | null;
+  visibility?: MemoryVisibility;
   status?: MemoryStatus;
   pinned?: boolean;
   content: string;
@@ -127,9 +147,16 @@ export function mergeMemoryCitations(
 
 export function createMemoryRecord(input: MemoryRecordInput): MemoryRecord {
   const now = input.now;
+  const visibility = input.visibility ?? 'org';
+  const projectId = input.projectId ?? null;
+  if (visibility === 'project' && !projectId) {
+    throw new Error('Project-scoped memories require a projectId');
+  }
   return {
     id: '',
-    projectId: input.projectId,
+    orgId: input.orgId,
+    projectId,
+    visibility,
     status: input.status ?? 'active',
     pinned: input.pinned ?? false,
     content: input.content,
@@ -147,7 +174,9 @@ export function isMemoryRecord(value: unknown): value is MemoryRecord {
   const record = value as Record<string, unknown>;
   return (
     typeof record.id === 'string' &&
-    typeof record.projectId === 'string' &&
+    typeof record.orgId === 'string' &&
+    (record.projectId === null || typeof record.projectId === 'string') &&
+    isMemoryVisibility(record.visibility) &&
     typeof record.content === 'string' &&
     isMemoryStatus(record.status) &&
     typeof record.pinned === 'boolean' &&

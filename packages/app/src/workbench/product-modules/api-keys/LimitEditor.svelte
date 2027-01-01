@@ -25,14 +25,14 @@
   } from './limit-format';
 
   let {
-    projectId,
+    organizationId,
     keyId,
     entry,
     canManage,
     onDelete,
     onReload,
   } = $props<{
-    projectId: string;
+    organizationId: string;
     keyId: string;
     entry: ApiKeyLimitPolicyView;
     canManage: boolean;
@@ -74,7 +74,7 @@
     const value = Number(limitValue);
     if (!Number.isFinite(value) || value <= 0) return;
     try {
-      await updateProjectApiKeyUsagePolicy(apiClient.withProject(projectId), keyId, entry.policy.id, {
+      await updateProjectApiKeyUsagePolicy(apiClient.withOrganization(organizationId), keyId, entry.policy.id, {
         enabled,
         limitValue: value,
         windowPolicy,

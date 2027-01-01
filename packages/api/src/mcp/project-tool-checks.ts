@@ -23,7 +23,7 @@ export function createProjectToolChecks(input: {
 }): McpGuardrail {
   let configuredPromise: Promise<GatewayToolCheckPolicy> | undefined;
   const configured = () =>
-    (configuredPromise ??= input.settings.get({ projectId: input.caller.projectId }));
+    (configuredPromise ??= input.settings.get({ organizationId: input.caller.organizationId }));
   return {
     async scanInput(tool, args) {
       const payload = await input.payloadChecks.scanInput(tool, args);

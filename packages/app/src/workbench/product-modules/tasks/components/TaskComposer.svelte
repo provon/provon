@@ -1,21 +1,21 @@
 <script lang="ts">
-  import { onDestroy, untrack } from 'svelte';
+  import { onMount, untrack } from 'svelte';
   import { goto, invalidate } from '$app/navigation';
-  import ArrowUp from '@lucide/svelte/icons/arrow-up';
+  import { toast } from 'svelte-sonner';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
   import Folder from '@lucide/svelte/icons/folder';
   import FolderPlus from '@lucide/svelte/icons/folder-plus';
-  import ImagePlus from '@lucide/svelte/icons/image-plus';
   import Monitor from '@lucide/svelte/icons/monitor';
-  import RefreshCw from '@lucide/svelte/icons/refresh-cw';
+  import Plus from '@lucide/svelte/icons/plus';
   import Search from '@lucide/svelte/icons/search';
   import X from '@lucide/svelte/icons/x';
   import {
     primaryTaskSourceFolder,
     taskSourceFolderLabel,
     type TaskRunnerView,
+    type TaskRunSelection,
     type AgentTaskView,
     type AgentTaskContextRef,
     type TaskSourceFolders,
@@ -28,24 +28,27 @@
   import { Input } from '$lib/components/ui/input';
   import * as Popover from '$lib/components/ui/popover';
   import { Spinner } from '$lib/components/ui/spinner';
-  import { Textarea } from '$lib/components/ui/textarea';
-  import * as Tooltip from '$lib/components/ui/tooltip';
-  import { desktopAgentDefinition } from '$lib/desktop-agents/catalog';
+  import { page } from '$app/state';
   import { getDesktopHost } from '$lib/desktop-host';
+  import {
+    organizationSlugForProject,
+    workspaceOrganizationRoutes,
+  } from '$lib/workspace/organization-routes';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import AgentIcon from './AgentIcon.svelte';
-  import TaskComposerImages from './TaskComposerImages.svelte';
+  import type { WorkspaceSummary } from '@provon/api/workbench/api-types';
+  import TaskPromptComposer from './TaskPromptComposer.svelte';
+  import TaskRunPicker from './TaskRunPicker.svelte';
   import TaskSourceFoldersForm from './TaskSourceFoldersForm.svelte';
   import {
-    TASK_IMAGE_ACCEPT,
-    TASK_IMAGE_MAX_COUNT,
-    TASK_IMAGE_MAX_MB,
-    createTaskComposerImages,
-  } from './task-composer-images.svelte';
+    defaultTaskAgent,
+    defaultTaskDeviceKey,
+    defaultTaskModel,
+    taskDeviceOptions,
+    taskModelSelection,
+  } from './task-composer-selection';
 
   let {
     projectId,
-    projectName,
     projectSlug,
     sourceFolderBindings = [],
     canConfigureSourceFolders = false,
@@ -55,7 +58,6 @@
     initialContextRefs = [],
   }: {
     projectId: string;
-    projectName: string;
     projectSlug: string;
     sourceFolderBindings?: TaskSourceFolders[];
     canConfigureSourceFolders?: boolean;
@@ -67,44 +69,129 @@
 
   const desktopHost = getDesktopHost();
   const canStartRunnerLocally = typeof desktopHost?.taskRunner?.start === 'function';
-  const stripTriggerClass =
-    'inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-label font-medium text-foreground transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-foreground/5';
-  const folderTriggerClass =
-    'inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-full px-2.5 text-label text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-foreground/5 data-[state=open]:text-foreground';
-  const menuContentClass = 'z-(--z-popover) w-80';
-  const menuItemClass = 'cursor-pointer rounded-md text-label';
-
-  let availableRunners = $state<TaskRunnerView[]>(untrack(() => runners));
-  let selectedRunnerId = $state<string>(
-    untrack(
-      () => runners.find((runner) => runner.online)?.id ?? runners[0]?.id ?? '',
+  const organizationSlug = $derived(
+    organizationSlugForProject(
+      (page.data as { workspace?: WorkspaceSummary | null }).workspace,
+      projectId,
     ),
   );
+  const stripTriggerClass =
+    'inline-flex h-7 max-w-full min-w-0 items-center gap-1.5 rounded-md px-2.5 text-label font-medium text-foreground transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50 data-[state=open]:bg-foreground/5';
+   const menuItemClass = 'cursor-pointer rounded-md text-label';
+
+  interface ComposerPreferences {
+    deviceKey: string;
+    agent: string;
+    model: string;
+    reasoningEffort: string;
+  }
+
+  function draftKey(projectId: string): string {
+    return `provon:task-composer:draft:${projectId}`;
+  }
+
+  function preferencesKey(projectId: string): string {
+    return `provon:task-composer:preferences:${projectId}`;
+  }
+
+  function readComposerDraft(projectId: string): string {
+    if (typeof window === 'undefined') return '';
+    try {
+      return window.localStorage.getItem(draftKey(projectId)) ?? '';
+    } catch {
+      return '';
+    }
+  }
+
+  function writeComposerDraft(projectId: string, prompt: string): void {
+    if (typeof window === 'undefined') return;
+    try {
+      if (prompt) window.localStorage.setItem(draftKey(projectId), prompt);
+      else window.localStorage.removeItem(draftKey(projectId));
+    } catch {
+      // Storage can be unavailable or full; the composer still works without persistence.
+    }
+  }
+
+  function readComposerPreferences(projectId: string): Partial<ComposerPreferences> {
+    if (typeof window === 'undefined') return {};
+    try {
+      const raw = window.localStorage.getItem(preferencesKey(projectId));
+      if (!raw) return {};
+      const parsed = JSON.parse(raw) as Partial<ComposerPreferences>;
+      return {
+        ...(typeof parsed.deviceKey === 'string' ? { deviceKey: parsed.deviceKey } : {}),
+        ...(typeof parsed.agent === 'string' ? { agent: parsed.agent } : {}),
+        ...(typeof parsed.model === 'string' ? { model: parsed.model } : {}),
+        ...(typeof parsed.reasoningEffort === 'string'
+          ? { reasoningEffort: parsed.reasoningEffort }
+          : {}),
+      };
+    } catch {
+      return {};
+    }
+  }
+
+  function writeComposerPreferences(projectId: string, preferences: ComposerPreferences): void {
+    if (typeof window === 'undefined') return;
+    try {
+      window.localStorage.setItem(preferencesKey(projectId), JSON.stringify(preferences));
+    } catch {
+      // Persistence is a convenience; ignore unavailable storage.
+    }
+  }
+
+  const initialPreferences = untrack(() => readComposerPreferences(projectId));
+  const initialDevices = untrack(() => taskDeviceOptions(runners, null));
+  const initialDeviceKey = untrack(() =>
+    defaultTaskDeviceKey(initialDevices, initialPreferences.deviceKey ?? ''),
+  );
+  const initialAgent = untrack(() =>
+    defaultTaskAgent(
+      initialDevices.find((device) => device.key === initialDeviceKey)?.runners ?? [],
+      initialPreferences.agent ?? '',
+    ),
+  );
+  let availableRunners = $state<TaskRunnerView[]>(untrack(() => runners));
+  let localDevice = $state<{ deviceId: string | null; deviceName: string | null } | null>(null);
+  let userSelectedDevice = false;
+  let selectedDeviceKey = $state(untrack(() => initialDeviceKey));
+  let selectedAgent = $state(untrack(() => initialAgent));
   let foldersDialogOpen = $state(false);
   let foldersPopoverOpen = $state(false);
   let folderQuery = $state('');
   let updatingPrimary = $state<string | null>(null);
-  let model = $state('');
-  let reasoningEffort = $state('');
-  let prompt = $state('');
+  let model = $state(untrack(() => initialPreferences.model ?? ''));
+  let reasoningEffort = $state(untrack(() => initialPreferences.reasoningEffort ?? ''));
+  let prompt = $state(untrack(() => readComposerDraft(projectId)));
   let contextRefs = $state<AgentTaskContextRef[]>(untrack(() => initialContextRefs));
   let lastInitialContextRefs: AgentTaskContextRef[] | null = null;
-  let textareaEl = $state<HTMLTextAreaElement | null>(null);
-  let fileInputEl = $state<HTMLInputElement | null>(null);
-  const images = createTaskComposerImages();
   let submitting = $state(false);
   let startingRunner = $state(false);
-  let refreshing = $state(false);
+  let refreshing = false;
   let error = $state<string | null>(null);
-  let lastRunnerId = '';
+  let lastRunnerScope = untrack(() => `${initialDeviceKey}:${initialAgent}`);
 
-  const selectedRunner = $derived(
-    availableRunners.find((runner) => runner.id === selectedRunnerId) ?? null,
+  const devices = $derived(taskDeviceOptions(availableRunners, localDevice));
+  const selectedDevice = $derived(
+    devices.find((device) => device.key === selectedDeviceKey) ?? null,
   );
+  const selectedRunner = $derived(
+    selectedDevice?.runners.find((runner) => runner.agent === selectedAgent) ?? null,
+  );
+
+  $effect(() => {
+    const deviceKey = defaultTaskDeviceKey(devices, selectedDeviceKey);
+    if (deviceKey !== selectedDeviceKey) selectedDeviceKey = deviceKey;
+    const agent = defaultTaskAgent(
+      devices.find((device) => device.key === deviceKey)?.runners ?? [],
+      selectedAgent,
+    );
+    if (agent !== selectedAgent) selectedAgent = agent;
+  });
+
   const selectedBinding = $derived(
-    sourceFolderBindings.find(
-      (binding) => binding.device_id === selectedRunner?.device_id,
-    ) ?? null,
+    sourceFolderBindings.find((binding) => binding.device_id === selectedDevice?.deviceId) ?? null,
   );
   const folders = $derived(selectedBinding?.folders ?? []);
   const primaryFolder = $derived(primaryTaskSourceFolder(folders));
@@ -112,6 +199,7 @@
     primaryFolder ? taskSourceFolderLabel(primaryFolder.path) : '',
   );
   const folderTitle = $derived(folders.map((folder) => folder.path).join('\n'));
+  const workspaceListHeight = $derived(`${Math.min(192, folders.length * 36 + 16)}px`);
   const visibleFolders = $derived.by(() => {
     const query = folderQuery.trim().toLowerCase();
     if (!query) return folders;
@@ -121,35 +209,36 @@
         folder.path.toLowerCase().includes(query),
     );
   });
-  const models = $derived(selectedRunner?.capabilities.models ?? []);
-  const selectedModel = $derived(models.find((option) => option.id === model) ?? null);
-  const efforts = $derived(selectedModel?.reasoning_efforts ?? []);
-  const modelSummary = $derived(
-    [
-      selectedModel?.label ?? (model || 'Agent default'),
-      reasoningEffort ? effortLabel(reasoningEffort) : '',
-    ]
-      .filter(Boolean)
-      .join(' '),
+  const runSelection = $derived(
+    selectedRunner
+      ? taskModelSelection(
+          selectedRunner.id,
+          defaultTaskModel(selectedRunner.capabilities.models, model),
+          reasoningEffort,
+        )
+      : null,
   );
-  const placeholder = $derived(
-    folderSummary
-      ? `Describe the task for the agent to run in ${folderSummary}`
-      : `Describe the task for the agent to run in ${projectName}`,
-  );
+  const placeholder = 'Describe the task…';
 
-  $effect(() => {
-    const el = textareaEl;
-    // Read the draft so the height follows programmatic clears and restored text.
-    void prompt;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+
+  onMount(() => {
+    void loadLocalDevice();
+    void refreshRunners();
+    const refresh = () => {
+      if (document.visibilityState === 'visible') void refreshRunners();
+    };
+    const timer = window.setInterval(refresh, 15_000);
+    document.addEventListener('visibilitychange', refresh);
+    window.addEventListener('focus', refresh);
+    window.addEventListener('online', refresh);
+    return () => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', refresh);
+      window.removeEventListener('focus', refresh);
+      window.removeEventListener('online', refresh);
+    };
   });
 
-  onDestroy(() => {
-    images.dispose();
-  });
 
   $effect(() => {
     if (initialContextRefs === lastInitialContextRefs) return;
@@ -164,46 +253,76 @@
   }
 
   $effect(() => {
-    if (selectedRunnerId === lastRunnerId) return;
-    lastRunnerId = selectedRunnerId;
-    // Leave the model unset so the agent CLI keeps its own configured default.
-    model = '';
-    reasoningEffort = '';
-    foldersPopoverOpen = false;
-    folderQuery = '';
+    const runnerScope = `${selectedDeviceKey}:${selectedRunner?.agent ?? ''}`;
+    if (runnerScope !== lastRunnerScope) {
+      lastRunnerScope = runnerScope;
+      model = '';
+      reasoningEffort = '';
+      foldersPopoverOpen = false;
+      folderQuery = '';
+    }
+    const selectedModelId = runSelection?.model ?? '';
+    if (model !== selectedModelId) model = selectedModelId;
+    const nextReasoningEffort = runSelection?.reasoning_effort ?? '';
+    if (reasoningEffort !== nextReasoningEffort) reasoningEffort = nextReasoningEffort;
+    writeComposerPreferences(projectId, {
+      deviceKey: selectedDeviceKey,
+      agent: selectedRunner?.agent ?? '',
+      model,
+      reasoningEffort,
+    });
   });
 
-  function agentLabel(agent: string): string {
-    return desktopAgentDefinition(agent).label;
+  $effect(() => {
+    writeComposerDraft(projectId, prompt);
+  });
+
+  const offlineSelected = $derived(selectedRunner !== null && !selectedRunner.online);
+
+  function chooseDevice(deviceKey: string): void {
+    userSelectedDevice = true;
+    selectedDeviceKey = deviceKey;
+    selectedAgent = defaultTaskAgent(
+      devices.find((device) => device.key === deviceKey)?.runners ?? [],
+      selectedAgent,
+    );
+    foldersPopoverOpen = false;
+    folderQuery = '';
   }
 
-  function effortLabel(effort: string): string {
-    return effort.charAt(0).toUpperCase() + effort.slice(1);
+  function chooseRunSelection(selection: TaskRunSelection): void {
+    const runner = selectedDevice?.runners.find((candidate) => candidate.id === selection.runner_id);
+    if (!runner) return;
+    lastRunnerScope = `${selectedDeviceKey}:${runner.agent}`;
+    selectedAgent = runner.agent;
+    model = selection.model ?? '';
+    reasoningEffort = selection.reasoning_effort ?? '';
   }
 
-  function chooseModel(option: (typeof models)[number]): void {
-    model = option.id;
-    if (!option.reasoning_efforts.includes(reasoningEffort)) reasoningEffort = '';
-  }
-
-  function chooseDefaultModel(): void {
-    model = '';
-    reasoningEffort = '';
+  async function loadLocalDevice(): Promise<void> {
+    if (!desktopHost?.taskRunner?.device) return;
+    try {
+      localDevice = await desktopHost.taskRunner.device();
+      if (!userSelectedDevice && !initialPreferences.deviceKey && localDevice.deviceId) {
+        selectedDeviceKey = 'local';
+        selectedAgent = defaultTaskAgent(
+          availableRunners.filter((runner) => runner.device_id === localDevice?.deviceId),
+          '',
+        );
+      }
+    } catch {
+      // Device identity is optional metadata; runner status polling remains available.
+    }
   }
 
   async function refreshRunners(): Promise<void> {
+    if (refreshing) return;
     refreshing = true;
     try {
       const result = await listTaskRunners(apiClient.withProject(projectId));
       availableRunners = result.runners;
-      if (!availableRunners.some((runner) => runner.id === selectedRunnerId)) {
-        selectedRunnerId =
-          availableRunners.find((runner) => runner.online)?.id ??
-          availableRunners[0]?.id ??
-          '';
-      }
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Failed to load task runners.';
+    } catch {
+      // Keep the last known state and retry on the next automatic refresh.
     } finally {
       refreshing = false;
     }
@@ -215,9 +334,16 @@
     error = null;
     try {
       await desktopHost.taskRunner.start();
+      await loadLocalDevice();
       for (let attempt = 0; attempt < 4; attempt += 1) {
         await refreshRunners();
-        if (availableRunners.some((runner) => runner.online)) break;
+        if (
+          localDevice?.deviceId
+            ? devices.some((device) => device.local && device.online)
+            : availableRunners.some((runner) => runner.online)
+        ) {
+          break;
+        }
         await new Promise((resolve) => setTimeout(resolve, 1_000));
       }
     } catch (cause) {
@@ -233,7 +359,8 @@
   }
 
   async function selectPrimaryFolder(path: string): Promise<void> {
-    if (!selectedRunner || updatingPrimary) return;
+    const deviceId = selectedDevice?.deviceId;
+    if (!deviceId || updatingPrimary) return;
     foldersPopoverOpen = false;
     if (primaryFolder?.path === path) return;
     updatingPrimary = path;
@@ -241,7 +368,7 @@
     try {
       await updateTaskSourceFolders(
         apiClient.withProject(projectId),
-        selectedRunner.device_id,
+        deviceId,
         folders.map((folder) => ({ ...folder, primary: folder.path === path })),
       );
       await onSourceFoldersSaved?.();
@@ -252,152 +379,135 @@
     }
   }
 
-  function onPromptKeydown(event: KeyboardEvent): void {
-    if (event.key !== 'Enter') return;
-    if (event.altKey || (event.ctrlKey && event.metaKey) || (event.shiftKey && (event.ctrlKey || event.metaKey))) {
-      return;
-    }
-    // Shift+Enter keeps its native line break.
-    if (event.shiftKey) return;
-    const legacyKeyCode = (event as KeyboardEvent & { keyCode?: number }).keyCode;
-    if (event.isComposing || legacyKeyCode === 229) return;
-    event.preventDefault();
-    if (event.repeat) return;
-    void submit();
-  }
-
-  function handleFileInput(event: Event): void {
-    if (!(event.currentTarget instanceof HTMLInputElement)) return;
-    const input = event.currentTarget;
-    const files = input.files ? [...input.files] : [];
-    input.value = '';
-    images.append(files);
-  }
-
-  function handlePaste(event: ClipboardEvent): void {
-    if (submitting) return;
-    images.handlePaste(event);
-  }
-
-  function openImagePicker(): void {
-    if (submitting) return;
-    fileInputEl?.click();
-  }
-
-  async function submit(): Promise<void> {
-    const trimmed = prompt.trim();
-    const files = images.images.map((image) => image.file);
-    if (!selectedRunnerId || (!trimmed && files.length === 0) || submitting) {
-      return;
-    }
-    submitting = true;
+  async function submitTask(
+    text: string,
+    files: readonly File[],
+    options: { stay: boolean },
+  ): Promise<void> {
+    if (!runSelection?.model) return;
     error = null;
-    images.error = null;
-    try {
-      const effectiveEffort = efforts.includes(reasoningEffort) ? reasoningEffort : null;
-      const result = await createAgentTask(
-        apiClient.withProject(projectId),
-        {
-          runner_id: selectedRunnerId,
-          prompt: trimmed,
-          model: model || null,
-          reasoning_effort: effectiveEffort,
-          context_refs: contextRefs,
-        },
-        files,
-      );
-      prompt = '';
-      images.clear();
-      onCreated?.(result.task);
+    const result = await createAgentTask(
+      apiClient.withProject(projectId),
+      {
+        ...runSelection,
+        prompt: text,
+        context_refs: contextRefs,
+      },
+      files,
+    );
+    onCreated?.(result.task);
+    if (options.stay) {
+      toast.success('Task sent');
       void invalidate('provon:tasks');
-      await goto(workspaceProjectRoutes.task(projectSlug, result.task.id));
-    } catch (cause) {
-      error = cause instanceof Error ? cause.message : 'Could not dispatch the task.';
-    } finally {
-      submitting = false;
+      return;
     }
+    // Refresh the sidebar task list as part of the navigation; starting a
+    // separate invalidate() navigation here aborts this goto.
+    await goto(workspaceProjectRoutes.task(projectSlug, result.task.id), {
+      invalidate: ['provon:tasks'],
+    });
   }
 </script>
 
 <div class="flex w-full flex-col gap-3">
-  <div class="flex flex-col">
-    <div class="flex flex-wrap items-center gap-1 rounded-t-2xl bg-muted px-2 pb-4 pt-1.5">
-      <DropdownMenu.Root>
+  {#if !selectedRunner}
+    <div class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3" role="status">
+      <div class="min-w-0">
+        <p class="m-0 text-label font-medium text-foreground">Connect an agent to start</p>
+        <p class="m-0 mt-1 text-caption leading-relaxed text-muted-foreground">
+          Connect an agent to this organization, then start the runner on the computer that should execute tasks. Any connected agent can work on tasks in this project.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        {#if organizationSlug}
+          <Button size="sm" href={workspaceOrganizationRoutes.providers(organizationSlug)}>
+            Set up agent
+          </Button>
+        {/if}
+        {#if canStartRunnerLocally}
+          <Button
+            variant="outline"
+            size="sm"
+            disabled={startingRunner}
+            onclick={() => void startRunnerOnThisComputer()}
+          >
+            {#if startingRunner}<Spinner class="size-3.5" />{/if}
+            {startingRunner ? 'Starting runner…' : 'Start runner on this computer'}
+          </Button>
+        {/if}
+      </div>
+      <details class="text-caption text-muted-foreground">
+        <summary class="cursor-pointer select-none hover:text-foreground">Set up manually</summary>
+        <pre class="m-0 mt-1.5 w-full overflow-x-auto rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-left font-mono text-caption leading-relaxed text-foreground">provon auth login
+provon runner start</pre>
+      </details>
+    </div>
+  {/if}
+  <div class="flex w-full min-w-0 flex-col">
+    <div class="flex min-w-0 flex-wrap items-center gap-1 rounded-t-[20px] bg-muted/80 px-2.5 pb-5 pt-2">
+      <DropdownMenu.Root
+        onOpenChange={(open) => {
+          if (open) void refreshRunners();
+        }}
+      >
         <DropdownMenu.Trigger>
           {#snippet child({ props })}
-            <button {...props} type="button" aria-label="Task runner" class={stripTriggerClass}>
-              {#if selectedRunner}
-                <AgentIcon agent={selectedRunner.agent} class="size-3.5 shrink-0" />
-                <span class="min-w-0 truncate" title={selectedRunner.device_name}>
-                  <span class="sr-only">{agentLabel(selectedRunner.agent)} · </span>{selectedRunner.device_name}
-                </span>
-                <span class="flex shrink-0 items-center gap-1 text-caption font-normal text-muted-foreground">
-                  <span
-                    class="size-1.5 shrink-0 rounded-full {selectedRunner.online
-                      ? 'bg-success'
-                      : 'bg-muted-foreground'}"
-                    aria-hidden="true"
-                  ></span>
-                  {selectedRunner.online ? 'Online' : 'Offline'}
-                </span>
-              {:else}
-                <span class="text-muted-foreground">Select an agent</span>
+            <button
+              {...props}
+              type="button"
+              aria-label="Device for this task"
+              title={selectedDevice
+                ? `${selectedDevice.deviceName ?? selectedDevice.label} · ${selectedDevice.online ? 'Online' : 'Offline'}`
+                : 'Select a device'}
+              class={stripTriggerClass}
+              disabled={submitting}
+            >
+              <Monitor class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="min-w-0 truncate">
+                {selectedDevice?.label ?? 'Select device'}
+              </span>
+              {#if selectedDevice}
+                <span
+                  class="size-1.5 shrink-0 rounded-full {selectedDevice.online
+                    ? 'bg-success'
+                    : 'bg-muted-foreground'}"
+                  aria-hidden="true"
+                ></span>
               {/if}
+              <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
             </button>
           {/snippet}
         </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="start" side="top" sideOffset={6} class={menuContentClass}>
-          {#if availableRunners.length === 0}
-            <div class="px-0.5 pb-2">
-              <p class="m-0 text-label font-medium text-foreground">Connect an agent</p>
-              <p class="m-0 mt-1 text-caption leading-relaxed text-muted-foreground">
-                Connect an agent to this project, then on the computer that should execute tasks sign in with the Provon CLI and start the runner.
-              </p>
-              <pre class="m-0 mt-2 w-full overflow-x-auto rounded-lg border border-border/70 bg-muted/40 px-3 py-2 text-left font-mono text-caption leading-relaxed text-foreground">provon auth login
-provon runner start</pre>
-            </div>
-            <DropdownMenu.Separator />
-          {:else}
-            {#each availableRunners as runner (runner.id)}
-              <DropdownMenu.Item class={menuItemClass} onclick={() => (selectedRunnerId = runner.id)}>
-                <span class="flex w-full min-w-0 items-center gap-2">
-                  <AgentIcon agent={runner.agent} class="size-3.5 shrink-0" />
-                  <span class="min-w-0 flex-1 truncate" title={runner.device_name}>
-                    <span class="sr-only">{agentLabel(runner.agent)} · </span>{runner.device_name}
-                  </span>
-                  <span class="flex w-14 shrink-0 items-center gap-1 text-caption text-muted-foreground">
-                    <span
-                      class="size-1.5 shrink-0 rounded-full {runner.online
-                        ? 'bg-success'
-                        : 'bg-muted-foreground'}"
-                      aria-hidden="true"
-                    ></span>
-                    {runner.online ? 'Online' : 'Offline'}
-                  </span>
-                  <span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
-                    {#if runner.id === selectedRunnerId}
-                      <Check class="size-3.5 shrink-0 text-foreground" />
-                    {/if}
-                  </span>
-                </span>
-              </DropdownMenu.Item>
-            {/each}
-            <DropdownMenu.Separator />
-          {/if}
-          <DropdownMenu.Item class={menuItemClass} onclick={() => void refreshRunners()}>
-            <RefreshCw class="size-3.5 {refreshing ? 'animate-spin' : ''}" aria-hidden="true" />
-            <span>{refreshing ? 'Refreshing runners…' : 'Refresh runners'}</span>
-          </DropdownMenu.Item>
-          {#if canStartRunnerLocally}
+        <DropdownMenu.Content
+          align="start"
+          side="bottom"
+          sideOffset={6}
+          class="z-(--z-popover) max-h-[min(24rem,var(--bits-dropdown-menu-content-available-height))] w-[min(18rem,calc(100vw-1.5rem))] p-1.5"
+        >
+          {#each devices as device (device.key)}
             <DropdownMenu.Item
               class={menuItemClass}
-              disabled={startingRunner}
-              onclick={() => void startRunnerOnThisComputer()}
+              title={device.deviceName ?? device.label}
+              onclick={() => chooseDevice(device.key)}
             >
-              <Monitor class="size-3.5" aria-hidden="true" />
-              <span>{startingRunner ? 'Starting runner…' : 'Start runner on this computer'}</span>
+              <Monitor class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
+              <span class="min-w-0 flex-1 truncate">{device.label}</span>
+              <span class="sr-only">{device.online ? 'Online' : 'Offline'}</span>
+              <span
+                class="size-1.5 shrink-0 rounded-full {device.online
+                  ? 'bg-success'
+                  : 'bg-muted-foreground'}"
+                aria-hidden="true"
+              ></span>
+              <span class="flex size-3.5 shrink-0 items-center justify-center" aria-hidden="true">
+                {#if device.key === selectedDeviceKey}
+                  <Check class="size-3.5 shrink-0 text-foreground" />
+                {/if}
+              </span>
             </DropdownMenu.Item>
-          {/if}
+          {:else}
+            <p class="m-0 px-2.5 py-2 text-label text-muted-foreground">No devices</p>
+          {/each}
         </DropdownMenu.Content>
       </DropdownMenu.Root>
 
@@ -408,16 +518,17 @@ provon runner start</pre>
               <button
                 {...props}
                 type="button"
-                aria-label="Project folders"
-                class={folderTriggerClass}
+                aria-label="Workspace"
+                class={stripTriggerClass}
                 title={folderTitle}
-                disabled={updatingPrimary !== null}
+                disabled={updatingPrimary !== null || submitting}
               >
                 <Folder class="size-3.5 shrink-0" aria-hidden="true" />
                 <span class="min-w-0 truncate">{folderSummary}</span>
                 {#if folders.length > 1}
-                  <span class="shrink-0">+{folders.length - 1}</span>
+                  <span class="shrink-0 text-muted-foreground">+{folders.length - 1}</span>
                 {/if}
+                <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
               </button>
             {/snippet}
           </Popover.Trigger>
@@ -425,51 +536,51 @@ provon runner start</pre>
             align="start"
             side="bottom"
             sideOffset={6}
-            class="w-72 gap-0 overflow-hidden rounded-2xl p-0"
+            class="max-h-[min(22rem,var(--bits-popover-content-available-height))] w-[min(18rem,calc(100vw-1.5rem))] gap-0 overflow-hidden rounded-2xl border border-border/70 p-0"
           >
-            <div class="flex items-center gap-2 px-3 py-2">
+            <div class="flex h-11 shrink-0 items-center gap-2.5 px-4">
               <Search class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
               <Input
                 bind:value={folderQuery}
-                aria-label="Search folders"
-                placeholder="Search folders"
-                class="h-7 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 text-body shadow-none placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0"
+                aria-label="Search workspaces"
+                placeholder="Search workspaces…"
+                class="h-10 min-w-0 flex-1 rounded-none border-0 bg-transparent px-0 text-body shadow-none placeholder:text-muted-foreground focus-visible:border-0 focus-visible:ring-0"
               />
             </div>
-            <div class="h-px bg-border-subtle"></div>
-            <div class="max-h-60 overflow-y-auto p-1.5">
+            <div class="mx-3 shrink-0 border-b border-border/70"></div>
+            <div
+              class="max-h-[max(4rem,calc(var(--bits-popover-content-available-height)-6rem))] shrink-0 overflow-x-hidden overflow-y-auto p-2"
+              style:height={workspaceListHeight}
+            >
               {#each visibleFolders as folder (folder.path)}
                 <button
                   type="button"
                   aria-pressed={folder.primary}
                   title={folder.path}
-                  class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+                  class="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-body font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset {folder.primary
+                    ? 'bg-muted text-foreground'
+                    : 'text-foreground hover:bg-muted/60'}"
                   onclick={() => void selectPrimaryFolder(folder.path)}
                 >
-                  <Folder class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  <span class="min-w-0 flex-1 truncate">
-                    {taskSourceFolderLabel(folder.path)}
-                  </span>
-                  {#if folder.primary}
-                    <Check class="size-4 shrink-0 text-foreground" aria-hidden="true" />
-                  {/if}
+                  <Folder class="size-4 shrink-0" aria-hidden="true" />
+                  <span class="min-w-0 flex-1 truncate">{taskSourceFolderLabel(folder.path)}</span>
                 </button>
               {:else}
-                <p class="m-0 px-2.5 py-2 text-caption text-muted-foreground">No folders found</p>
+                <p class="m-0 px-3 py-2 text-body text-muted-foreground">No matches</p>
               {/each}
             </div>
-            <div class="h-px bg-border-subtle"></div>
-            <div class="p-1.5">
+            <div class="mx-3 shrink-0 border-t border-border/70"></div>
+            <div class="shrink-0 p-2">
               <button
                 type="button"
-                class="flex w-full items-center gap-2.5 rounded-lg px-2.5 py-2 text-left text-body text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
+                class="flex min-h-9 w-full items-center gap-2.5 rounded-xl px-3 text-left text-body font-medium text-foreground transition-colors hover:bg-muted/60 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:ring-inset"
                 onclick={() => {
                   foldersPopoverOpen = false;
                   foldersDialogOpen = true;
                 }}
               >
-                <FolderPlus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-                <span>Add folder</span>
+                <Plus class="size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <span>Add workspace</span>
               </button>
             </div>
           </Popover.Content>
@@ -485,210 +596,93 @@ provon runner start</pre>
             <span class="shrink-0">+{folders.length - 1}</span>
           {/if}
         </span>
-      {:else if selectedRunner && canConfigureSourceFolders}
+      {:else if selectedDevice?.deviceId && canConfigureSourceFolders}
         <button
           type="button"
-          aria-label="Add folder"
-          class={folderTriggerClass}
+          aria-label="Choose workspace"
+          class={stripTriggerClass}
+          disabled={submitting}
           onclick={() => (foldersDialogOpen = true)}
         >
           <FolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
-          <span>Add folder</span>
+          <span>Choose workspace</span>
         </button>
-      {:else if selectedRunner}
-        <span class="inline-flex h-7 items-center gap-1.5 px-2.5 text-label text-muted-foreground">
+      {:else if selectedDevice?.deviceId}
+        <span
+          class="inline-flex h-7 items-center gap-1.5 px-2.5 text-label text-muted-foreground"
+          title="A project admin must choose a folder for this computer in project settings."
+        >
           <FolderPlus class="size-3.5 shrink-0" aria-hidden="true" />
           No folder
         </span>
       {/if}
     </div>
 
-    <div
-      class="relative -mt-2.5 flex flex-col rounded-2xl border border-border bg-card shadow-sm transition-colors focus-within:border-primary/35"
-      onpaste={handlePaste}
+    <TaskPromptComposer
+      bind:value={prompt}
+      bind:submitting
+      {placeholder}
+      actionLabel={offlineSelected ? 'Queue task' : 'Send task'}
+      submitEnabled={Boolean(runSelection?.model)}
+      submitTooltip="Enter sends · Ctrl/⌘+Enter sends another"
+      class="-mt-3"
+      onSubmit={submitTask}
     >
-      {#if contextRefs.length > 0}
-        <div class="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
-          {#each contextRefs as ref (`${ref.kind}:${ref.id}`)}
-            <span class="inline-flex max-w-full items-center gap-1 rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 text-caption text-foreground">
-              <span class="truncate">Context: {ref.kind} · {ref.label || ref.id}</span>
-              <button
-                type="button"
-                class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
-                aria-label={`Remove ${ref.kind} context`}
-                onclick={() => removeContextRef(ref)}
-              >
-                <X class="size-3" />
-              </button>
-            </span>
-          {/each}
-        </div>
-      {/if}
-      <TaskComposerImages
-        images={images.images}
-        disabled={submitting}
-        onRemove={images.remove}
-        class="px-3 pt-2.5"
-      />
-      <Textarea
-        bind:ref={textareaEl}
-        bind:value={prompt}
-        rows={1}
-        {placeholder}
-        aria-label="Task prompt"
-        class="max-h-72 min-h-20 resize-none overflow-y-auto border-0 bg-transparent px-4 pb-1 pt-3.5 text-body leading-5 shadow-none placeholder:text-muted-foreground focus-visible:ring-0"
-        oninput={() => {
-          images.error = null;
-        }}
-        onkeydown={onPromptKeydown}
-      />
-      {#if images.error}
-        <p
-          class="m-0 flex items-start gap-1.5 px-4 pb-1 text-caption text-destructive-muted-foreground"
-          role="alert"
-        >
-          <CircleAlert class="mt-0.5 size-3.5 shrink-0" aria-hidden="true" />
-          <span class="min-w-0 break-words [overflow-wrap:anywhere]">{images.error}</span>
-        </p>
-      {/if}
-
-      <div class="flex items-center justify-between gap-1.5 px-3 pb-2.5 pt-1">
-        <button
-          type="button"
-          class="-ml-1 inline-flex size-8 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none disabled:pointer-events-none disabled:opacity-50"
-          aria-label="Attach images"
-          title={`Attach images (up to ${TASK_IMAGE_MAX_COUNT}, ${TASK_IMAGE_MAX_MB} MB each)`}
-          disabled={submitting || images.images.length >= TASK_IMAGE_MAX_COUNT}
-          onclick={openImagePicker}
-        >
-          <ImagePlus class="size-4" aria-hidden="true" />
-        </button>
-        <div class="flex items-center gap-1.5">
-        {#if models.length > 0}
-            <DropdownMenu.Root>
-              <DropdownMenu.Trigger>
-                {#snippet child({ props })}
-                  <button
-                    {...props}
-                    type="button"
-                    aria-label="Model and reasoning effort"
-                    class="inline-flex h-8 max-w-full min-w-0 items-center gap-1 rounded-full px-2.5 text-label font-medium text-foreground transition-colors hover:bg-foreground/5 focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none data-[state=open]:bg-foreground/5"
-                  >
-                    <span class="truncate">{modelSummary}</span>
-                    <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" aria-hidden="true" />
-                  </button>
-                {/snippet}
-              </DropdownMenu.Trigger>
-              <DropdownMenu.Content align="end" side="top" sideOffset={6} class="z-(--z-popover) w-60">
-                <DropdownMenu.Label class="text-caption text-muted-foreground">Model</DropdownMenu.Label>
-                <DropdownMenu.Item class={menuItemClass} onclick={chooseDefaultModel}>
-                  <span class="flex w-full min-w-0 items-center justify-between gap-2">
-                    <span class="truncate">Agent default</span>
-                    {#if model === ''}
-                      <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
-                    {/if}
-                  </span>
-                </DropdownMenu.Item>
-                {#each models as option (option.id)}
-                  <DropdownMenu.Item class={menuItemClass} onclick={() => chooseModel(option)}>
-                    <span class="flex w-full min-w-0 items-center justify-between gap-2">
-                      <span class="truncate">{option.label}</span>
-                      {#if model === option.id}
-                        <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
-                      {/if}
-                    </span>
-                  </DropdownMenu.Item>
-                {/each}
-                {#if efforts.length > 0}
-                  <DropdownMenu.Separator />
-                  <DropdownMenu.Label class="text-caption text-muted-foreground">
-                    Reasoning effort
-                  </DropdownMenu.Label>
-                  <DropdownMenu.Item class={menuItemClass} onclick={() => (reasoningEffort = '')}>
-                    <span class="flex w-full min-w-0 items-center justify-between gap-2">
-                      <span class="truncate">Default</span>
-                      {#if reasoningEffort === ''}
-                        <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
-                      {/if}
-                    </span>
-                  </DropdownMenu.Item>
-                  {#each efforts as effort (effort)}
-                    <DropdownMenu.Item class={menuItemClass} onclick={() => (reasoningEffort = effort)}>
-                      <span class="flex w-full min-w-0 items-center justify-between gap-2">
-                        <span class="truncate">{effortLabel(effort)}</span>
-                        {#if reasoningEffort === effort}
-                          <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
-                        {/if}
-                      </span>
-                    </DropdownMenu.Item>
-                  {/each}
-                {/if}
-              </DropdownMenu.Content>
-            </DropdownMenu.Root>
-          {/if}
-
-          <Tooltip.Provider delayDuration={300}>
-            <Tooltip.Root>
-              <Tooltip.Trigger>
-                {#snippet child({ props })}
-                  <Button
-                    {...props}
-                    size="icon-lg"
-                    class="shrink-0"
-                    aria-label="Dispatch task"
-                    disabled={(!prompt.trim() && images.images.length === 0) || !selectedRunnerId || submitting}
-                    onclick={() => void submit()}
-                  >
-                    {#if submitting}
-                      <Spinner class="size-4" />
-                    {:else}
-                      <ArrowUp class="size-4" />
-                    {/if}
-                  </Button>
-                {/snippet}
-              </Tooltip.Trigger>
-              <Tooltip.Content side="top" sideOffset={6} class="text-caption">
-                Send task · Enter
-              </Tooltip.Content>
-            </Tooltip.Root>
-          </Tooltip.Provider>
-        </div>
-      </div>
-      <input
-        bind:this={fileInputEl}
-        type="file"
-        accept={TASK_IMAGE_ACCEPT}
-        multiple
-        class="hidden"
-        aria-hidden="true"
-        tabindex="-1"
-        disabled={submitting}
-        onchange={handleFileInput}
-      />
-    </div>
+      {#snippet top()}
+        {#if contextRefs.length > 0}
+          <div class="flex flex-wrap items-center gap-1.5 px-3 pt-2.5">
+            {#each contextRefs as ref (`${ref.kind}:${ref.id}`)}
+              <span class="inline-flex max-w-full items-center gap-1 rounded-md border border-border/70 bg-muted/50 px-2 py-0.5 text-caption text-foreground">
+                <span class="truncate">Context: {ref.kind} · {ref.label || ref.id}</span>
+                <button
+                  type="button"
+                  class="inline-flex size-4 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring/40"
+                  aria-label={`Remove ${ref.kind} context`}
+                  onclick={() => removeContextRef(ref)}
+                >
+                  <X class="size-3" />
+                </button>
+              </span>
+            {/each}
+          </div>
+        {/if}
+      {/snippet}
+      {#snippet actions()}
+        {#if selectedDevice && runSelection}
+          {#key selectedDevice.key}
+            <TaskRunPicker
+              runners={selectedDevice.runners}
+              selection={runSelection}
+              disabled={submitting}
+              onSelect={chooseRunSelection}
+            />
+          {/key}
+        {/if}
+      {/snippet}
+    </TaskPromptComposer>
   </div>
 
-  {#if error}
+   {#if error}
     <div
       class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
       role="alert"
     >
       <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-      <span class="min-w-0 flex-1">{error}</span>
+      <span class="min-w-0 flex-1 break-words [overflow-wrap:anywhere]">{error}</span>
     </div>
   {/if}
 </div>
 
-{#if canConfigureSourceFolders && selectedRunner}
+{#if canConfigureSourceFolders && selectedDevice?.deviceId}
   <Dialog.Root bind:open={foldersDialogOpen}>
-    <Dialog.Content class="sm:max-w-lg">
+    <Dialog.Content class="gap-0 rounded-xl p-7 sm:max-w-xl">
       <Dialog.Header>
-        <Dialog.Title class="text-title-lg font-medium tracking-tight-title">Project folders</Dialog.Title>
+        <Dialog.Title class="text-title-lg font-medium tracking-tight-title">New workspace</Dialog.Title>
       </Dialog.Header>
-      {#key selectedRunner.device_id}
+      {#key selectedDevice.deviceId}
         <TaskSourceFoldersForm
           {projectId}
-          deviceId={selectedRunner.device_id}
+          deviceId={selectedDevice.deviceId}
           {folders}
           onSaved={handleSourceFoldersSaved}
         />
@@ -696,4 +690,3 @@ provon runner start</pre>
     </Dialog.Content>
   </Dialog.Root>
 {/if}
-

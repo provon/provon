@@ -470,31 +470,12 @@ export const GET_SPANS_TOOL: ProvonToolDefinition = {
   } as JsonSchemaType,
 };
 
-export const LIST_CHECK_RULES_TOOL: ProvonToolDefinition = {
-  name: 'list_check_rules',
-  title: 'List check rules',
+export const GET_GUIDES_CONTEXT_TOOL: ProvonToolDefinition = {
+  name: 'get_guides_context',
+  title: 'Get guides context',
   description:
-    'List the project check rules with enabled state. Set include_details to return each rule ' +
-    'configuration. Read-only.',
-  inputSchema: {
-    type: 'object',
-    properties: {
-      include_details: {
-        type: 'boolean',
-        default: false,
-        description: 'Include each rule configuration. Defaults to false.',
-      },
-    },
-    additionalProperties: false,
-  } as JsonSchemaType,
-};
-
-export const GET_CHECK_CONTEXT_TOOL: ProvonToolDefinition = {
-  name: 'get_check_context',
-  title: 'Get check context',
-  description:
-    "Return the project's enabled check rules rendered as session context and as a Markdown " +
-    'skill document. Apply the rules that fit your current task. Read-only.',
+    "Return the project's enabled guides rendered as session context and as a Markdown " +
+    'skill document. Apply the guides that fit your current task. Read-only.',
   inputSchema: {
     type: 'object',
     properties: {},
@@ -533,8 +514,7 @@ export const PROVON_TOOLS: readonly ProvonToolDefinition[] = [
   LIST_OBSERVED_USERS_TOOL,
   GET_OBSERVED_USER_TOOL,
   GET_SPANS_TOOL,
-  LIST_CHECK_RULES_TOOL,
-  GET_CHECK_CONTEXT_TOOL,
+  GET_GUIDES_CONTEXT_TOOL,
   GET_GUARDRAILS_TOOL,
   GET_GUARDRAIL_STATS_TOOL,
   GET_PROJECT_TOOL,

@@ -6,7 +6,8 @@
   import { Segmented } from '$lib/components/ui/segmented';
   import { Textarea } from '$lib/components/ui/textarea';
   import ModelSelect from '$lib/components/ui/model-select/ModelSelect.svelte';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import { activeOrganization } from '$lib/workspace/state';
   import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
   import { cn } from '$lib/utils';
   import PlaygroundModeSwitch from './PlaygroundModeSwitch.svelte';
@@ -39,7 +40,11 @@
   const initialOptions = untrack(() => data.modelOptions);
   const initialProjectSlug = untrack(() => data.projectSlug);
   const initialPrefillModel = untrack(() => data.prefillModel);
-  const providersHref = workspaceProjectRoutes.modelsDecision(initialProjectSlug);
+  const providersHref = $derived(
+    $activeOrganization
+      ? workspaceOrganizationRoutes.modelsDecision($activeOrganization.slug)
+      : null,
+  );
 
   const play: DecisionPlaygroundState = createDecisionPlaygroundState(
     () => data.projectId,
@@ -194,7 +199,7 @@
             Reset example
           </Button>
           <div class="ml-auto flex items-center gap-1.5">
-            {#if !play.hasReadyModel}
+            {#if !play.hasReadyModel && providersHref}
               <Button href={providersHref} variant="outline" size="sm" class="h-8">
                 Open decision models
               </Button>

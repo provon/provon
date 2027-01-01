@@ -10,6 +10,7 @@ import {
   isApiKeyCapability,
   type ApiKeyCapability,
 } from '@provon/auth/credentials/api-key-capabilities';
+import type { ApiKeyScope } from '@provon/auth/credentials/api-key';
 import { WorkspaceValidationError } from '@provon/tenancy/workspace-store';
 import {
   nullableStringField,
@@ -27,6 +28,8 @@ const GATEWAY_USAGE_MODE_SET = new Set(GATEWAY_USAGE_MODES);
 export function createProjectApiKeyInput(body: Record<string, unknown>): {
   name: string | null;
   capabilities?: readonly ApiKeyCapability[];
+  scope?: ApiKeyScope;
+  projectId?: string | null;
 } {
   const rawCapabilities = body['capabilities'];
   if (
@@ -39,9 +42,31 @@ export function createProjectApiKeyInput(body: Record<string, unknown>): {
   if (capabilities?.some((capability) => !isApiKeyCapability(capability))) {
     throw new WorkspaceValidationError('capabilities contains an invalid API key capability');
   }
+  let scope: ApiKeyScope | undefined;
+  if (body['scope'] !== undefined) {
+    if (body['scope'] !== 'org' && body['scope'] !== 'project') {
+      throw new WorkspaceValidationError('scope must be one of: org, project');
+    }
+    scope = body['scope'];
+  }
+  const rawProjectId = body['projectId'];
+  let projectId: string | null | undefined;
+  if (rawProjectId !== undefined) {
+    if (rawProjectId !== null && typeof rawProjectId !== 'string') {
+      throw new WorkspaceValidationError('projectId must be a string or null');
+    }
+    projectId =
+      typeof rawProjectId === 'string' && rawProjectId.trim() ? rawProjectId.trim() : null;
+  }
+  const resolvedScope = scope ?? 'org';
+  if (resolvedScope === 'project' && !projectId) {
+    throw new WorkspaceValidationError('Project-scoped API keys require a projectId');
+  }
   return {
     name: nullableStringField(body, 'name'),
     ...(capabilities ? { capabilities: capabilities as ApiKeyCapability[] } : {}),
+    ...(scope ? { scope } : {}),
+    ...(projectId !== undefined ? { projectId } : {}),
   };
 }
 

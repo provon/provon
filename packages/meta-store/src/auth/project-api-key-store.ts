@@ -1,7 +1,8 @@
 import type { AuthDb } from '../db/scopes.js';
 
-import { and, asc, eq, isNull } from 'drizzle-orm';
-import { apiKeys, projects, users } from '../schema/tenancy.js';
+import { and, asc, eq, inArray, isNotNull, isNull, or, sql } from 'drizzle-orm';
+import { apiKeys, organizations, projects, users } from '../schema/tenancy.js';
+import type { ApiKeyScope } from '@provon/auth/credentials/api-key';
 import {
   createProjectApiKeyId,
   type CreateProjectApiKeyInput,
@@ -20,12 +21,13 @@ import { normalizeProjectApiKeyCapabilities } from './api-key-capabilities.js';
 
 async function listProjectApiKeys(
   db: AuthDb,
-  projectId: string,
+  organizationId: string,
 ): Promise<ProjectApiKeyWithCreator[]> {
   const rows = await db
     .select({
       id: apiKeys.id,
       organizationId: apiKeys.orgId,
+      scope: apiKeys.scope,
       projectId: apiKeys.projectId,
       capabilities: apiKeys.capabilities,
       maskedSecretKey: apiKeys.displaySecretKey,
@@ -39,12 +41,13 @@ async function listProjectApiKeys(
     })
     .from(apiKeys)
     .leftJoin(users, eq(users.id, apiKeys.createdByUserId))
-    .where(projectApiKeyPredicate(projectId))
+    .where(apiKeyPredicate(organizationId))
     .orderBy(asc(apiKeys.createdAt));
 
   return rows.map((row) => ({
     id: row.id,
     organizationId: row.organizationId,
+    scope: row.scope,
     projectId: row.projectId,
     capabilities: normalizeProjectApiKeyCapabilities(row.capabilities),
     maskedSecretKey: row.maskedSecretKey,
@@ -67,11 +70,27 @@ async function createProjectApiKey(
   db: AuthDb,
   input: CreateProjectApiKeyInput,
 ): Promise<CreatedProjectApiKey> {
-  const project = await db.query.projects.findFirst({
-    columns: { id: true, orgId: true },
-    where: and(eq(projects.id, input.projectId), isNull(projects.deletedAt)),
+  const organization = await db.query.organizations.findFirst({
+    columns: { id: true },
+    where: and(eq(organizations.id, input.organizationId), isNull(organizations.deletedAt)),
   });
-  if (!project) throw new Error('Project not found');
+  if (!organization) throw new Error('Organization not found');
+
+  const scope: ApiKeyScope = input.scope ?? 'org';
+  let projectId: string | null = null;
+  if (scope === 'project') {
+    if (!input.projectId) throw new Error('Project-scoped API keys require a projectId');
+    const project = await db.query.projects.findFirst({
+      columns: { id: true },
+      where: and(
+        eq(projects.id, input.projectId),
+        eq(projects.orgId, input.organizationId),
+        isNull(projects.deletedAt),
+      ),
+    });
+    if (!project) throw new Error('Project not found in organization');
+    projectId = input.projectId;
+  }
 
   const now = Date.now();
   const id = createProjectApiKeyId();
@@ -81,8 +100,9 @@ async function createProjectApiKey(
 
   await db.insert(apiKeys).values({
     id,
-    orgId: project.orgId,
-    projectId: input.projectId,
+    orgId: input.organizationId,
+    scope,
+    projectId,
     capabilities: [...capabilities],
     hashedSecretKey: material.secretKeyHash,
     displaySecretKey: material.maskedSecretKey,
@@ -95,8 +115,9 @@ async function createProjectApiKey(
 
   return {
     id,
-    organizationId: project.orgId,
-    projectId: input.projectId,
+    organizationId: input.organizationId,
+    scope,
+    projectId,
     capabilities,
     maskedSecretKey: material.maskedSecretKey,
     name,
@@ -114,9 +135,9 @@ async function renameProjectApiKey(
   await db
     .update(apiKeys)
     .set({ note: normalizeProjectApiKeyName(input.name) })
-    .where(projectApiKeyPredicate(input.projectId, input.keyId));
+    .where(apiKeyPredicate(input.organizationId, input.keyId));
 
-  const apiKey = await selectProjectApiKey(db, input.projectId, input.keyId);
+  const apiKey = await selectProjectApiKey(db, input.organizationId, input.keyId);
   if (!apiKey) throw new Error('API key not found');
   return apiKey;
 }
@@ -125,26 +146,27 @@ async function revokeProjectApiKey(db: AuthDb, input: RevokeProjectApiKeyInput):
   await db
     .update(apiKeys)
     .set({ revokedAt: Date.now() })
-    .where(projectApiKeyPredicate(input.projectId, input.keyId));
+    .where(apiKeyPredicate(input.organizationId, input.keyId));
 }
 
-function projectApiKeyPredicate(projectId: string, keyId?: string) {
+function apiKeyPredicate(organizationId: string, keyId?: string) {
   return and(
     keyId ? eq(apiKeys.id, keyId) : undefined,
-    eq(apiKeys.projectId, projectId),
+    eq(apiKeys.orgId, organizationId),
     isNull(apiKeys.revokedAt),
   );
 }
 
 async function selectProjectApiKey(
   db: AuthDb,
-  projectId: string,
+  organizationId: string,
   keyId: string,
 ): Promise<ProjectApiKeyRecord | null> {
   const row = await db
     .select({
       id: apiKeys.id,
       organizationId: apiKeys.orgId,
+      scope: apiKeys.scope,
       projectId: apiKeys.projectId,
       capabilities: apiKeys.capabilities,
       maskedSecretKey: apiKeys.displaySecretKey,
@@ -154,7 +176,7 @@ async function selectProjectApiKey(
       lastUsedAt: apiKeys.lastUsedAt,
     })
     .from(apiKeys)
-    .where(projectApiKeyPredicate(projectId, keyId))
+    .where(apiKeyPredicate(organizationId, keyId))
     .limit(1)
     .get();
 
@@ -162,6 +184,7 @@ async function selectProjectApiKey(
   return {
     id: row.id,
     organizationId: row.organizationId,
+    scope: row.scope,
     projectId: row.projectId,
     capabilities: normalizeProjectApiKeyCapabilities(row.capabilities),
     maskedSecretKey: row.maskedSecretKey,
@@ -174,9 +197,56 @@ async function selectProjectApiKey(
 
 export function createDrizzleProjectApiKeyStore(db: AuthDb): ProjectApiKeyStore {
   return {
-    list: ({ projectId }) => listProjectApiKeys(db, projectId),
+    list: ({ organizationId }) => listProjectApiKeys(db, organizationId),
     create: (input) => createProjectApiKey(db, input),
     rename: (input) => renameProjectApiKey(db, input),
     revoke: (input) => revokeProjectApiKey(db, input),
+    async listDeviceAgentConnections(organizationId) {
+      const rows = await db
+        .select({
+          id: apiKeys.id,
+          connections: apiKeys.deviceAgentConnections,
+          lastUsedAt: apiKeys.lastUsedAt,
+        })
+        .from(apiKeys)
+        .where(
+          and(
+            apiKeyPredicate(organizationId),
+            eq(apiKeys.scope, 'org'),
+            isNotNull(apiKeys.deviceAgentConnections),
+          ),
+        )
+        .orderBy(asc(apiKeys.createdAt), asc(apiKeys.id));
+      return rows.flatMap(({ id, connections, lastUsedAt }) =>
+        connections ? [{ ...connections, id, lastUsedAt }] : [],
+      );
+    },
+    async revokeAgentDevice({ organizationId, deviceId, runnerCredentialKeyIds }) {
+      const deviceConnection = sql`json_extract(${apiKeys.deviceAgentConnections}, '$.deviceId') = ${deviceId}`;
+      const runnerCredentials =
+        runnerCredentialKeyIds.length > 0
+          ? inArray(apiKeys.id, [...new Set(runnerCredentialKeyIds)])
+          : sql`false`;
+      const rows = await db
+        .update(apiKeys)
+        .set({ revokedAt: Date.now() })
+        .where(
+          and(
+            apiKeyPredicate(organizationId),
+            eq(apiKeys.scope, 'org'),
+            or(deviceConnection, runnerCredentials),
+          ),
+        )
+        .returning({ id: apiKeys.id });
+      return rows.length > 0 ? { revokedKeyIds: rows.map((row) => row.id) } : null;
+    },
+    async replaceDeviceAgentConnections({ organizationId, keyId }, connections) {
+      const rows = await db
+        .update(apiKeys)
+        .set({ deviceAgentConnections: connections })
+        .where(and(apiKeyPredicate(organizationId, keyId), eq(apiKeys.scope, 'org')))
+        .returning({ id: apiKeys.id });
+      return rows.length > 0;
+    },
   };
 }

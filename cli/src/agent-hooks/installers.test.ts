@@ -76,7 +76,7 @@ function firstHook(events: Record<string, HookEntryJson[]>, event: string): Hook
 }
 
 const options = {
-  projectId: 'project_1',
+  organizationId: 'org-1',
   apiKey: 'sk_test',
   apiUrl: 'https://api.example.test',
   otelUrl: 'https://otel.example.test/v1',

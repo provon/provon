@@ -211,7 +211,6 @@ describe('aggregate consistency across the Node (libSQL) and D1 ledgers', () => 
           usageByMeter: {
             gateway_requests: 0,
             telemetry_records: 1,
-            check_runs: 0,
             model_tokens: 7,
             storage_byte_days: 180_000,
           },
@@ -288,7 +287,6 @@ describe('aggregate consistency across the Node (libSQL) and D1 ledgers', () => 
           usageByMeter: {
             gateway_requests: 0,
             telemetry_records: 5,
-            check_runs: 0,
             model_tokens: 7,
             storage_byte_days: 180_000,
           },
@@ -314,7 +312,6 @@ describe('aggregate consistency across the Node (libSQL) and D1 ledgers', () => 
           usageByMeter: {
             gateway_requests: 0,
             telemetry_records: 0,
-            check_runs: 0,
             model_tokens: 0,
             storage_byte_days: 0,
           },

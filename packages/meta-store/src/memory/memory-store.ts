@@ -1,5 +1,6 @@
-import { and, desc, eq, or, sql, type SQL } from 'drizzle-orm';
+import { and, desc, eq, isNull, or, sql, type SQL } from 'drizzle-orm';
 import type {
+  MemoryFingerprintScope,
   MemoryListFilter,
   MemoryRecord,
   MemoryStatusScope,
@@ -20,30 +21,43 @@ export class DrizzleMemoryStore implements MemoryStore {
     return record;
   }
 
-  async getMemory(projectId: string, memoryId: string): Promise<MemoryRecord | null> {
+  async getMemory(orgId: string, memoryId: string): Promise<MemoryRecord | null> {
     const row = await this.db
       .select()
       .from(memories)
-      .where(and(eq(memories.projectId, projectId), eq(memories.id, memoryId)))
+      .where(and(eq(memories.orgId, orgId), eq(memories.id, memoryId)))
       .limit(1)
       .get();
     return row ? memoryRowToRecord(row) : null;
   }
 
-  async findByFingerprint(projectId: string, fingerprint: string): Promise<MemoryRecord | null> {
-    // Fingerprint is the unique natural key, so at most one row matches.
+  async findByFingerprint(
+    orgId: string,
+    fingerprint: string,
+    scope: MemoryFingerprintScope,
+  ): Promise<MemoryRecord | null> {
+    const conditions: SQL[] = [eq(memories.orgId, orgId), eq(memories.fingerprint, fingerprint)];
+    conditions.push(eq(memories.visibility, scope.visibility));
+    if (scope.visibility === 'project') {
+      conditions.push(
+        scope.projectId ? eq(memories.projectId, scope.projectId) : isNull(memories.projectId),
+      );
+    }
     const row = await this.db
       .select()
       .from(memories)
-      .where(and(eq(memories.projectId, projectId), eq(memories.fingerprint, fingerprint)))
+      .where(and(...conditions))
       .limit(1)
       .get();
     return row ? memoryRowToRecord(row) : null;
   }
 
-  async listMemories(projectId: string, filter: MemoryListFilter = {}): Promise<MemoryRecord[]> {
-    const conditions: SQL[] = [eq(memories.projectId, projectId)];
+  async listMemories(orgId: string, filter: MemoryListFilter = {}): Promise<MemoryRecord[]> {
+    const conditions: SQL[] = [eq(memories.orgId, orgId)];
     pushStatusCondition(conditions, filter.status);
+    if (filter.projectId !== undefined) {
+      conditions.push(consumptionScopeCondition(filter.projectId));
+    }
     if (filter.query?.trim()) {
       conditions.push(memoryTextCondition(filter.query.trim().slice(0, 200)));
     }
@@ -64,12 +78,14 @@ export class DrizzleMemoryStore implements MemoryStore {
   }
 
   async updateMemory(
-    projectId: string,
+    orgId: string,
     memoryId: string,
     patch: Parameters<MemoryStore['updateMemory']>[2],
   ): Promise<MemoryRecord | null> {
     const set: Record<string, unknown> = { updatedAt: patch.updatedAt };
     if (patch.status !== undefined) set['status'] = patch.status;
+    if (patch.visibility !== undefined) set['visibility'] = patch.visibility;
+    if (patch.projectId !== undefined) set['projectId'] = patch.projectId;
     if (patch.pinned !== undefined) set['pinned'] = patch.pinned;
     if (patch.content !== undefined) set['content'] = patch.content;
     if (patch.topics !== undefined) set['topicsJson'] = patch.topics;
@@ -79,17 +95,25 @@ export class DrizzleMemoryStore implements MemoryStore {
     const result = await this.db
       .update(memories)
       .set(set)
-      .where(and(eq(memories.projectId, projectId), eq(memories.id, memoryId)));
+      .where(and(eq(memories.orgId, orgId), eq(memories.id, memoryId)));
     if (affectedRowCount(result) === 0) return null;
-    return this.getMemory(projectId, memoryId);
+    return this.getMemory(orgId, memoryId);
   }
 
-  async deleteMemory(projectId: string, memoryId: string): Promise<boolean> {
+  async deleteMemory(orgId: string, memoryId: string): Promise<boolean> {
     const result = await this.db
       .delete(memories)
-      .where(and(eq(memories.projectId, projectId), eq(memories.id, memoryId)));
+      .where(and(eq(memories.orgId, orgId), eq(memories.id, memoryId)));
     return affectedRowCount(result) > 0;
   }
+}
+
+/** Organization-visible memories plus the consuming project's isolated rows. */
+function consumptionScopeCondition(projectId: string) {
+  return or(
+    eq(memories.visibility, 'org'),
+    and(eq(memories.visibility, 'project'), eq(memories.projectId, projectId)),
+  )!;
 }
 
 /**

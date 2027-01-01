@@ -49,8 +49,11 @@
   }
 
   interface ShellData extends WorkbenchPageData {
+    projectId?: string;
     projectSlug?: string;
+    project?: { name: string };
     tasks?: AgentTaskView[];
+    tasksNextCursor?: string | null;
     tasksError?: string | null;
     projectQuickstart?: ShellQuickstart;
     gatewayStatus?: unknown;
@@ -232,8 +235,12 @@
   {#snippet taskList()}
     {#if routeScope === 'project' && data?.projectSlug}
       <SidebarTaskList
+        projectId={data.projectId ?? $activeProject?.id ?? ''}
         projectSlug={data.projectSlug}
+        projectName={data.project?.name ?? data.projectSlug}
+        runners={$page.data.runners ?? []}
         tasks={data.tasks ?? []}
+        nextCursor={data.tasksNextCursor ?? null}
         error={data.tasksError ?? null}
         activeTaskId={$page.params.taskId ?? null}
       />
@@ -264,10 +271,7 @@
   {@render children?.()}
 </AppShell>
 
-<CreateOrganizationFlowDialog
-  bind:open={createOrganizationDialogOpen}
-  onProjectCreated={(project) => handleProjectSelect(project.id)}
-/>
+<CreateOrganizationFlowDialog bind:open={createOrganizationDialogOpen} />
 
 <SettingsOverlay workspace={data?.workspace ?? null} />
 <TraceExplorerDrawer projectId={$activeProject?.id ?? null} />

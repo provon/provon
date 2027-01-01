@@ -10,7 +10,6 @@ const fact = (
 describe('hashMeteredUsageFactId golden vectors (fixed input)', () => {
   it('reproduces the fixed vectors for ordinary fact triples', () => {
     expect(fact('org_1', 'telemetry_records', 'span-1')).toBe('mtus3unb0qwi1x72j');
-    expect(fact('org_1', 'check_runs', 'analysis_1')).toBe('mtus24bcotesgrseg');
     expect(fact('org_1', 'model_tokens', 'inference_1')).toBe('mtus2djpxtxa41fwg');
   });
 
@@ -19,7 +18,6 @@ describe('hashMeteredUsageFactId golden vectors (fixed input)', () => {
     expect(fact('café-org', 'gateway_requests', 'café-source')).toBe('mtus1515z8w3rcz7j');
     expect(fact('org_1', 'telemetry_records', '😀')).toBe('mtus3ivheja0j1lo4');
     expect(fact('org-日本語', 'telemetry_records', 'span-ソース')).toBe('mtus2ikzauy82lnl4');
-    expect(fact('org-한국어', 'check_runs', '원본-대화')).toBe('mtus14twgbpbjtm3n');
     expect(fact('org-مرحبا', 'gateway_requests', 'مصدر-ملف')).toBe('mtus0ea2xrmst0i8u');
     expect(fact('café-ño-ê', 'model_tokens', 'naïve-cafétéria')).toBe('mtus3bp9pkyjnj48k');
   });

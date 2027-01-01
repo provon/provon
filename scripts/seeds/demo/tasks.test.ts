@@ -26,7 +26,7 @@ describe('seedTasks', () => {
       await applyMetaDbMigrations(client);
       await seedWorkspace(db, organizationId, projectId);
 
-      const seeded = await seedTasks(db, projectId, anchorMs);
+      const seeded = await seedTasks(db, organizationId, projectId, anchorMs);
       const { result } = seeded;
 
       const storedMessages = await db.select().from(metaSchema.agentTaskMessages);
@@ -174,7 +174,7 @@ describe('seedTasks', () => {
         expect(() => prepareNormalizedTelemetrySpanForWrite(span)).not.toThrow();
       }
 
-      const runners = await store.listRunners(projectId);
+      const runners = await store.listRunners(organizationId);
       expect(runners).toHaveLength(2);
       expect(runners.find((runner) => runner.agent === 'codex')?.status).toBe('offline');
       expect(runners.find((runner) => runner.agent === 'claude-code')?.capabilities).toMatchObject({

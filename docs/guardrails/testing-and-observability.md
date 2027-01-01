@@ -46,7 +46,7 @@ block.
   </Step>
 </Steps>
 
-Open **Settings → Rules → Enforce** and use a rule's **Test** button.
+Open **Organization Settings → Rules → Enforce** and use a rule's **Test** button.
 
 ## Trace evidence
 
@@ -139,14 +139,14 @@ audit. Disabled draft config stays unvalidated until re-enabled.
 
 ## Rollout layers
 
-Each layer can admit a request a later layer blocks: application authz → restricted project keys
-and rotation → API-key usage limits → guardrails → provider keys/model mappings restricted to
+Each layer can admit a request a later layer blocks: application authz → restricted API keys
+(project-scoped or organization keys) and rotation → API-key usage limits → guardrails → provider keys/model mappings restricted to
 approved targets → trace capture. A request can pass usage policy and be guard-blocked, or pass both
 and fail provider auth/upstream execution.
 
 ## Security guidance
 
-Use Provon project keys for workloads (never provider keys), one per environment/boundary; keep
+Use Provon API keys for workloads (never provider keys), one per environment/boundary; keep
 secrets and unnecessary PII out of prompts/headers; use specific model mappings for strict provider
 allowlists; treat header overrides and custom upstream URLs as privileged; review key/rule changes
 as production policy; apply telemetry retention to prompts, responses, and tool arguments.

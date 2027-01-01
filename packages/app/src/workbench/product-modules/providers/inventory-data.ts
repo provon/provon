@@ -11,8 +11,8 @@ import type { GatewaySettingsRecord } from '@provon/gateway/settings/schema';
 import type { GatewayProviderCatalog } from '$lib/gateway/provider-catalog';
 
 export interface ProvidersInventoryData {
-  project: { id: string; name: string; role: string };
-  projectSlug: string;
+  organization: { id: string; name: string; role: string };
+  organizationSlug: string;
   gatewaySettings: GatewaySettingsRecord | null;
   capabilityMatrix: GatewayCapabilityMatrix;
   providerCatalog: GatewayProviderCatalog;
@@ -26,8 +26,8 @@ export interface ProvidersInventoryData {
  */
 export async function loadProvidersInventoryData(
   client: ApiClient,
-  project: ProvidersInventoryData['project'],
-  projectSlug: string,
+  organization: ProvidersInventoryData['organization'],
+  organizationSlug: string,
 ): Promise<ProvidersInventoryData> {
   const [gatewaySettings, capabilityMatrix, providerCatalog, providerKeys] = await Promise.all([
     getGatewaySettings(client),
@@ -46,8 +46,12 @@ export async function loadProvidersInventoryData(
   ]);
 
   return {
-    project,
-    projectSlug,
+    organization: {
+      id: organization.id,
+      name: organization.name,
+      role: organization.role,
+    },
+    organizationSlug,
     gatewaySettings,
     capabilityMatrix,
     providerCatalog,

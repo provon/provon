@@ -219,10 +219,14 @@ describe('guard route', () => {
     });
   });
 
-  it('resolves the key-derived route without a requested project', async () => {
-    const resolve = vi.fn(async () => apiKeyContext(['guard:invoke']));
+  it('resolves the key-derived route without a requested project through organization key resolution', async () => {
+    const keyContext = apiKeyContext(['guard:invoke']);
+    const resolveOrganization = vi.fn(async () => ({
+      organizationId: 'org_1',
+      actor: keyContext.actor,
+    }));
     const route = createGuardRoutes({
-      authResolver: { resolve },
+      authResolver: { resolve: vi.fn(), resolveOrganization },
       toolCallPre: {
         settings: { get: async () => ({ config: {}, posture: 'off', rules: [] }) },
         newReviewId: () => 'rev_test',
@@ -236,7 +240,37 @@ describe('guard route', () => {
     );
 
     expect(response.status).toBe(200);
-    expect(resolve).toHaveBeenCalledWith(expect.any(Request), undefined, undefined);
+    expect(resolveOrganization).toHaveBeenCalledWith(expect.any(Request));
+    expect(resolveOrganization).toHaveBeenCalledOnce();
+  });
+
+  it('evaluates an organization-scoped key without a project target', async () => {
+    const keyContext = apiKeyContext(['guard:invoke']);
+    const orgActor = {
+      ...keyContext.actor,
+      apiKeyScope: { type: 'organization' as const, orgId: 'org_1' },
+    };
+    const route = createGuardRoutes({
+      authResolver: {
+        resolve: vi.fn(),
+        resolveOrganization: vi.fn(async () => ({
+          organizationId: 'org_1',
+          actor: orgActor,
+        })),
+      },
+      toolCallPre: {
+        settings: { get: async () => ({ config: {}, posture: 'off', rules: [] }) },
+        newReviewId: () => 'rev_test',
+        now: () => 1_000,
+      },
+    });
+
+    const response = await route.request(
+      keyDerivedRoutePath,
+      request(keyDerivedRoutePath, toolCallBody()),
+    );
+
+    expect(response.status).toBe(200);
   });
 
   it('rejects session users on the key-derived route instead of choosing a first project', async () => {

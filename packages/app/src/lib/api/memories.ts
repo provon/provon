@@ -1,7 +1,7 @@
 /**
- * Memory library API client. Memories are project-scoped shared records
- * produced by extraction and team curation; this module mirrors the
- * `/v1/projects/:projectId/memories` routes in `@provon/api`.
+ * Memory library API client. Memories belong to an organization and carry an
+ * organization or project visibility; this module mirrors the
+ * `/v1/organizations/:organizationId/memories` routes in `@provon/api`.
  */
 import type { MemoryRecord, MemoryStatus } from '@provon/memory';
 import type { ApiClient } from './client';

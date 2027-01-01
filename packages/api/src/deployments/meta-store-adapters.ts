@@ -44,7 +44,7 @@ import {
   invalidateGatewayRuntimeCacheScope,
   type GatewayRuntimeCacheScope,
 } from '../gateway/runtime/cache.js';
-import { RuleBackedGuideRuleStore } from '../rules/guide-rule-store-adapter.js';
+import { RuleBackedGuideStore } from '../rules/guide-store-adapter.js';
 import { createRuleBackedToolCheckPolicySource } from '../mcp/tool-check-settings.js';
 import { createProviderModelDiscoveryAdapter } from './provider-model-discovery-adapter.js';
 import type { ApiAssemblyAdapters } from '../host-adapters/assembly-adapters.js';
@@ -116,6 +116,11 @@ export function createMetaStoreApiAssemblyAdapters(
         if (result) invalidate();
         return result;
       },
+      deleteRule: async (projectId, ruleId) => {
+        const deleted = await store.deleteRule(projectId, ruleId);
+        if (deleted) invalidate();
+        return deleted;
+      },
       listFamilySettings: (projectId) => store.listFamilySettings(projectId),
       getFamilySettings: (projectId, owner) => store.getFamilySettings(projectId, owner),
       putFamilySettings: async (projectId, owner, settings) => {
@@ -172,14 +177,14 @@ export function createMetaStoreApiAssemblyAdapters(
     createAnalysisStores: (input) => {
       const { metaDb } = input;
       const ruleStore = ruleStoreFor(metaDb as MetaDb);
-      const checkRuleStore = new RuleBackedGuideRuleStore(ruleStore);
+      const guideStore = new RuleBackedGuideStore(ruleStore);
       const projectConnectorsStore = createDrizzleProjectConnectorsStore({
         db: metaDb as MetaDb,
       });
 
       return {
         projectConnectorsStore,
-        checkRuleStore,
+        guideStore,
         ruleStore: invalidatingRuleStoreFor(metaDb as MetaDb),
         actorWorkspaceStore: new DrizzleWorkspaceStore(metaDb as MetaDb),
         systemWorkspaceCatalog: new DrizzleSystemWorkspaceCatalog(metaDb as MetaDb),

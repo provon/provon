@@ -4,7 +4,8 @@
   import { toast } from 'svelte-sonner';
   import { Button, type ButtonVariant } from '$lib/components/ui/button';
   import * as Popover from '$lib/components/ui/popover';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { organizationSlugForProject, workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import type { WorkspaceSummary } from '@provon/api/workbench/api-types';
   import { resolveMcpEndpoint } from '$lib/workspace/public-service-base-url';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
@@ -90,7 +91,15 @@
       scope,
     }),
   );
-  const apiKeysHref = $derived(workspaceProjectRoutes.apiKeys(projectSlug));
+  const organizationSlug = $derived(
+    organizationSlugForProject(
+      (page.data as { workspace?: WorkspaceSummary | null }).workspace,
+      projectSlug,
+    ),
+  );
+  const apiKeysHref = $derived(
+    organizationSlug ? workspaceOrganizationRoutes.apiKeys(organizationSlug) : null,
+  );
   const scopes = $derived<McpAgentScope[]>(
     harness === 'claude-code' ? ['local', 'project', 'user'] : ['project', 'user'],
   );
@@ -183,15 +192,17 @@
           </div>
         </div>
       </div>
-      <Button
-        href={apiKeysHref}
-        variant="ghost"
-        size="sm"
-        class="h-7 shrink-0 gap-1.5 rounded-md px-1.5 text-caption font-medium text-muted-foreground hover:bg-muted/45 hover:text-foreground"
-      >
-        <KeyRound class="size-3.5" />
-        API key
-      </Button>
+      {#if apiKeysHref}
+        <Button
+          href={apiKeysHref}
+          variant="ghost"
+          size="sm"
+          class="h-7 shrink-0 gap-1.5 rounded-md px-1.5 text-caption font-medium text-muted-foreground hover:bg-muted/45 hover:text-foreground"
+        >
+          <KeyRound class="size-3.5" />
+          API key
+        </Button>
+      {/if}
     </div>
 
     <div class="mt-2 rounded-md bg-muted/10 p-2.5">
@@ -298,13 +309,17 @@
       <div class="mt-2 flex min-w-0 items-center gap-2 px-1 text-caption text-muted-foreground">
         <KeyRound class="size-3.5 shrink-0" />
         <span class="min-w-0 flex-1 truncate">{instructions.installLocation}</span>
-        <a
-          href={apiKeysHref}
-          class="shrink-0 underline-offset-4 hover:text-foreground hover:underline"
-          title="Create or update a project API key with the mcp:invoke capability."
-        >
-          Requires <code class="font-mono">mcp:invoke</code>
-        </a>
+        {#if apiKeysHref}
+          <a
+            href={apiKeysHref}
+            class="shrink-0 underline-offset-4 hover:text-foreground hover:underline"
+            title="Create or update an organization API key with the mcp:invoke capability."
+          >
+            Requires <code class="font-mono">mcp:invoke</code>
+          </a>
+        {:else}
+          <span>Requires <code class="font-mono">mcp:invoke</code></span>
+        {/if}
       </div>
     </div>
   </Popover.Content>

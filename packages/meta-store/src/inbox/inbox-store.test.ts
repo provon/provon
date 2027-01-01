@@ -10,6 +10,7 @@ import { createMetaDb } from '../db/meta-db.js';
 import { DrizzleTaskStore } from '../tasks/task-store.js';
 import { DrizzleInboxStore } from './inbox-store.js';
 
+const organizationId = 'org-1';
 const projectId = 'project-1';
 const userId = 'user-1';
 const MIGRATIONS_FOLDER = join(dirname(fileURLToPath(import.meta.url)), '../../drizzle');
@@ -42,12 +43,17 @@ afterEach(() => {
 
 async function createTask() {
   const runner = await taskStore.registerRunner({
-    projectId,
+    organizationId,
     deviceId: 'device-1',
     deviceName: 'macbook',
     agent: 'claude',
     agentVersion: '1.0.0',
-    capabilities: { models: [] },
+    capabilities: {
+      models: [],
+      model_discovery: { source: 'fallback', reason: 'Not reported.' },
+    },
+    credentialKeyId: 'key-1',
+    agentCredentialKeyId: 'agent-key-1',
     now: 1_000,
   });
   const { task } = await taskStore.createTask({
@@ -67,32 +73,6 @@ async function createTask() {
 }
 
 describe('DrizzleInboxStore', () => {
-  it('stores notification preferences per project member', async () => {
-    expect(await store.getInboxNotificationPreferences(projectId, userId)).toBeNull();
-    const preferences = {
-      scope: 'project' as const,
-      kinds: {
-        answer: true,
-        unblock: true,
-        reconnect: false,
-        decide: true,
-        review: false,
-        mention: true,
-        reply: false,
-        comment: true,
-      },
-      system: true,
-    };
-    expect(
-      await store.setInboxNotificationPreferences(projectId, userId, preferences, 2_000),
-    ).toEqual(preferences);
-    expect(await store.getInboxNotificationPreferences(projectId, userId)).toEqual(preferences);
-
-    const updated = { ...preferences, scope: 'mine' as const, system: false };
-    await store.setInboxNotificationPreferences(projectId, userId, updated, 3_000);
-    expect(await store.getInboxNotificationPreferences(projectId, userId)).toEqual(updated);
-  });
-
   it('tracks read, archived and snoozed handling per task', async () => {
     const task = await createTask();
     expect(await store.listInboxItemStates(projectId, userId, [task.id])).toEqual([]);

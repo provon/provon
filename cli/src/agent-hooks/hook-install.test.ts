@@ -200,7 +200,7 @@ describe('provon hook install', () => {
     expect(fs.existsSync(path.join(projectDir, '.claude', 'settings.json'))).toBe(false);
   });
 
-  it('installs from PROVON_API_KEY and PROVON_PROJECT_ID when no profile exists', async () => {
+  it('installs with a key alone when no profile exists', async () => {
     const home = tempDir();
     const projectDir = tempDir();
     const chunks: string[] = [];
@@ -211,7 +211,6 @@ describe('provon hook install', () => {
           HOME: home,
           SHELL: '/bin/zsh',
           PROVON_API_KEY: 'sk_env',
-          PROVON_PROJECT_ID: 'project_env',
         },
         authStore,
         stdout: (chunk) => chunks.push(chunk),
@@ -291,7 +290,7 @@ describe('provon hook install', () => {
       connectable: false,
       selectedEdition: null,
       guard: { installed: true, path: path.join(cn, 'settings.json') },
-      binding: { projectId: 'project_1' },
+      binding: null,
       editions: [
         { edition: 'international', presence: 'config-only', guard: { installed: false } },
         { edition: 'cn', presence: 'config-only', guard: { installed: true } },
@@ -364,7 +363,7 @@ describe('provon hook install', () => {
     expect(hooksOf(home)).toBeUndefined();
   });
 
-  it('keeps hook ownership and project binding separate when custom settings paths alias', async () => {
+  it('keeps hook ownership separate when custom settings paths alias', async () => {
     const home = tempDir();
     const configDir = path.join(home, 'config');
     vi.spyOn(os, 'homedir').mockReturnValue(home);
@@ -406,8 +405,8 @@ describe('provon hook install', () => {
     const qwenTrace = settings.hooks.PostToolUse.flatMap(
       ({ hooks }: { hooks: { command: string }[] }) => hooks,
     ).find(({ command }: { command: string }) => command.includes('hook invoke qwen'));
-    expect(qwenTrace.command).toContain('project_2');
-    expect(qwenTrace.command).not.toContain('project_1');
+    expect(qwenTrace.command).toContain('sk_test');
+    expect(afterBoth).not.toContain('project_id');
 
     const removed = await runHook(['uninstall', '--agent', 'qoder', '--edition', edition], home);
     expect(JSON.parse(removed.output).data.totalRemoved).toBeGreaterThan(0);

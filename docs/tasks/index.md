@@ -12,13 +12,44 @@ task to see where the work stands.
 
 ## Start a task
 
-1. Connect an agent in [Provon Desktop](../../desktop/README.md) or follow the
-   [CLI runner guide](../cli/index.md#task-runner).
-2. Select **New task** in the sidebar, then choose the agent and runner. A project admin can add
-   working folders on the runner’s machine; the primary folder is the agent’s working directory.
+1. Connect an agent to your organization in [Provon Desktop](../../desktop/README.md)
+   (**Agents on This Computer** or **Organization Settings → Agents**), or follow the
+   [CLI runner guide](../cli/index.md#task-runner). Connected agents belong to the organization
+   and can run tasks in any project in it.
+2. Select **New task** in the sidebar. The composer remembers the last agent you used and picks an
+   online one when possible; choose another agent or computer from the agent picker. A project admin
+   can add working folders for that computer; the primary folder is the agent’s working directory.
    Folders are optional: without one, the runner uses a persistent workspace for that task.
-3. Describe the result you want and dispatch the task. The runner must stay online while the
-   agent works. Open the task from the sidebar to see its progress or result.
+3. Describe the result you want and send the task. Enter sends and opens the task; Ctrl/⌘+Enter sends
+   and keeps the composer open for another task. If the chosen computer is offline, the button reads
+   **Queue task** and the task starts when the runner comes online. Draft text is kept per project.
+   The sidebar lists tasks by what needs you first, with a visible status such as **Working**,
+   **Needs answer**, **Failed**, or **In review**.
+
+## Runners and projects
+
+A **task runner** is one coding agent on one device in one organization; tasks remain project work
+items. `provon runner start` registers one runner per connected agent at
+`POST /v1/runners/register`, heartbeats and deregisters at
+`.../:runnerId/heartbeat` and `.../:runnerId/deregister`, and claims queued runs from every project
+in the organization at `.../:runnerId/runs/claim`. The server derives the organization from
+the runner's organization-scoped API key with `tasks:run`.
+Each runner asks the installed agent CLI which models it can run, falling back to its built-in
+model list when the CLI cannot report them, and reports the list (and the CLI version) at
+registration; while running it refreshes the list and re-registers when the models change.
+
+Each claimed run carries its project ID. The same runner can execute runs for different projects
+concurrently, subject to its capacity and each run's working folder. The runner works in each
+project's source folders and
+reports through the project’s run lifecycle routes under
+`/v1/projects/:projectId/runners/:runnerId/runs/:runId/` (`start`, `messages`, `complete`, `fail`,
+`question`, `cancel-ack`, `attachments`), passing project attribution to the agent through
+`PROVON_TASK_TRACE_CONFIG` in each child process.
+`GET /v1/projects/:projectId/runners` lists the organization’s runners available to that project.
+
+Source folders (`/v1/projects/:projectId/source-folders`) stay per project and device so each
+project maps to its own folders on the runner computer. A task uses the folders bound when it
+first runs and keeps them for later runs, including when another agent takes over.
 
 ## Inbox
 
@@ -36,9 +67,9 @@ panel when you need the original error.
 
 - If the agent asks a question, reply with **Answer and continue**.
 - If something outside the task must be fixed first, fix it and then select **Continue task**.
-- When the run finished, choose **Accept** or describe changes to send it back.
-- Only inputs the previous run did not receive are repeated in the next run's prompt. When the
-  previous agent session cannot be resumed, the next run receives the full task history instead.
+- When the run finished, choose **Accept** or **Request changes** to send it back.
+- When the previous session resumes, it receives the new team inputs. If a new session starts,
+  Provon includes the task goal and recent context from the task thread.
 
 The panel shows the last confirmed progress the runner reported: the new commit when there is one,
 and the files the run changed (including uncommitted work and files in folders outside Git). If
@@ -62,27 +93,36 @@ it without acting on the task. A new handoff or comment activity on the same tas
 **Inbox** unread, even if the previous item was snoozed or archived. A new handoff or direct
 mention wakes a snoozed task; routine replies and comments wait until the snooze ends.
 
-## Inbox notifications
-
-Use **Inbox notifications** in **Project Settings → Notifications** to choose whether alerts
-cover tasks you dispatched or all tasks in the project, which kinds of handoffs and comment
-activity alert you, and whether to use system notifications. Mentions and replies always reach
-your Inbox, even on tasks you did not dispatch.
-
-Provon saves these preferences per project member. Keep the project open in a background tab or
-desktop window to receive alerts; system notifications also need permission from your browser or
-desktop. Notification previews omit task contents.
-
 ## Review and follow up
 
-Open a finished run in the task to review the result. Choose **Accept** when it meets the
-request, or **Request changes** to send feedback for another run on the same task.
+A task keeps every run in one continuous timeline, separated by **Run 1**, **Run 2**, and so on.
+Send a follow-up at any point from the composer:
+
+- While a run is queued or working, follow-ups are queued above the composer and the oldest one
+  starts automatically when the current run finishes. You can edit or remove a queued follow-up.
+  When no run is active (for example after a failed run), **Run now** starts it immediately.
+- If the agent asks a question, answer it in the **Agent question** card to continue.
+- When a run finishes, review the result inline and choose **Accept** or **Request changes**.
+- An accepted or canceled task can be started again with **Continue task**.
+- **Stop** in the header stops the current run; **Cancel task** in the task menu closes it.
+
+To switch agents, open the agent and model menu in the reply box and choose another agent on
+the same computer. Send your reply to use that agent for the next run. A queued reply keeps
+the agent you selected when you sent it.
+
+The timeline marks the switch with **Context handoff**. The incoming agent gets the task
+goal, recent replies and team decisions that fit in the handoff, and the last confirmed
+progress. When you switch back to an agent with a resumable session, it receives the context
+it missed while the other agent was working.
+
+The task page updates over a live connection instead of polling: status, messages, queued
+follow-ups, and comments appear as they change until the task is accepted or canceled.
 
 To share a screenshot, paste it into the **New task** prompt, the reply box, or the task thread
 comment box, or choose the image button in the **New task** prompt or reply box. Attached images
 stay in the task thread, and the runner downloads them for the agent on its next run.
 
-Enabled [Checks](../checks/index.md) rules and project memories reach the task's agent through its
-session-start context, the same way as interactive sessions, so the agent can decide which rules
-fit its current task and check its own work before finishing. Check results are not collected back
-into Provon.
+Enabled organization [Guides](../guides/index.md) and memories visible to the project reach the
+task's agent through its session-start context, the same way as interactive sessions, so the agent
+can decide which guides and rules fit its current task and check its own work before finishing.
+Provon does not collect results back.

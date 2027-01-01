@@ -5,7 +5,7 @@ import { ProvonApiError } from './client.js';
 import type {
   ConversationSpanForestRow,
   ConversationTrajectoryPageRow,
-  CheckRuleRow,
+  GuideRow,
   GuardrailStatsRow,
   ObservedUserSummaryRow,
   ProjectSummaryRow,
@@ -86,8 +86,8 @@ const stats: TraceStatsRow = {
   issue_counts: { all: 0, errors: 0, guardrails: 0 },
 };
 
-const rule: CheckRuleRow = {
-  id: 'ckrl_1',
+const rule: GuideRow = {
+  id: 'gudf_1',
   key: 'file-naming',
   name: 'Code file naming',
   description: 'Check that source file names follow the naming convention.',
@@ -250,12 +250,10 @@ function fakeClient() {
     getObservedUser: vi.fn(async (userId: string) => (userId === 'usr_1' ? observedUser : null)),
     getGuardrailStats: vi.fn(async () => guardrailStats),
     getProject: vi.fn(async () => project),
-    listCheckRules: vi.fn(async () => [rule]),
-    getCheckContext: vi.fn(async () => ({
-      rules: [rule],
-      context:
-        'Project check rules (apply the rules that fit your current task):\n- Code file naming',
-      skill: '---\nname: provon-checks\n---\n# Project check rules',
+    getGuidesContext: vi.fn(async () => ({
+      guides: [rule],
+      context: 'Guides (apply the guides that fit your current task):\n- Code file naming',
+      skill: '---\nname: provon-guides\n---\n# Guides',
     })),
     getGuardrails: vi.fn(async () => ({
       schema: 'provon.guardrails/v1',
@@ -306,8 +304,7 @@ describe('createProvonMcpServer', () => {
       'list_observed_users',
       'get_observed_user',
       'get_spans',
-      'list_check_rules',
-      'get_check_context',
+      'get_guides_context',
       'get_guardrails',
       'get_guardrail_stats',
       'get_project',
@@ -411,18 +408,14 @@ describe('createProvonMcpServer', () => {
     expect(missing.isError).toBe(true);
   });
 
-  it('returns the check rule catalog and agent check context', async () => {
+  it('returns the agent guides context', async () => {
     const client = await connect();
-    const rules = await client.callTool({ name: 'list_check_rules', arguments: {} });
-    const structured = rules.structuredContent as { rules: Array<{ key: string }> };
-    expect(structured.rules).toEqual([expect.objectContaining({ key: 'file-naming' })]);
-
-    const context = await client.callTool({ name: 'get_check_context', arguments: {} });
+    const context = await client.callTool({ name: 'get_guides_context', arguments: {} });
     expect(context.isError).toBe(false);
     expect(context.structuredContent).toMatchObject({
-      context: expect.stringContaining('Project check rules'),
-      skill: expect.stringContaining('provon-checks'),
-      rules: [expect.objectContaining({ key: 'file-naming' })],
+      context: expect.stringContaining('Guides'),
+      skill: expect.stringContaining('provon-guides'),
+      guides: [expect.objectContaining({ key: 'file-naming' })],
     });
   });
 
@@ -560,25 +553,13 @@ describe('createProvonMcpServer', () => {
     ]);
   });
 
-  it('includes rule and guardrail details only when requested', async () => {
+  it('includes guides and guardrail details', async () => {
     const client = await connect();
-    const summary = await client.callTool({
-      name: 'list_check_rules',
-      arguments: {},
-    });
-    const summaryRules = summary.structuredContent as {
-      rules: Array<{ configuration?: unknown }>;
+    const context = await client.callTool({ name: 'get_guides_context', arguments: {} });
+    const contextGuides = context.structuredContent as {
+      guides: Array<{ configuration?: unknown }>;
     };
-    expect(summaryRules.rules[0]?.configuration).toBeUndefined();
-
-    const detailed = await client.callTool({
-      name: 'list_check_rules',
-      arguments: { include_details: true },
-    });
-    const detailedRules = detailed.structuredContent as {
-      rules: Array<{ configuration?: unknown }>;
-    };
-    expect(detailedRules.rules[0]?.configuration).toEqual(rule.configuration);
+    expect(contextGuides.guides[0]?.configuration).toEqual(rule.configuration);
 
     const guardrails = await client.callTool({
       name: 'get_guardrails',

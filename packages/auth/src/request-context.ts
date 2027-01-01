@@ -1,10 +1,19 @@
 import type { WorkspaceAccessContext } from '@provon/auth/access/workspace-context';
 
-export type ApiKeyScopeContext = {
-  type: 'project';
-  orgId: string;
-  projectId: string;
-};
+/**
+ * Reach of an API-key credential. Organization keys act on every project in
+ * the owning organization; project keys are restricted to one project.
+ */
+export type ApiKeyScopeContext =
+  | {
+      type: 'organization';
+      orgId: string;
+    }
+  | {
+      type: 'project';
+      orgId: string;
+      projectId: string;
+    };
 
 export interface UserActorContext {
   type: 'user';
@@ -26,10 +35,14 @@ export interface SystemActorContext {
 
 export type ActorContext = UserActorContext | ApiKeyActorContext | SystemActorContext;
 
-export interface RequestContext {
+/** Organization-scoped request identity without a project target. */
+export interface OrganizationRequestContext {
   organizationId: string;
-  projectId: string;
   actor: ActorContext;
+}
+
+export interface RequestContext extends OrganizationRequestContext {
+  projectId: string;
 }
 
 export function isApiKeyAccessRestricted(actor: ActorContext): boolean {

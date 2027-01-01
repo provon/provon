@@ -9,7 +9,7 @@ import type {
 import type { MetaDatabaseConnection } from '../host-adapters/meta-database.js';
 import type { WarehouseUsageRecorder } from '../bindings/warehouse-usage-recorder.js';
 import type { MeteredUsageLedger } from '@provon/metering-store/usage/ledger';
-import type { CheckService } from '../checks/check-service.js';
+import type { GuidesService } from '../guide/guides-service.js';
 import type { IngestQueue } from '@provon/observability/ingest/queue';
 import type { TraceSummaryMaterializationQueue } from '@provon/observability/trace-summary/materialization';
 import type { ObservabilityServices } from '../host-adapters/observability-adapters.js';
@@ -36,7 +36,7 @@ export interface ApiHostAssembly extends ApiAssembly {
   observability: ObservabilityServices & {
     blobStore?: BlobStore;
   };
-  checkService?: CheckService;
+  guidesService?: GuidesService;
   /** Read-only neutral workspace projections available to host consumers. */
   workspaceReadModel?: {
     systemWorkspaceCatalog: SystemWorkspaceCatalog;
@@ -66,7 +66,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
     observabilityAssembly,
     observability,
     gatewayManagement,
-    checkService,
+    guidesService,
     configuredAuthResolver,
     platformServicesOptions,
     platformServices,
@@ -116,7 +116,7 @@ export function createApiHostAssembly(opts: CreateApiHostAssemblyOptions): ApiHo
       ...observability,
       ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
     },
-    ...(checkService ? { checkService } : {}),
+    ...(guidesService ? { guidesService } : {}),
     ...(workspaceReadModel ? { workspaceReadModel } : {}),
     ...(platformServicesOptions?.metaDatabase
       ? { metaDatabase: platformServicesOptions.metaDatabase }

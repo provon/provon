@@ -1,6 +1,6 @@
 ---
 description: The closed catalog of 17 built-in guardrail rules — plugin ids, directions, supported actions, configuration shape, evaluation order, and validation guarantees.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Guardrail rule catalog
@@ -73,18 +73,19 @@ rules keep stored config unvalidated until re-enabled.
 
 ## Manage settings
 
-| Surface     | Entry                                                                                                                        |
-| ----------- | ---------------------------------------------------------------------------------------------------------------------------- |
-| Workbench   | **Settings → Rules → Enforce**: action/status, failure strategy, editors, Add Rule, templates, Test, bulk Observe/Pause.     |
-| Unified API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]`, `PUT .../rules/family-settings/enforce` (`rules:read` / `rules:write`). |
-| Profile API | `GET/PUT /v1/projects/:projectId/gateway/guardrails` — same unified store, profile shape.                                    |
+| Surface     | Entry                                                                                                                                              |
+| ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Workbench   | **Organization Settings → Rules → Enforce**: action/status, failure strategy, editors, Add Rule, templates, Test, bulk Observe/Pause.              |
+| Unified API | `GET/PATCH /v1/organizations/:organizationId/rules[/:ruleId]`, `PUT .../rules/family-settings/enforce`.                                            |
+| Project API | `GET/PATCH /v1/projects/:projectId/rules[/:ruleId]` (`rules:read` / `rules:write`) and `GET/PUT .../gateway/guardrails` — same organization store. |
 
-The profile document holds the rule list plus family settings (parallel checks, evaluation failure
-policy, evidence capture), with no project-wide mode. Replacing the whole profile is the supported
-programmatic path — preserve existing rules. Single-rule `PATCH` needs `expectedRevision`; stale
-revisions return `409 RULE_REVISION_CONFLICT`. Full contract:
+Enforce rules are organization configuration shared by every project in the organization. The
+profile document holds the rule list plus family settings (parallel checks, evaluation failure
+policy, evidence capture), with no organization-wide mode. Replacing the whole profile is the
+supported programmatic path — preserve existing rules. Single-rule `PATCH` needs
+`expectedRevision`; stale revisions return `409 RULE_REVISION_CONFLICT`. Full contract:
 [Workspace API](../api/workspace.md#unified-rules). The same API serves the guide
-([check](../checks/rules.md)) and learn ([memory](../memory/rules.md)) families.
+([guides](../guides/configuration.md)) and learn ([memory](../memory/rules.md)) families.
 
 ## Validation and evidence
 

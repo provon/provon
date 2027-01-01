@@ -3,9 +3,9 @@ import {
   calculateModelCost,
   findModelPrice,
   listDefaultModelPrices,
-  resolveProjectModelPrices,
+  resolveOrganizationModelPrices,
 } from './service.js';
-import type { ModelPrice, ProjectModelPriceRecord } from './types.js';
+import type { ModelPrice, OrganizationModelPriceRecord } from './types.js';
 
 describe('model pricing', () => {
   it('matches default model prices case-insensitively with provider prefixes', () => {
@@ -32,7 +32,7 @@ describe('model pricing', () => {
       modelId: 'kimi-k2.7-code',
       providerId: 'custom',
       catalogId: null,
-      source: 'project_custom',
+      source: 'org_custom',
       baseModelPriceId: null,
       pricingTiers: [
         {
@@ -59,18 +59,18 @@ describe('model pricing', () => {
   it('preserves catalog identity when a project overrides a default price', () => {
     const base = listDefaultModelPrices().find((model) => model.modelId === 'kimi-k2.7-code')!;
     const { catalogId: _catalogId, ...storedBase } = base;
-    const override: ProjectModelPriceRecord = {
+    const override: OrganizationModelPriceRecord = {
       ...storedBase,
       id: 'override_kimi_price',
       organizationId: 'org_1',
       projectId: 'project_1',
-      source: 'project_override',
+      source: 'org_override',
       baseModelPriceId: base.id,
       createdAt: 1,
       updatedAt: 1,
     };
 
-    const models = resolveProjectModelPrices([override], { defaults: [base] });
+    const models = resolveOrganizationModelPrices([override], { defaults: [base] });
     const resolved = models.find((model) => model.id === override.id);
 
     expect(resolved?.modelId).toBe('kimi-k2.7-code');

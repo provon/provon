@@ -34,10 +34,10 @@ flowchart TD
     Sign in at your Workbench; the public demo uses **Open demo** on provon.dev.
   </Step>
   <Step title="Complete onboarding">
-    Follow [Workbench onboarding](./workbench-onboarding.md): workspace, connect, rule.
+    Follow [Workbench onboarding](./workbench-onboarding.md): project, connect, rule.
   </Step>
   <Step title="Copy the key">
-    The project API key is shown once.
+    The default organization API key is shown once.
   </Step>
 </Steps>
 
@@ -178,7 +178,7 @@ node cli/dist/bin.js --help
 ```
 
 ```bash
-export PROVON_API_KEY="your_project_api_key"
+export PROVON_API_KEY="your_api_key"
 export PROVON_API_URL="https://<your-provon-api-origin>"   # no /v1; CLI adds it
 provon auth login                                          # or browser sign-in
 ```

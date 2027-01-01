@@ -15,9 +15,9 @@ export interface GatewayToolCheckPolicy {
   posture: 'off' | 'enforce';
 }
 
-/** Request-scoped project policy source; payload budgets stay with MCP. */
+/** Request-scoped organization policy source; payload budgets stay with MCP. */
 export interface ToolCheckPolicySource {
-  get(input: { projectId: string }): Promise<GatewayToolCheckPolicy>;
+  get(input: { organizationId: string }): Promise<GatewayToolCheckPolicy>;
 }
 
 /**
@@ -29,7 +29,7 @@ export interface ToolCheckPolicySource {
 export function createRuleBackedToolCheckPolicySource(ruleStore: RuleStore): ToolCheckPolicySource {
   return {
     async get(input) {
-      const enforce = await loadEnforceSettings(ruleStore, input.projectId);
+      const enforce = await loadEnforceSettings(ruleStore, input.organizationId);
       const posture: GatewayToolCheckPolicy['posture'] = enforce.plugins.some(
         (rule) => rule.enabled !== false,
       )

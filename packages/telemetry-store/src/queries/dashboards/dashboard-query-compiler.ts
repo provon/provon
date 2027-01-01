@@ -603,7 +603,8 @@ function compileSummaryTimeSeriesWidgetSql(
   tables: DashboardQueryTables,
   dialect: TelemetrySqlDialect,
 ): CompiledSql | null {
-  if (tables.readModel === 'append-only-spans') return null;
+  if (tables.readModel === 'append-only-spans' || widget.query.timeBasis === 'span_start')
+    return null;
   const metricExpression = summaryMetricExpressions(dialect)[widget.query.metric];
   if (!metricExpression) return null;
 

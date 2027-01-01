@@ -186,7 +186,7 @@ export class DrizzleGatewayUsagePolicyStore
 
   async listRuntimePolicies(input: {
     organizationId: string;
-    projectId: string;
+    projectId?: string;
     nowMs: number;
   }): Promise<GatewayUsagePolicy[]> {
     void input.nowMs;
@@ -198,10 +198,14 @@ export class DrizzleGatewayUsagePolicyStore
           eq(gatewayUsagePolicies.orgId, input.organizationId),
           eq(gatewayUsagePolicies.enabled, true),
           isNull(gatewayUsagePolicies.deletedAt),
-          or(
-            isNull(gatewayUsagePolicies.projectId),
-            eq(gatewayUsagePolicies.projectId, input.projectId),
-          ),
+          ...(input.projectId === undefined
+            ? []
+            : [
+                or(
+                  isNull(gatewayUsagePolicies.projectId),
+                  eq(gatewayUsagePolicies.projectId, input.projectId),
+                )!,
+              ]),
         ),
       )
       .orderBy(asc(gatewayUsagePolicies.apiKeyId), asc(gatewayUsagePolicies.metric));

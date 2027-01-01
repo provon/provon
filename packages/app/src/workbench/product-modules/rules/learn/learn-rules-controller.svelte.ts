@@ -18,7 +18,7 @@ const SAVE_DEBOUNCE_MS = 450;
  * optimistic enable/disable, and debounced focus/model saves surfaced through
  * the shared per-card RuleSaveState contract.
  */
-export function createLearnRulesController(projectId: string, initialRules: MemoryRule[]) {
+export function createLearnRulesController(organizationId: string, initialRules: MemoryRule[]) {
   const rules = $state<MemoryRule[]>(initialRules);
   let savingIds = $state<Set<string>>(new Set());
   const rule = $derived(rules[0] ?? null);
@@ -98,7 +98,7 @@ export function createLearnRulesController(projectId: string, initialRules: Memo
     setSaveState('saving');
     setSaving(target.id, true);
     try {
-      const result = await patchLearnRule(apiClient.withProject(projectId), target.id, {
+      const result = await patchLearnRule(apiClient.withOrganization(organizationId), target.id, {
         configuration: learnConfigurationFromDraft(editor),
       });
       replaceRule(result.rule);
@@ -166,7 +166,7 @@ export function createLearnRulesController(projectId: string, initialRules: Memo
     target.status = enabled ? 'enabled' : 'disabled';
     setSaving(target.id, true);
     try {
-      const result = await patchLearnRule(apiClient.withProject(projectId), target.id, {
+      const result = await patchLearnRule(apiClient.withOrganization(organizationId), target.id, {
         status: enabled ? 'enabled' : 'disabled',
       });
       replaceRule(result.rule);

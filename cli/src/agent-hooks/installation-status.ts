@@ -43,7 +43,7 @@ export interface HookComponentStatus {
 }
 
 export interface HookBinding {
-  projectId: string;
+  orgId: string;
   apiUrl: string | null;
 }
 
@@ -164,18 +164,20 @@ export function hasInstalledHooks(status: HookConfigurationStatus): boolean {
 /** Connected agents first, then installed/detected hosts, then the rest; catalog order breaks ties. */
 function statusOrder(status: HookTargetStatus): number {
   const configurations = [status, ...status.editions];
-  if (configurations.some((entry) => hasInstalledHooks(entry) && entry.binding?.projectId))
-    return 0;
+  if (configurations.some((entry) => hasInstalledHooks(entry) && entry.binding)) return 0;
   if (configurations.some(hasInstalledHooks) || status.presence === 'installed') return 1;
   return status.presence === 'config-only' ? 2 : 3;
 }
 
 function bindingFromElements(elements: readonly TraceConfigElement[]): HookBinding | null {
   for (const element of elements) {
-    const projectId = element['project_id'] ?? element['projectId'];
-    if (typeof projectId === 'string' && projectId) {
+    const orgId = element['org_id'] ?? element['orgId'];
+    if (typeof orgId === 'string' && orgId) {
       const apiUrl = element['api_url'] ?? element['apiUrl'];
-      return { projectId, apiUrl: typeof apiUrl === 'string' && apiUrl ? apiUrl : null };
+      return {
+        orgId,
+        apiUrl: typeof apiUrl === 'string' && apiUrl ? apiUrl : null,
+      };
     }
   }
   return null;

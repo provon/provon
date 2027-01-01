@@ -12,7 +12,7 @@ describe('provider models coverage reuse', () => {
     expect(source).toContain('showHeading={false}');
     // The provider label is redundant inside a provider detail.
     expect(source).toContain('showProviderLabel={false}');
-    // Search/sort/edit/delete need the project keys and a refresh callback.
+    // Search/sort/edit/delete need the organization keys and a refresh callback.
     expect(source).toContain('providerKeys={keys}');
     expect(source).toContain('onChanged={handleModelsSaved}');
     // Try/Playground hand-off is delegated to the shared list.

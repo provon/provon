@@ -1,8 +1,4 @@
 import { INBOX_VIEWS, type InboxItemTarget, type InboxView } from '@provon/inbox/inbox';
-import {
-  parseInboxNotificationPreferences,
-  type InboxNotificationPreferences,
-} from '@provon/inbox/inbox-notifications';
 import { badRequestResponse } from '../http/hono/responses.js';
 import { optionalString } from '../http/request/payload.js';
 
@@ -15,16 +11,6 @@ export function parseInboxViewQuery(url: URL): InboxView | Response {
   if (raw === null || raw === '') return 'inbox';
   if ((INBOX_VIEWS as readonly string[]).includes(raw)) return raw as InboxView;
   return badRequestResponse('Invalid inbox view.', 'INVALID_VIEW');
-}
-
-export function parseInboxNotificationPreferencesBody(
-  body: Record<string, unknown>,
-): InboxNotificationPreferences | Response {
-  const preferences = parseInboxNotificationPreferences(body);
-  if (!preferences) {
-    return badRequestResponse('Invalid notification preferences.', 'INVALID_PREFERENCES');
-  }
-  return preferences;
 }
 
 export function parseInboxItemReadBody(

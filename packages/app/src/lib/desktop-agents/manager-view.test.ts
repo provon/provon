@@ -8,7 +8,7 @@ import {
   agentStatusPresentation,
   canSelectAgent,
   effectiveAgentConnection,
-  projectBannerPresentation,
+  organizationBannerPresentation,
   reconcileAgentManagerState,
   selectedAgentIds,
   selectedEditionId,
@@ -22,7 +22,7 @@ function agent(overrides: Partial<AgentConnection> = {}): AgentConnection {
     presence: 'installed',
     connectable: true,
     installed: false,
-    projectId: null,
+    organizationId: null,
     apiUrl: null,
     configPath: '~/.claude/settings.json',
     ...overrides,
@@ -35,29 +35,11 @@ function view(
 ): AgentConnectionsView {
   return {
     agents,
-    project: {
-      id: 'proj_1',
-      slug: 'alpha',
-      name: 'Alpha',
-      organizationId: 'org_1',
-      organizationName: 'Acme',
+    organization: {
+      id: 'org_1',
+      slug: 'acme',
+      name: 'Acme',
     },
-    projects: [
-      {
-        id: 'proj_1',
-        slug: 'alpha',
-        name: 'Alpha',
-        organizationId: 'org_1',
-        organizationName: 'Acme',
-      },
-      {
-        id: 'proj_2',
-        slug: 'beta',
-        name: 'Beta',
-        organizationId: 'org_1',
-        organizationName: 'Acme',
-      },
-    ],
     workspaceError: null,
     scanError: null,
     signedOut: false,
@@ -76,14 +58,14 @@ describe('agent profile resolution', () => {
       {
         profile: 'default',
         installed: false,
-        projectId: null,
+        organizationId: null,
         apiUrl: null,
         configPath: '~/.dsh/default/config.json',
       },
       {
         profile: 'work',
         installed: true,
-        projectId: 'proj_1',
+        organizationId: 'org_1',
         apiUrl: 'https://api.provon.dev',
         configPath: '',
       },
@@ -101,13 +83,13 @@ describe('agent profile resolution', () => {
     ).toMatchObject({
       profile: 'work',
       installed: true,
-      projectId: 'proj_1',
+      organizationId: 'org_1',
       configPath: '~/.dsh/default/config.json',
     });
   });
 
   it('sorts installed and detected agents ahead of missing hosts and selects action profiles', () => {
-    const connected = agent({ agent: 'codex', installed: true, projectId: 'proj_2' });
+    const connected = agent({ agent: 'codex', installed: true, organizationId: 'org_1' });
     const missing = agent({ agent: 'cursor', presence: 'not-found', connectable: false });
     const workProfile = { ...choices, profiles: { 'deepseek-harness': 'work' } };
     const sorted = sortedAgentConnections([missing, multiProfile, connected], workProfile);
@@ -129,7 +111,7 @@ describe('agent edition selection', () => {
     presence: 'installed',
     connectable: true,
     installed: false,
-    projectId: null,
+    organizationId: null,
     apiUrl: null,
     configPath: '~/.workbuddy-ai/settings.json',
   } as const;
@@ -140,7 +122,7 @@ describe('agent edition selection', () => {
     presence: 'config-only',
     connectable: false,
     installed: true,
-    projectId: 'proj_2',
+    organizationId: 'org_1',
     configPath: '~/.workbuddy/settings.json',
   } as const;
   const workbuddy = agent({
@@ -188,7 +170,9 @@ describe('agent edition selection', () => {
       connectable: ['workbuddy'],
       disconnectable: [],
     });
-    expect(selectedAgentIds(view([workbuddy], { project: null }), ['workbuddy'], chinese)).toEqual({
+    expect(
+      selectedAgentIds(view([workbuddy], { organization: null }), ['workbuddy'], chinese),
+    ).toEqual({
       connectable: [],
       disconnectable: ['workbuddy'],
     });
@@ -199,7 +183,7 @@ describe('agent edition selection', () => {
     expect(agentRowPresentations(v, chinese, false)[0]).toMatchObject({
       checkboxDisabled: false,
       meta: 'Desktop app · ~/.workbuddy/settings.json',
-      status: { title: expect.stringContaining('Acme / Beta') },
+      status: { title: expect.stringContaining('organization org_1') },
     });
   });
 
@@ -210,26 +194,32 @@ describe('agent edition selection', () => {
       { ...choices, editions: { workbuddy: 'cn' } },
       view([{ ...workbuddy, edition: 'global', editions: [global] }]),
     );
-    expect(next).toEqual({ choices, selected: [], projectChanged: false });
+    expect(next).toEqual({ choices, selected: [], organizationChanged: false });
   });
 });
 
 describe('agent status, banner and hints', () => {
-  it('describes project binding states', () => {
+  it('describes organization binding states', () => {
     const v = view([
-      agent({ installed: true, projectId: 'proj_1' }),
-      agent({ agent: 'codex', installed: true, projectId: 'proj_2' }),
-      agent({ agent: 'cursor', installed: true, projectId: 'unknown' }),
-      agent({ agent: 'pi', installed: true, projectId: null }),
+      agent({ installed: true, organizationId: 'org_1' }),
+      agent({ agent: 'codex', installed: true, organizationId: 'org_1' }),
+      agent({ agent: 'cursor', installed: true, organizationId: 'org_other' }),
+      agent({ agent: 'pi', installed: true, organizationId: null }),
       agent({ agent: 'opencode', presence: 'not-found', connectable: false }),
     ]);
-    expect(agentStatusPresentation(v.agents[0]!, v).text).toBe('Connected');
-    expect(agentStatusPresentation(v.agents[1]!, v)).toMatchObject({
-      text: 'Connected to Beta',
-      title: 'Connected to Acme / Beta',
+    expect(agentStatusPresentation(v.agents[0]!, v)).toMatchObject({
+      text: 'Connected',
+      title: 'Connected to Acme',
     });
-    expect(agentStatusPresentation(v.agents[2]!, v).text).toBe('Connected to another project');
-    expect(agentStatusPresentation(v.agents[3]!, v).text).toBe('Installed · project unknown');
+    expect(agentStatusPresentation(v.agents[1]!, v)).toMatchObject({
+      text: 'Connected',
+      title: 'Connected to Acme',
+    });
+    expect(agentStatusPresentation(v.agents[2]!, v)).toMatchObject({
+      text: 'Connected to another organization',
+      title: 'Organization org_other',
+    });
+    expect(agentStatusPresentation(v.agents[3]!, v).text).toBe('Installed · organization unknown');
     expect(agentStatusPresentation(v.agents[4]!, v).title).toBe('Install OpenCode, then refresh.');
   });
 
@@ -268,19 +258,29 @@ describe('agent status, banner and hints', () => {
     });
   });
 
-  it('renders signed-out, workspace error, empty project and load failure banners', () => {
-    expect(projectBannerPresentation(null, true)).toBeNull();
+  it('renders signed-out, workspace error, empty organization and load failure banners', () => {
+    expect(organizationBannerPresentation(null, true)).toBeNull();
     expect(
-      projectBannerPresentation(view([], { signedOut: true, project: null }), false)?.text,
+      organizationBannerPresentation(view([], { signedOut: true, organization: null }), false)
+        ?.text,
     ).toBe('Sign in to Provon');
     expect(
-      projectBannerPresentation(view([], { workspaceError: 'HTTP 503', project: null }), false)
-        ?.text,
+      organizationBannerPresentation(
+        view([], { workspaceError: 'HTTP 503', organization: null }),
+        false,
+      )?.text,
     ).toBe('HTTP 503');
-    expect(projectBannerPresentation(view([], { project: null }), false)?.text).toBe(
-      'Open a project to connect',
-    );
-    expect(projectBannerPresentation(view([]), false)?.text).toBe('Acme / Alpha');
+    expect(organizationBannerPresentation(view([], { organization: null }), false)).toMatchObject({
+      text: 'Open an organization to manage agents',
+      tone: 'muted',
+      icon: 'building',
+    });
+    expect(organizationBannerPresentation(view([]), false)).toMatchObject({
+      text: 'Acme',
+      tone: 'organization',
+      icon: 'building',
+      title: 'Acme',
+    });
   });
 
   it('computes hints and row selection availability', () => {
@@ -289,12 +289,12 @@ describe('agent status, banner and hints', () => {
     expect(agentManagerHint(view([], { signedOut: true }), choices)).toBe(
       'Sign in to Provon, then refresh.',
     );
+    expect(agentManagerHint(view([agent()], { organization: null }), choices)).toBe(
+      'Open an organization in Provon, then refresh.',
+    );
     expect(
-      agentManagerHint(
-        view([agent({ installed: true, projectId: null })], { project: null }),
-        choices,
-      ),
-    ).toBe('Open a project in Provon to connect an agent.');
+      agentManagerHint(view([agent({ installed: true })], { organization: null }), choices),
+    ).toBe('Open an organization in Provon to connect an agent.');
     expect(agentManagerHint(view([agent()]), choices)).toBe(
       'Select an agent to connect or disconnect.',
     );
@@ -320,25 +320,25 @@ describe('agent status, banner and hints', () => {
 });
 
 describe('reconcileAgentManagerState', () => {
-  it('clears selection on project change and prunes stale profiles and unavailable rows', () => {
+  it('clears selection on organization change and prunes stale profiles and unavailable rows', () => {
     const next = reconcileAgentManagerState(
       view([agent()]),
       ['claude-code'],
       { ...choices, profiles: { 'deepseek-harness': 'gone' } },
-      view([agent()], { project: null }),
+      view([agent()], { organization: null }),
     );
     expect(next).toEqual({
       selected: [],
       choices,
-      projectChanged: true,
+      organizationChanged: true,
     });
 
-    const sameProject = reconcileAgentManagerState(
+    const sameOrganization = reconcileAgentManagerState(
       view([agent(), agent({ agent: 'cursor' })]),
       ['claude-code', 'cursor'],
       choices,
       view([agent(), agent({ agent: 'cursor', presence: 'not-found', connectable: false })]),
     );
-    expect(sameProject.selected).toEqual(['claude-code']);
+    expect(sameOrganization.selected).toEqual(['claude-code']);
   });
 });

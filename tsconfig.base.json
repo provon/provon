@@ -26,7 +26,7 @@
       "@provon/telemetry-schema/*": ["packages/telemetry-schema/src/*"],
       "@provon/tenancy/*": ["packages/tenancy/src/*"],
       "@provon/observability/*": ["packages/observability/src/*"],
-      "@provon/checks/*": ["packages/checks/src/*"],
+      "@provon/guides/*": ["packages/guides/src/*"],
       "@provon/memory": ["packages/memory/src/index.ts"],
       "@provon/memory/*": ["packages/memory/src/*"],
       "@provon/gateway/*": ["packages/gateway/src/*"],

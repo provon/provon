@@ -11,7 +11,7 @@
   import * as AlertDialog from '$lib/components/ui/alert-dialog';
   import * as DropdownMenu from '$lib/components/ui/dropdown-menu';
   import { cn } from '$lib/utils';
-  import type { CheckRule } from '@provon/checks/rules/definitions';
+  import type { Guide } from '@provon/guides/definitions';
   import { guardrailRules, type GuardrailAction, type GuardrailRuleId } from '../guardrails/guardrail-rules';
   import { ruleActionChoices, ruleActionLabel } from '../guardrails/guardrail-rule-state';
   import type { GuardrailTemplate } from '../guardrails/guardrail-templates';
@@ -34,8 +34,10 @@
   import EnforceMenuItems from './enforce/EnforceMenuItems.svelte';
   import EnforceBulkDialog from './enforce/EnforceBulkDialog.svelte';
   import EnforceOverlays from './enforce/EnforceOverlays.svelte';
-  import { createGuideController } from './guide/guide-rules-controller.svelte';
-  import GuideRuleEditor from './guide/GuideRuleEditor.svelte';
+  import { createGuideController } from './guide/guides-controller.svelte';
+  import GuideEditor from './guide/GuideEditor.svelte';
+  import CustomGuideDialog from './guide/CustomGuideDialog.svelte';
+  import type { CreateGuidePatch } from '$lib/api/rules';
   import { createLearnRulesController } from './learn/learn-rules-controller.svelte';
   import LearnRuleEditor from './learn/LearnRuleEditor.svelte';
   import type { RulesPanelData } from './rules-panel-data';
@@ -52,28 +54,27 @@
 
   const enforce = untrack(() =>
     createEnforceRulesController({
-      projectId: data.projectId,
-      projectSlug: data.projectSlug,
+      organizationId: data.organizationId,
+      organizationSlug: data.organizationSlug,
       settings: data.rulesDocument.enforce.settings,
       rules: data.rulesDocument.enforce.rules,
-      initialHitStats: data.initialHitStats,
-      initialHitsError: data.initialHitsError,
       modelOptions: data.modelOptions,
       modelSelectionLoaded: data.modelSelectionLoaded,
     }),
   );
 
   const guide = untrack(() =>
-    createGuideController(data.projectId, data.rulesDocument.guide.rules),
+    createGuideController(data.organizationId, data.rulesDocument.guide.rules),
   );
 
   const learn = untrack(() =>
-    createLearnRulesController(data.projectId, data.rulesDocument.learn.rules),
+    createLearnRulesController(data.organizationId, data.rulesDocument.learn.rules),
   );
 
   let query = $state('');
   let addOpen = $state(false);
-  let guideRemoveTarget = $state<CheckRule | null>(null);
+  let customGuideOpen = $state(false);
+  let guideRemoveTarget = $state<Guide | null>(null);
   // Every card mounts collapsed by default; only a rule just added this
   // session opens to reveal its editor. A reload drops this set.
   let justAdded = $state<Set<string>>(new Set());
@@ -181,6 +182,16 @@
     guideRemoveTarget = null;
     if (target) void guide.removeRule(target);
   }
+
+  async function handleCreateCustomGuide(
+    configuration: CreateGuidePatch['configuration'],
+  ): Promise<boolean> {
+    const created = await guide.createCustomGuide(configuration);
+    if (!created) return false;
+    justAdded = new Set(justAdded).add(`guide:${created.id}`);
+    customGuideOpen = false;
+    return true;
+  }
 </script>
 
 <div class="flex w-full flex-col gap-5">
@@ -220,12 +231,30 @@
     {/snippet}
   </PageToolbar>
 
+  {#if family === 'guide'}
+    <div class="flex items-center justify-between gap-3">
+      <p class="text-label text-muted-foreground">
+        Guides are delivered to agents as session context and a skill document; the agent applies
+        the guides that fit its current task.
+      </p>
+      <Button
+        variant="outline"
+        size="sm"
+        class="shrink-0"
+        onclick={() => (customGuideOpen = true)}
+      >
+        <Plus class="size-3.5" />
+        New guide
+      </Button>
+    </div>
+  {/if}
+
   {#if visibleGroups.length === 0}
     <div class="flex flex-col items-start gap-3 rounded-2xl border border-dashed border-border/70 bg-card/50 p-8">
       <p class="text-body font-medium text-foreground">No rules here yet</p>
       <p class="max-w-md text-label text-muted-foreground">
-        Add enforce rules to block or redact risky actions while the agent runs, guide rules to
-        deliver standards to agents as context and skill, or learn rules to extract project
+        Add enforce rules to block or redact risky actions while the agent runs, guides to
+        deliver standards to agents as context and skill, or learn rules to extract organization
         memory.
       </p>
       <Button variant="outline" size="sm" onclick={() => (addOpen = true)}>
@@ -246,7 +275,6 @@
               {#if entry.family === 'enforce'}
                 {@const def = guardrailRules.find((rule) => rule.rule === entry.key)}
                 {@const estate = def ? enforce.ruleState[def.rule] : undefined}
-                {@const ehits = def ? enforce.ruleHitCount(def.rule) : 0}
                 {@const modelStatus = def ? enforce.modelCoverage.byRule[def.rule] : undefined}
                 {@const ruleStatus = def
                   ? deriveRuleStatus({
@@ -344,21 +372,8 @@
                           <span class="truncate">{modelStatus.chipLabel}</span>
                         </span>
                       {/if}
-                      {#if estate.enabled && enforce.hitStats && !enforce.hitsError && ehits > 0}
-                        <span class="shrink-0">
-                          · {enforce.numberFormat.format(ehits)} {ehits === 1 ? 'match' : 'matches'}
-                        </span>
-                      {/if}
                     {/snippet}
                     {#snippet menu()}
-                      <DropdownMenu.Item
-                        class="cursor-pointer text-label"
-                        disabled={!enforce.hitStats || ehits === 0}
-                        onclick={() => enforce.openRuleHits(def.rule)}
-                      >
-                        View matches
-                      </DropdownMenu.Item>
-                      <DropdownMenu.Separator />
                       <DropdownMenu.Item
                         class="cursor-pointer text-label text-destructive"
                         onclick={() => enforce.requestRemove(def)}
@@ -483,10 +498,10 @@
                         class="cursor-pointer text-label text-destructive"
                         onclick={() => (guideRemoveTarget = rule)}
                       >
-                        Remove
+                        {rule.key === 'custom' ? 'Delete' : 'Remove'}
                       </DropdownMenu.Item>
                     {/snippet}
-                    <GuideRuleEditor
+                    <GuideEditor
                       {rule}
                       {editor}
                       saving={guide.savingRuleIds.has(rule.id)}
@@ -513,6 +528,12 @@
   applyingTemplate={enforce.applyingProfile}
 />
 
+<CustomGuideDialog
+  open={customGuideOpen}
+  onClose={() => (customGuideOpen = false)}
+  onCreate={handleCreateCustomGuide}
+/>
+
 <EnforceOverlays c={enforce} />
 
 <EnforceBulkDialog c={enforce} />
@@ -525,15 +546,22 @@
 >
   <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
-      <AlertDialog.Title>Remove “{guideRemoveTarget?.name}”?</AlertDialog.Title>
+      <AlertDialog.Title>
+        {guideRemoveTarget?.key === 'custom'
+          ? `Delete “${guideRemoveTarget.name}”?`
+          : `Remove “${guideRemoveTarget?.name}”?`}
+      </AlertDialog.Title>
       <AlertDialog.Description>
-        Its configuration will be reset to the shipped defaults and the rule will stop being
-        delivered to agents.
+        {guideRemoveTarget?.key === 'custom'
+          ? 'This custom guide will be deleted and stop being delivered to agents.'
+          : 'Its configuration will be reset to the shipped defaults and the guide will stop being delivered to agents.'}
       </AlertDialog.Description>
     </AlertDialog.Header>
     <AlertDialog.Footer>
       <AlertDialog.Cancel>Cancel</AlertDialog.Cancel>
-      <Button variant="destructive" onclick={confirmGuideRemove}>Remove</Button>
+      <Button variant="destructive" onclick={confirmGuideRemove}>
+        {guideRemoveTarget?.key === 'custom' ? 'Delete' : 'Remove'}
+      </Button>
     </AlertDialog.Footer>
   </AlertDialog.Content>
 </AlertDialog.Root>

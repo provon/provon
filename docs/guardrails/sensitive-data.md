@@ -164,5 +164,5 @@ const verdict = await provon.guard.decide({
 Block returns a `GuardVerdict` with `decision: 'deny'` and the rule on `evaluation.rule`, and stops
 the call; the match appears in the rule's hit stats and trace hits. In **Log** (or **Observe all rules**) the
 verdict is `allow` with `evaluation.wouldBlock` set. Request/token/cost limits are under
-**Settings → API keys → Limits**, not guardrails; see
+**Organization Settings → API keys → Limits**, not guardrails; see
 [testing and observability](./testing-and-observability.md).

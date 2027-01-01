@@ -1,17 +1,17 @@
 <script lang="ts">
   import { goto } from '$app/navigation';
   import { Segmented } from '$lib/components/ui/segmented';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
   import { familySwitchLabels } from '../provider-family';
 
   let {
-    projectSlug,
+    organizationSlug,
     family,
     chatModelCount = null,
     decisionModelCount = null,
     onFamilyChange,
   }: {
-    projectSlug: string;
+    organizationSlug: string;
     family: 'chat' | 'decision';
     /** Number of available models in each family's manifest. */
     chatModelCount?: number | null;
@@ -38,8 +38,8 @@
     }
     void goto(
       next === 'decision'
-        ? workspaceProjectRoutes.modelsDecision(projectSlug)
-        : workspaceProjectRoutes.models(projectSlug),
+        ? workspaceOrganizationRoutes.modelsDecision(organizationSlug)
+        : workspaceOrganizationRoutes.models(organizationSlug),
     );
   }
 </script>

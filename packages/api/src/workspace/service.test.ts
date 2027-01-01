@@ -14,6 +14,9 @@ function fakeApiKeysStore(create = vi.fn()): ProjectApiKeyStore {
     create,
     rename: vi.fn(),
     revoke: vi.fn(),
+    listDeviceAgentConnections: vi.fn(),
+    revokeAgentDevice: vi.fn(),
+    replaceDeviceAgentConnections: vi.fn(),
   };
 }
 
@@ -104,7 +107,9 @@ describe('WorkspaceSummaryService', () => {
       description: 'Initial workspace project',
     });
     expect(createApiKey).toHaveBeenCalledWith({
-      projectId: 'project_1',
+      organizationId: 'org_1',
+      scope: 'org',
+      projectId: null,
       createdByUserId: 'user_1',
       name: 'Default API key',
     });

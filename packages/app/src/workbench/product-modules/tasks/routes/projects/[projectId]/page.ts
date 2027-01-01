@@ -4,10 +4,9 @@ import type { Load } from '@sveltejs/kit';
 
 export const load = (async ({ parent, fetch, depends }) => {
   depends('provon:task-source-folders');
-  const { projectId, projectSlug, project } = (await parent()) as {
+  const { projectId, projectSlug } = (await parent()) as {
     projectId: string;
     projectSlug: string;
-    project: { name: string };
   };
   const client = new ApiClient({ fetch }).withProject(projectId);
 
@@ -34,7 +33,6 @@ export const load = (async ({ parent, fetch, depends }) => {
   return {
     projectId,
     projectSlug,
-    projectName: project.name,
     runners: runnersResult.runners,
     runnersError: runnersResult.error,
     sourceFolderBindings: sourceFoldersResult.sourceFolderBindings,

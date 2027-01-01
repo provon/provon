@@ -8,7 +8,7 @@
   import * as Empty from '$lib/components/ui/empty/index.js';
   import ChevronsUpDown from '@lucide/svelte/icons/chevrons-up-down';
   import Plus from '@lucide/svelte/icons/plus';
-  import GalleryVerticalEnd from '@lucide/svelte/icons/gallery-vertical-end';
+  import ProjectIcon from '$lib/components/workspace/ProjectIcon.svelte';
   import Search from '@lucide/svelte/icons/search';
   import Settings from '@lucide/svelte/icons/settings';
   import TriangleAlert from '@lucide/svelte/icons/triangle-alert';
@@ -16,8 +16,7 @@
   import { projectSettingsHref } from '../../../settings/settings-route';
   import { openSettings } from '../../../settings/settings-url';
   import { capacityGate } from '$lib/workspace/capacity-gate';
-  import { cn, identityTileClass } from '$lib/utils';
-  import CreateProjectDialog from './CreateProjectDialog.svelte';
+  import NewProjectDialog from './NewProjectDialog.svelte';
 
   let {
     projects,
@@ -41,17 +40,13 @@
     'workspace-project-trigger h-9 w-full justify-start gap-2.5 rounded-md border-0 px-3 text-body font-medium text-sidebar-foreground shadow-none hover:bg-sidebar-accent hover:text-sidebar-accent-foreground data-[state=open]:bg-sidebar-accent data-[state=open]:text-sidebar-accent-foreground';
   const contentClass = 'w-[--bits-dropdown-menu-anchor-width] min-w-56 overflow-hidden';
   const projectGate = $derived($capacityGate);
-  const projectBlocked = $derived(!projectGate.canCreateProject);
-  const createProjectLabel = $derived(
-    projectBlocked ? 'Upgrade to add a project' : 'Create project',
-  );
   const createProjectDescription = $derived(
-    projectGate.projectMessage
-      ?? projectGate.projectLimit != null
+    projectGate.projectMessage ??
+      (projectGate.projectLimit != null
         ? `${projectGate.projectCount ?? 0} of ${projectGate.projectLimit} projects`
         : activeOrganization
           ? `Add to ${activeOrganization.name}`
-          : 'Select an organization',
+          : 'Select an organization'),
   );
   const filteredProjects = $derived.by(() => {
     const query = projectQuery.trim().toLowerCase();
@@ -67,11 +62,7 @@
   });
 
   $effect(() => {
-    if (
-      createProjectIntentConsumed ||
-      projectBlocked ||
-      $page.url.searchParams.get('createProject') !== '1'
-    ) {
+    if (createProjectIntentConsumed || $page.url.searchParams.get('createProject') !== '1') {
       return;
     }
 
@@ -106,12 +97,6 @@
     projectMenuOpen = false;
     createProjectDialogOpen = true;
   }
-
-  function openProjectUpgrade(): void {
-    projectMenuOpen = false;
-    if (!projectGate.projectActionHref) return;
-    void goto(projectGate.projectActionHref);
-  }
 </script>
 
 <DropdownMenu.Root bind:open={projectMenuOpen}>
@@ -122,14 +107,10 @@
         variant="ghost"
         class={triggerClass}
       >
-        <span
-          class={cn(
-            'workspace-project-tile flex size-6 shrink-0 items-center justify-center rounded-full',
-            identityTileClass(activeProject?.id ?? activeProjectLabel),
-          )}
-        >
-          <GalleryVerticalEnd class="size-3" />
-        </span>
+        <ProjectIcon
+          seed={activeProject?.id ?? activeProjectLabel}
+          class="workspace-project-tile size-6"
+        />
         <span class="min-w-0 flex-1 truncate text-left leading-none">{activeProjectLabel}</span>
         <ChevronsUpDown class="workspace-project-chevron ml-auto size-3.5 shrink-0 text-muted-foreground" />
       </Button>
@@ -165,14 +146,7 @@
             onclick={() => chooseProject(project.id)}
             class={`min-h-8 cursor-pointer gap-3 rounded-md p-2 group ${project.id === activeProject?.id ? 'bg-sidebar-accent' : ''}`}
           >
-            <span
-              class={cn(
-                'flex size-5 shrink-0 items-center justify-center rounded-md',
-                identityTileClass(project.id),
-              )}
-            >
-              <GalleryVerticalEnd class="size-3" />
-            </span>
+            <ProjectIcon seed={project.id} />
             <span
               class="min-w-0 flex-1 truncate text-body leading-none"
               class:font-semibold={project.id === activeProject?.id}
@@ -209,14 +183,14 @@
 
     <DropdownMenu.Item
       class="min-h-8 cursor-pointer gap-3 rounded-md p-2"
-      onclick={projectBlocked ? openProjectUpgrade : handleCreateProjectIntent}
+      onclick={handleCreateProjectIntent}
     >
       <span class="flex size-5 shrink-0 items-center justify-center rounded-md border border-dashed border-border/80 bg-background transition-colors **:text-muted-foreground!">
         <Plus class="size-3.5" />
       </span>
       <span class="min-w-0 flex-1 leading-none">
         <span class="block truncate text-body font-medium text-muted-foreground">
-          {createProjectLabel}
+          New project
         </span>
         <span class="mt-1 block truncate text-micro text-muted-foreground">
           {createProjectDescription}
@@ -226,4 +200,4 @@
   </DropdownMenu.Content>
 </DropdownMenu.Root>
 
-<CreateProjectDialog bind:open={createProjectDialogOpen} onProjectCreated={(project) => chooseProject(project.id)} />
+<NewProjectDialog bind:open={createProjectDialogOpen} />

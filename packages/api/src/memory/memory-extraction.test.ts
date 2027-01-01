@@ -7,6 +7,13 @@ import { MemoryExtractionExecutor, MemoryModelUnavailableError } from './memory-
 import { MemoryService } from './memory-service.js';
 import type { MemoryRecord, MemoryStore } from '@provon/memory';
 
+const ORG = 'org_1';
+const PROJECT = 'p1';
+
+function projectOrganizations() {
+  return { resolveOrganizationId: vi.fn(async () => ORG) };
+}
+
 function fakeMemoryStore(): MemoryStore & { rows: MemoryRecord[] } {
   const rows: MemoryRecord[] = [];
   return {
@@ -67,6 +74,8 @@ describe('MemoryExtractionExecutor', () => {
   it('extracts, grounds, and persists an accepted candidate', async () => {
     const store = fakeMemoryStore();
     const service = new MemoryService(store);
+    const rules = ruleStore(canonicalPolicy());
+    const organizations = projectOrganizations();
     const extract = vi.fn(async () =>
       JSON.stringify({
         memories: [
@@ -79,21 +88,30 @@ describe('MemoryExtractionExecutor', () => {
       }),
     );
     const executor = new MemoryExtractionExecutor({
-      ruleStore: ruleStore(canonicalPolicy()),
+      ruleStore: rules,
       memoryService: service,
       evidence: {
         read: vi.fn(async () => evidence('I always use pnpm instead of npm and prefer Chinese.')),
       },
       model: { extract },
+      projectOrganizations: organizations,
       now: () => 123,
     });
 
-    const result = await executor.extractConversation('p1', 'c1');
+    const result = await executor.extractConversation(PROJECT, 'c1');
     expect(extract).toHaveBeenCalledTimes(1);
+    expect(extract.mock.calls[0]![0]).toMatchObject({ projectId: PROJECT });
+    expect(organizations.resolveOrganizationId).toHaveBeenCalledWith(PROJECT);
+    expect(rules.listRules).toHaveBeenCalledWith(ORG, { owner: LEARN_OWNER, enabled: true });
     expect(result.created).toBe(1);
     expect(result.published).toBe(1);
     expect(store.rows).toHaveLength(1);
     expect(store.rows[0]!.id).toMatch(/^mmem[0-9a-z]{13}$/);
+    expect(store.rows[0]).toMatchObject({
+      orgId: ORG,
+      projectId: PROJECT,
+      visibility: 'project',
+    });
   });
 
   it('publishes nothing when the model returns no matching memories', async () => {
@@ -103,8 +121,9 @@ describe('MemoryExtractionExecutor', () => {
       memoryService: new MemoryService(store),
       evidence: { read: vi.fn(async () => evidence('we wrote some code today and shipped it')) },
       model: { extract: vi.fn(async () => '{"memories":[]}') },
+      projectOrganizations: projectOrganizations(),
     });
-    const result = await executor.extractConversation('p1', 'c1');
+    const result = await executor.extractConversation(PROJECT, 'c1');
     expect(result.published).toBe(0);
     expect(result.skipped).toEqual([]);
     expect(store.rows).toHaveLength(0);
@@ -134,8 +153,9 @@ describe('MemoryExtractionExecutor', () => {
           }),
         ),
       },
+      projectOrganizations: projectOrganizations(),
     });
-    const result = await executor.extractConversation('p1', 'c1');
+    const result = await executor.extractConversation(PROJECT, 'c1');
     expect(result.published).toBe(0);
     expect(store.rows).toHaveLength(0);
   });
@@ -150,8 +170,9 @@ describe('MemoryExtractionExecutor', () => {
       memoryService: new MemoryService(fakeMemoryStore()),
       evidence: { read: vi.fn(async () => evidence('we wrote code and shipped a fix today')) },
       model: { extract },
+      projectOrganizations: projectOrganizations(),
     });
-    const failed = await executor.extractConversation('p1', 'c1', { trace });
+    const failed = await executor.extractConversation(PROJECT, 'c1', { trace });
     expect(extract.mock.calls[0]![0]).toMatchObject({ trace });
     expect(failed.skipped).toContain('model_error:memory');
 
@@ -164,8 +185,9 @@ describe('MemoryExtractionExecutor', () => {
       memoryService: new MemoryService(fakeMemoryStore()),
       evidence: { read: vi.fn(async () => evidence('we wrote code and shipped a fix today')) },
       model: { extract: successful },
+      projectOrganizations: projectOrganizations(),
     });
-    const result = await withSpans.extractConversation('p1', 'c1', { trace });
+    const result = await withSpans.extractConversation(PROJECT, 'c1', { trace });
     expect(result.modelSpans.map((span) => span.span_id)).toEqual(['extract-genai']);
   });
 
@@ -178,8 +200,9 @@ describe('MemoryExtractionExecutor', () => {
       memoryService: new MemoryService(fakeMemoryStore()),
       evidence: { read: vi.fn(async () => evidence('we wrote code and shipped a fix today')) },
       model: { extract },
+      projectOrganizations: projectOrganizations(),
     });
-    const result = await executor.extractConversation('p1', 'c1');
+    const result = await executor.extractConversation(PROJECT, 'c1');
     expect(result.skipped).toEqual(['model_not_configured']);
   });
 
@@ -196,8 +219,9 @@ describe('MemoryExtractionExecutor', () => {
       memoryService: new MemoryService(fakeMemoryStore()),
       evidence: { read: vi.fn() },
       model,
+      projectOrganizations: projectOrganizations(),
     });
-    const result = await executor.extractConversation('p1', 'c1');
+    const result = await executor.extractConversation(PROJECT, 'c1');
     expect(result.focusPoints).toBe(0);
     expect(model.extract).not.toHaveBeenCalled();
   });

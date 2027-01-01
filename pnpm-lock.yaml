@@ -29,15 +29,15 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:packages/auth
-      '@provon/checks':
-        specifier: workspace:*
-        version: link:packages/checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:packages/gateway
       '@provon/guardrails':
         specifier: workspace:*
         version: link:packages/guardrails
+      '@provon/guides':
+        specifier: workspace:*
+        version: link:packages/guides
       '@provon/inbox':
         specifier: workspace:*
         version: link:packages/inbox
@@ -327,9 +327,6 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../auth
-      '@provon/checks':
-        specifier: workspace:*
-        version: link:../checks
       '@provon/connectors':
         specifier: workspace:*
         version: link:../connectors
@@ -339,6 +336,9 @@ importers:
       '@provon/guardrails':
         specifier: workspace:*
         version: link:../guardrails
+      '@provon/guides':
+        specifier: workspace:*
+        version: link:../guides
       '@provon/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -406,15 +406,15 @@ importers:
       '@provon/auth':
         specifier: workspace:*
         version: link:../auth
-      '@provon/checks':
-        specifier: workspace:*
-        version: link:../checks
       '@provon/gateway':
         specifier: workspace:*
         version: link:../gateway
       '@provon/guardrails':
         specifier: workspace:*
         version: link:../guardrails
+      '@provon/guides':
+        specifier: workspace:*
+        version: link:../guides
       '@provon/inbox':
         specifier: workspace:*
         version: link:../inbox
@@ -568,22 +568,6 @@ importers:
         specifier: ^4.1.5
         version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@25.6.0)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@25.6.0)(typescript@6.0.3))(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
 
-  packages/checks:
-    dependencies:
-      '@provon/rules':
-        specifier: workspace:*
-        version: link:../rules
-      fnv1a-64:
-        specifier: ^0.1.2
-        version: 0.1.2
-    devDependencies:
-      typescript:
-        specifier: ^6.0.3
-        version: 6.0.3
-      vitest:
-        specifier: ^4.1.5
-        version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@25.6.0)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@25.6.0)(typescript@6.0.3))(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
-
   packages/connectors:
     devDependencies:
       '@types/node':
@@ -641,6 +625,22 @@ importers:
       '@provon/telemetry-schema':
         specifier: workspace:*
         version: link:../telemetry-schema
+    devDependencies:
+      typescript:
+        specifier: ^6.0.3
+        version: 6.0.3
+      vitest:
+        specifier: ^4.1.5
+        version: 4.1.5(@opentelemetry/api@1.9.1)(@types/node@25.6.0)(@vitest/coverage-v8@4.1.5)(msw@2.14.3(@types/node@25.6.0)(typescript@6.0.3))(vite@8.0.10(@types/node@25.6.0)(esbuild@0.28.2)(jiti@2.7.0)(tsx@4.21.0)(yaml@2.8.4))
+
+  packages/guides:
+    dependencies:
+      '@provon/rules':
+        specifier: workspace:*
+        version: link:../rules
+      fnv1a-64:
+        specifier: ^0.1.2
+        version: 0.1.2
     devDependencies:
       typescript:
         specifier: ^6.0.3

@@ -13,6 +13,14 @@ vi.mock('$app/navigation', () => ({
   replaceState: vi.fn(),
 }));
 vi.mock('$lib/api/browser-client', () => ({ apiClient: {} }));
+vi.mock('$lib/workspace/state', () => ({
+  activeOrganization: {
+    subscribe(run: (value: unknown) => void) {
+      run(undefined);
+      return () => {};
+    },
+  },
+}));
 
 describe('dashboard route permission rendering', () => {
   it.each([

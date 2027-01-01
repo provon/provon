@@ -1,5 +1,7 @@
+import type { TaskRunnerCheck, TaskRunnerView } from '@provon/tasks/tasks';
 import type {
   CreatedOrganizationInvitation,
+  ConnectedAgentDevice,
   MembershipRole,
   OrganizationSettings,
   UpdatedOrganization,
@@ -19,6 +21,96 @@ export function getOrganization(
   organizationId: string,
 ): Promise<OrganizationSettings | null> {
   return client.get(`/organizations/${encodePath(organizationId)}`, undefined, ROOT_SCOPE);
+}
+
+export function listOrganizationAgentDevices(
+  client: ApiClient,
+  organizationId: string,
+  signal: AbortSignal,
+): Promise<{ devices: ConnectedAgentDevice[] }> {
+  return client.get(`/organizations/${encodePath(organizationId)}/agent-devices`, undefined, {
+    ...ROOT_SCOPE,
+    signal,
+  });
+}
+
+export function revokeOrganizationAgentDevice(
+  client: ApiClient,
+  organizationId: string,
+  deviceId: string,
+): Promise<void> {
+  return client.delete(
+    `/organizations/${encodePath(organizationId)}/agent-devices/${encodePath(deviceId)}`,
+    ROOT_SCOPE,
+  );
+}
+
+export interface OrganizationAgentProviders {
+  disabledProviders: string[];
+  runners: TaskRunnerView[];
+}
+
+export function listOrganizationAgentProviders(
+  client: ApiClient,
+  organizationId: string,
+  signal: AbortSignal,
+): Promise<OrganizationAgentProviders> {
+  return client.get(`/organizations/${encodePath(organizationId)}/agent-providers`, undefined, {
+    ...ROOT_SCOPE,
+    signal,
+  });
+}
+
+export function setOrganizationAgentProviderEnabled(
+  client: ApiClient,
+  organizationId: string,
+  agent: string,
+  enabled: boolean,
+): Promise<void> {
+  return client.patch(
+    `/organizations/${encodePath(organizationId)}/agent-providers/${encodePath(agent)}`,
+    { enabled },
+    ROOT_SCOPE,
+  );
+}
+
+export function setOrganizationTaskRunnerAccepting(
+  client: ApiClient,
+  organizationId: string,
+  runnerId: string,
+  acceptingTasks: boolean,
+): Promise<void> {
+  return client.patch(
+    `/organizations/${encodePath(organizationId)}/runners/${encodePath(runnerId)}`,
+    { accepting_tasks: acceptingTasks },
+    ROOT_SCOPE,
+  );
+}
+
+export function updateOrganizationTaskRunnerLaunchProfile(
+  client: ApiClient,
+  organizationId: string,
+  runnerId: string,
+  input: { command: string | null; arguments_text: string },
+): Promise<void> {
+  return client.put(
+    `/organizations/${encodePath(organizationId)}/runners/${encodePath(runnerId)}/launch-profile`,
+    input,
+    ROOT_SCOPE,
+  );
+}
+
+export function createOrganizationTaskRunnerCheck(
+  client: ApiClient,
+  organizationId: string,
+  runnerId: string,
+): Promise<{ check: TaskRunnerCheck }> {
+  return client.post(
+    `/organizations/${encodePath(organizationId)}/runners/${encodePath(runnerId)}/checks`,
+    undefined,
+    undefined,
+    ROOT_SCOPE,
+  );
 }
 
 export function updateOrganization(

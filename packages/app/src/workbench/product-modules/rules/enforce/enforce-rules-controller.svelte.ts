@@ -3,9 +3,8 @@ import { toast } from 'svelte-sonner';
 import { apiClient } from '$lib/api/browser-client';
 import { patchRule, saveEnforceSettings } from '$lib/api/rules';
 import { normalizeAutoModelRef, type GatewayModelOption } from '$lib/gateway/provider-catalog';
-import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
 import type { GuardrailConfig, GuardrailRule } from '@provon/guardrails/types';
-import type { GuardrailStats } from '@provon/observability/guardrails/query-service';
 import {
   GUARDRAIL_PROFILE_SCHEMA,
   serializeGuardrailProfile,
@@ -36,12 +35,6 @@ import {
   type SemanticPolicyDraft,
 } from '../../guardrails/semantic-guardrail-params';
 import {
-  GUARDRAIL_HITS_RANGE,
-  loadGuardrailHits,
-  ruleHitsFilters as guardrailHitsFilters,
-} from '../../guardrails/guardrail-hits';
-import { openTraceExplorerList } from '$lib/observability/trace-explorer.svelte';
-import {
   createToolCallDenylistRuleDraft,
   isToolCallDenylistOperator,
   parseToolCallDenylistRuleDrafts,
@@ -57,12 +50,10 @@ import { cleanRuleSave, RULE_SAVED_FLASH_MS, type RuleSaveState } from '../rule-
  * The serialized page document the Guardrails surface boots from.
  */
 export interface EnforceRulesControllerData {
-  projectId: string;
-  projectSlug: string;
+  organizationId: string;
+  organizationSlug: string;
   settings: GuardrailConfig;
   rules: GuardrailRule[];
-  initialHitStats: GuardrailStats | null;
-  initialHitsError: string | null;
   modelOptions: GatewayModelOption[];
   modelSelectionLoaded: boolean;
 }
@@ -345,10 +336,6 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
   let applyingProfile = $state(false);
   let removeTarget = $state<RuleDef | null>(null);
 
-  // Complete-window telemetry aggregation; configuration never changes historical evidence.
-  let hitStats = $state<GuardrailStats | null>(untrack(() => data.initialHitStats));
-  let hitsError = $state<string | null>(untrack(() => data.initialHitsError));
-
   const guardrailsSubmitting = $derived(pendingSaves > 0 || applyingProfile);
 
   const filteredGuardrailGroups = $derived(
@@ -510,7 +497,7 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
   }
 
   function openModelSettings(): void {
-    openSettings(workspaceProjectRoutes.models(data.projectSlug));
+    openSettings(workspaceOrganizationRoutes.models(data.organizationSlug));
   }
 
   // Saves are serialized instead of dropped: several chip toggles in quick
@@ -522,7 +509,7 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     pendingSaves += 1;
     const run = saveQueue.then(async () => {
       try {
-        await saveEnforceSettings(apiClient.withProject(data.projectId), settings);
+        await saveEnforceSettings(apiClient.withOrganization(data.organizationId), settings);
       } catch (error) {
         toast.error(error instanceof Error ? error.message : 'Could not update guardrails');
       } finally {
@@ -551,7 +538,11 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     setRuleSaveState(ruleKey, 'saving');
     const run = saveQueue.then(async () => {
       try {
-        await patchRule(apiClient.withProject(data.projectId), guardrailPluginIds[ruleKey], patch);
+        await patchRule(
+          apiClient.withOrganization(data.organizationId),
+          guardrailPluginIds[ruleKey],
+          patch,
+        );
         captureConfirmed(ruleKey);
         flashRuleSaved(ruleKey);
       } catch (error) {
@@ -578,7 +569,7 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     }));
     pendingSaves += 1;
     const run = saveQueue.then(async () => {
-      const client = apiClient.withProject(data.projectId);
+      const client = apiClient.withOrganization(data.organizationId);
       await saveEnforceSettings(client, settings);
       for (const item of patches) {
         await patchRule(client, item.pluginId, item.patch);
@@ -598,7 +589,6 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     applyProfileToState(profile);
     try {
       await persistGuardrailsDocument();
-      void refreshHitStats();
     } finally {
       applyingProfile = false;
     }
@@ -728,18 +718,6 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
       : 'Limits matching requests';
   }
 
-  async function refreshHitStats(): Promise<void> {
-    try {
-      hitStats = await loadGuardrailHits({
-        client: apiClient.withProject(data.projectId),
-        range: GUARDRAIL_HITS_RANGE,
-      });
-      hitsError = null;
-    } catch (error) {
-      hitsError = error instanceof Error ? error.message : 'Could not load guardrail hits.';
-    }
-  }
-
   function buildGuardrailParams(rule: RuleDef): Record<string, unknown> {
     if (rule.rule === 'semantic') {
       return {
@@ -840,20 +818,6 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     return Boolean(state?.enabled) && String(state.params.words ?? '').trim().length === 0;
   }
 
-  function ruleHitCount(ruleId: GuardrailRuleId): number {
-    return (
-      hitStats?.rules.find((entry) => entry.pluginId === guardrailPluginIds[ruleId])?.hitCount ?? 0
-    );
-  }
-
-  function openRuleHits(ruleId: GuardrailRuleId): void {
-    if (!hitStats) return;
-    openTraceExplorerList(
-      data.projectId,
-      guardrailHitsFilters(guardrailPluginIds[ruleId], hitStats.range),
-    );
-  }
-
   function addToolCallDenylistRule(): void {
     toolCallDenylistRuleDrafts = [...toolCallDenylistRuleDrafts, createToolCallDenylistRuleDraft()];
   }
@@ -902,7 +866,7 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     const url = URL.createObjectURL(blob);
     const anchor = document.createElement('a');
     anchor.href = url;
-    anchor.download = `guardrails-${data.projectSlug}-${new Date().toISOString().slice(0, 10)}.json`;
+    anchor.download = `guardrails-${data.organizationSlug}-${new Date().toISOString().slice(0, 10)}.json`;
     anchor.click();
     URL.revokeObjectURL(url);
     toast.success('Guardrail profile exported');
@@ -919,8 +883,8 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
 
   return {
     // Static input / catalog values.
-    projectId: data.projectId,
-    projectSlug: data.projectSlug,
+    organizationId: data.organizationId,
+    organizationSlug: data.organizationSlug,
     modelOptions: data.modelOptions,
     numberFormat,
     groupedRules,
@@ -968,12 +932,6 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     },
     get bulkRunning() {
       return bulkRunning;
-    },
-    get hitStats() {
-      return hitStats;
-    },
-    get hitsError() {
-      return hitsError;
     },
     get guardrailsSubmitting() {
       return guardrailsSubmitting;
@@ -1032,10 +990,6 @@ export function createEnforceRulesController(data: EnforceRulesControllerData) {
     openImport,
     closeImport,
     openModelSettings,
-    // Hits.
-    refreshHitStats,
-    ruleHitCount,
-    openRuleHits,
     // Add / remove.
     addRule,
     requestRemove,

@@ -50,34 +50,30 @@ export function createGatewayProjectRuntimeResolver({
   now = Date.now,
 }: GatewayProjectRuntimeResolverOptions): GatewayProjectRuntimeResolver {
   return async ({ requestContext }) => {
-    const projectId = requestContext.projectId;
     const nowMs = now();
     const organizationId = requestContext.organizationId;
+    // Gateway configuration (settings, providers, models, rules) belongs to
+    // the organization; usage policies may still be restricted to a project.
     const [settings, targets, usagePolicies, guardrails] = await Promise.all([
       getCachedGatewaySettings(
         db,
-        { projectId },
+        { organizationId },
         {
           nowMs,
           ttlMs: settingsCacheTtlMs,
         },
       ),
-      listRuntimeSnapshotTargets({
-        keyStore,
-        organizationId,
-        projectId,
-      }),
+      listRuntimeSnapshotTargets({ keyStore, organizationId }),
       listRuntimeSnapshotUsagePolicies({
         usagePolicyStore,
         organizationId,
-        projectId,
+        ...(requestContext.projectId ? { projectId: requestContext.projectId } : {}),
         nowMs,
       }),
-      loadEnforceSettings(ruleStore, projectId),
+      loadEnforceSettings(ruleStore, organizationId),
     ]);
     return gatewayRuntimeSnapshotFromSettings({
       organizationId,
-      projectId,
       settings,
       providerRegistry,
       targets,
@@ -89,7 +85,6 @@ export function createGatewayProjectRuntimeResolver({
 
 function gatewayRuntimeSnapshotFromSettings(input: {
   organizationId: string;
-  projectId: string;
   settings: GatewaySettingsRecord<RawGatewaySettingsConfig> | null;
   providerRegistry?: GatewayProviderManifestRegistry;
   targets: readonly GatewayProviderKeyRuntimeTargetProjection[];
@@ -118,7 +113,6 @@ function gatewayRuntimeSnapshotFromSettings(input: {
   };
   return {
     organizationId: input.organizationId,
-    projectId: input.projectId,
     enabled: input.settings?.enabled ?? true,
     config,
     // The gateway-owned snapshot type only declares traceCapture; the API
@@ -134,24 +128,20 @@ function gatewayRuntimeSnapshotFromSettings(input: {
 async function listRuntimeSnapshotTargets(input: {
   keyStore: GatewayProviderKeyStore;
   organizationId: string;
-  projectId: string;
 }): Promise<GatewayProviderKeyRuntimeTargetProjection[]> {
-  const targets = await input.keyStore.listEnabled({
-    organizationId: input.organizationId,
-    projectId: input.projectId,
-  });
+  const targets = await input.keyStore.listEnabled({ organizationId: input.organizationId });
   return targets.map(toGatewayProviderKeyRuntimeTargetProjection);
 }
 
 async function listRuntimeSnapshotUsagePolicies(input: {
   usagePolicyStore: GatewayRuntimeUsagePolicyStore;
   organizationId: string;
-  projectId: string;
+  projectId?: string;
   nowMs: number;
 }): Promise<GatewayUsagePolicy[]> {
   return input.usagePolicyStore.listRuntimePolicies({
     organizationId: input.organizationId,
-    projectId: input.projectId,
+    ...(input.projectId ? { projectId: input.projectId } : {}),
     nowMs: input.nowMs,
   });
 }

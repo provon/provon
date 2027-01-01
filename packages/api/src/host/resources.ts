@@ -15,7 +15,7 @@ import {
   CookieSessionAuthResolver,
 } from '../auth/resolvers.js';
 import { createPlatformServices } from './platform-services.js';
-import { CheckService } from '../checks/check-service.js';
+import { GuidesService } from '../guide/guides-service.js';
 import type { PlatformServicesOptions } from './types.js';
 import type { CreateApiHostAssemblyOptions } from './options.js';
 import { createMcpManagementService } from '../mcp/management/service.js';
@@ -73,8 +73,8 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
   const projectOrganizations = requireProjectOrganizationResolver(
     analysisStores.systemWorkspaceCatalog,
   );
-  const checkService = analysisStores.checkRuleStore
-    ? new CheckService({ checkRuleStore: analysisStores.checkRuleStore })
+  const guidesService = analysisStores.guideStore
+    ? new GuidesService({ guideStore: analysisStores.guideStore })
     : undefined;
   const projectActivationStore = asProjectActivationStore(analysisStores.actorWorkspaceStore);
   const configuredAuthResolver = opts.adapters.createAuthResolver?.({
@@ -156,7 +156,7 @@ export function createApiHostResources(opts: CreateApiHostAssemblyOptions) {
     modelInvoker,
     analysisStores,
     platformStores,
-    checkService,
+    guidesService,
     workspaceReadModel,
     projectActivationStore,
     configuredAuthResolver,

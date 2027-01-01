@@ -17,26 +17,30 @@
     QueryWidgetDefinition,
   } from '@provon/observability/dashboards/definition';
   import {
-    dashboardWidgetColumnSpans,
-    dashboardWidgetRowSpans,
+    widgetColumnSpanOptions,
+    widgetRowSpanOptions,
   } from '@provon/observability/dashboards/layout';
+  import { maxAdditionalMetrics, maxDistributionGroups } from '@provon/observability/dashboards/constants';
   import {
     formatDashboardWidgetColumnSpan,
     formatDashboardWidgetRowSpan,
   } from './dashboard-layout';
   import {
     compatibleDisplayOptions,
+    additionalMetricOptions,
     dimensionOptionsForView,
     displayOptions,
     filterColumnValueType,
     filterColumnOptionsForView,
     filterOperatorsForColumn,
+    formatMetricLabel,
     metricIsAdditive,
     metricOptionsForView,
     setWidgetMetric,
     sortOptions,
     setWidgetDimension,
     setWidgetDisplay,
+    supportsAdditionalMetrics,
     timeBucketOptions,
     widgetDimension,
     widgetFilters,
@@ -100,17 +104,32 @@
   }
 
   const availableDisplayOptions = $derived(compatibleDisplayOptions(widget));
-  const metricOptionList = $derived(metricOptionsForView(widget.config.query.view));
+  const distribution = $derived(widget.config.presentation.display === 'distribution_trend');
+  const metricOptionList = $derived(metricOptionsForView(widget.config.query.view).filter(
+    (option) => !distribution || option.aggregationKind === 'additive',
+  ));
+  const extraMetricOptions = $derived(additionalMetricOptions(widget));
+  const extraMetrics: string[] = $derived(widget.config.query.additionalMetrics ?? []);
+  const bucket = $derived(widget.config.query.autoTimeBucket ? 'auto' : widget.config.query.timeBucket ?? 'day');
   const dimensionOptionList = $derived(dimensionOptionsForView(widget.config.query.view));
   const filterColumnOptionList = $derived(filterColumnOptionsForView(widget.config.query.view));
   const availableDimensionOptions = $derived(
     dimensionOptionList.filter((option) => {
+      if (distribution) return option.cardinality === 'low' || option.cardinality === 'medium';
       if (widget.config.query.shape === 'breakdown' && option.value === 'none') return false;
       if (widget.config.presentation.display === 'donut' && option.cardinality !== 'low') return false;
       return true;
     }),
   );
-  const additiveMetric = $derived(metricIsAdditive(widget.config.query.metric));
+  const additiveMetric = $derived([widget.config.query.metric, ...extraMetrics].every(metricIsAdditive));
+  const columnSpans = $derived(widgetColumnSpanOptions(widget.config.presentation.display));
+  const rowSpans = $derived(widgetRowSpanOptions(widget.config.presentation.display));
+  const distributionFields = [
+    { key: 'shareTitle', label: 'Share title', placeholder: 'Share' },
+    { key: 'trendTitle', label: 'Trend title', placeholder: 'Trend' },
+    { key: 'totalLabel', label: 'Donut center label', placeholder: 'Total' },
+    { key: 'remainderLabel', label: 'Remaining groups label', placeholder: 'Other' },
+  ] as const;
 </script>
 
 <div class="space-y-6">
@@ -172,6 +191,41 @@
       </div>
     {/if}
 
+    {#if distribution}
+      {#each distributionFields as { key, label, placeholder } (key)}
+        <div class={fieldClass}>
+          <label class={labelClass} for={key}>{label}</label>
+          <Input id={key} class={inputClass} {placeholder}
+            value={widget.config.presentation.distribution?.[key] ?? ''}
+            oninput={(event) => {
+              const labels = { ...widget.config.presentation.distribution };
+              const value = event.currentTarget.value;
+              if (value.trim()) labels[key] = value;
+              else delete labels[key];
+              widget.config.presentation.distribution = labels;
+            }} />
+        </div>
+      {/each}
+    {/if}
+
+    {#if widget.config.query.shape === 'timeseries'}
+      <div class={fieldClass}>
+        <label class={labelClass} for="timeZone">Time zone</label>
+        <Select.Root type="single" value={widget.config.presentation.timeZone ?? 'local'}
+          onValueChange={(value) => {
+            widget.config.presentation.timeZone = value === 'UTC' ? 'UTC' : undefined;
+          }}>
+          <Select.Trigger id="timeZone" class={controlClass}>
+            {widget.config.presentation.timeZone ?? 'Local time'}
+          </Select.Trigger>
+          <Select.Content>
+            <Select.Item value="local">Local time</Select.Item>
+            <Select.Item value="UTC">UTC</Select.Item>
+          </Select.Content>
+        </Select.Root>
+      </div>
+    {/if}
+
     {#if widget.config.presentation.display === 'radial'}
       <div class={fieldClass}>
         <label class={labelClass} for="goalTarget">Goal target</label>
@@ -200,7 +254,7 @@
             {formatDashboardWidgetColumnSpan(widget.layout.columnSpan)}
           </Select.Trigger>
           <Select.Content>
-            {#each dashboardWidgetColumnSpans as columnSpan}
+            {#each columnSpans as columnSpan}
               <Select.Item value={String(columnSpan)}>
                 {formatDashboardWidgetColumnSpan(columnSpan)}
               </Select.Item>
@@ -222,7 +276,7 @@
             {formatDashboardWidgetRowSpan(widget.layout.rowSpan)}
           </Select.Trigger>
           <Select.Content>
-            {#each dashboardWidgetRowSpans as rowSpan}
+            {#each rowSpans as rowSpan}
               <Select.Item value={String(rowSpan)}>
                 {formatDashboardWidgetRowSpan(rowSpan)}
               </Select.Item>
@@ -265,6 +319,31 @@
       </Select.Root>
     </div>
 
+    {#if supportsAdditionalMetrics(widget) && extraMetricOptions.length}
+      <div class={fieldClass}>
+        <label class={labelClass} for="additionalMetrics">Additional metrics</label>
+        <Select.Root
+          type="multiple"
+          value={extraMetrics}
+          onValueChange={(value) => {
+            widget.config.query.additionalMetrics = value.length ? value : undefined;
+          }}
+        >
+          <Select.Trigger id="additionalMetrics" class={controlClass}>
+            <span class="truncate">{extraMetrics.map(formatMetricLabel).join(', ') || 'None'}</span>
+          </Select.Trigger>
+          <Select.Content>
+            {#each extraMetricOptions as option (option.value)}
+              <Select.Item value={option.value}
+                disabled={extraMetrics.length >= maxAdditionalMetrics && !extraMetrics.includes(option.value)}>
+                {option.label}
+              </Select.Item>
+            {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+    {/if}
+
     {#if widget.config.query.shape !== 'single'}
       <div class={fieldClass}>
         <label class={labelClass} for="dimension">Primary dimension</label>
@@ -284,7 +363,7 @@
         </Select.Root>
       </div>
 
-      {#if widget.config.presentation.display !== 'donut'}
+      {#if widget.config.presentation.display !== 'donut' && !distribution}
         <div class={fieldClass}>
           <label class={labelClass} for="dimension2">Secondary dimension</label>
           <Select.Root
@@ -310,18 +389,36 @@
         <label class={labelClass} for="timeBucket">Time bucket</label>
         <Select.Root
           type="single"
-          value={widget.config.query.timeBucket ?? 'day'}
+          value={bucket}
           onValueChange={(value) => {
-            widget.config.query.timeBucket = value as NonNullable<QueryWidgetDefinition['config']['query']['timeBucket']>;
+            widget.config.query.autoTimeBucket = value === 'auto' ? true : undefined;
+            widget.config.query.timeBucket = value === 'auto' ? undefined :
+              value as NonNullable<QueryWidgetDefinition['config']['query']['timeBucket']>;
           }}
         >
           <Select.Trigger id="timeBucket" class={controlClass}>
-            {timeBucketOptions.find((option) => option.value === (widget.config.query.timeBucket ?? 'day'))?.label ?? 'Daily'}
+            {bucket === 'auto' ? 'Automatic' : timeBucketOptions.find((option) => option.value === bucket)?.label ?? 'Daily'}
           </Select.Trigger>
           <Select.Content>
+            <Select.Item value="auto">Automatic</Select.Item>
             {#each timeBucketOptions as option}
               <Select.Item value={option.value}>{option.label}</Select.Item>
             {/each}
+          </Select.Content>
+        </Select.Root>
+      </div>
+      <div class={fieldClass}>
+        <label class={labelClass} for="timeBasis">Time basis</label>
+        <Select.Root type="single" value={widget.config.query.timeBasis ?? 'default'}
+          onValueChange={(value) => {
+            widget.config.query.timeBasis = value === 'span_start' ? 'span_start' : undefined;
+          }}>
+          <Select.Trigger id="timeBasis" class={controlClass}>
+            {widget.config.query.timeBasis === 'span_start' ? 'Span start' : 'Default'}
+          </Select.Trigger>
+          <Select.Content>
+            <Select.Item value="default">Default</Select.Item>
+            <Select.Item value="span_start">Span start</Select.Item>
           </Select.Content>
         </Select.Root>
       </div>
@@ -333,22 +430,23 @@
 
     <div class="grid grid-cols-3 gap-2">
       <div class={fieldClass}>
-        <label class={labelClass} for="limit">Limit</label>
+        <label class={labelClass} for="limit">{distribution ? 'Top groups' : 'Limit'}</label>
         <Input
           id="limit"
           type="number"
           min="1"
-          max="1000"
+          max={distribution ? maxDistributionGroups : 1000}
           value={widget.config.query.limit ?? ''}
           oninput={(event) => {
             const value = Number((event.currentTarget as HTMLInputElement).value);
             widget.config.query.limit = Number.isFinite(value) && value > 0 ? value : undefined;
           }}
-          placeholder="Default"
+          placeholder={distribution ? String(maxDistributionGroups) : 'Default'}
           class={inputClass}
         />
       </div>
 
+      {#if !distribution}
       <div class={fieldClass}>
         <label class={labelClass} for="sort">Sort by</label>
         <Select.Root
@@ -393,6 +491,7 @@
           </Select.Content>
         </Select.Root>
       </div>
+      {/if}
     </div>
   </section>
 

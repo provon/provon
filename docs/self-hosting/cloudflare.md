@@ -54,17 +54,17 @@ flowchart TB
 
 ## Deployments and backing resources
 
-| Deployment          | Config template                             | Responsibility                                                  |
-| ------------------- | ------------------------------------------- | --------------------------------------------------------------- |
-| Workbench Pages     | `workbench/wrangler.example.toml`           | SvelteKit UI on Pages                                           |
-| API Worker          | `wrangler.api.example.toml`                 | Identity, sessions, control API, telemetry reads, check context |
-| Gateway Worker      | `wrangler.gateway.example.toml`             | Model routing, policy, guardrails, usage/target state           |
-| MCP Worker          | `wrangler.mcp.example.toml`                 | Streamable-HTTP MCP ingress and hosted tool state               |
-| OTLP Worker         | `wrangler.otel.example.toml`                | OTLP auth, validation, staging, queueing                        |
-| Telemetry Pipeline  | `wrangler.telemetry-pipeline.example.toml`  | Ingest, gateway-telemetry, summary consumers                    |
-| Maintenance Worker  | `wrangler.maintenance.example.toml`         | Cron retention, metadata maintenance, usage tasks               |
-| Warehouse Worker    | `wrangler.telemetry-warehouse.example.toml` | Deterministic shard routing for telemetry writes                |
-| Warehouse Container | `Dockerfile.telemetry-warehouse`            | Iceberg append, snapshot replacement, retention                 |
+| Deployment          | Config template                             | Responsibility                                                   |
+| ------------------- | ------------------------------------------- | ---------------------------------------------------------------- |
+| Workbench Pages     | `workbench/wrangler.example.toml`           | SvelteKit UI on Pages                                            |
+| API Worker          | `wrangler.api.example.toml`                 | Identity, sessions, control API, telemetry reads, guides context |
+| Gateway Worker      | `wrangler.gateway.example.toml`             | Model routing, policy, guardrails, usage/target state            |
+| MCP Worker          | `wrangler.mcp.example.toml`                 | Streamable-HTTP MCP ingress and hosted tool state                |
+| OTLP Worker         | `wrangler.otel.example.toml`                | OTLP auth, validation, staging, queueing                         |
+| Telemetry Pipeline  | `wrangler.telemetry-pipeline.example.toml`  | Ingest, gateway-telemetry, summary consumers                     |
+| Maintenance Worker  | `wrangler.maintenance.example.toml`         | Cron retention, metadata maintenance, usage tasks                |
+| Warehouse Worker    | `wrangler.telemetry-warehouse.example.toml` | Deterministic shard routing for telemetry writes                 |
+| Warehouse Container | `Dockerfile.telemetry-warehouse`            | Iceberg append, snapshot replacement, retention                  |
 
 Templates use `provon-demo-*` names for the public demo profile. Rename them for your account
 and keep demo/staging coordinates isolated; never reuse production resource IDs in demo configs.
@@ -198,7 +198,7 @@ Worker-specific notes:
 
 - **API:** both D1s and blob bucket; Basin SQL coordinates; warehouse executor,
   `GatewayRuntimeEntrypoint`, and `McpRuntimeEntrypoint` bindings; Workbench origins, cookie
-  policy, and the two rate-limiter bindings. The API renders check context from project rules
+  policy, and the two rate-limiter bindings. The API renders guides context from organization rules
   without calling a model.
 - **Gateway:** meta D1, cache KV, blob bucket, gateway-telemetry producer; preserve
   `GatewayUsageStateDurableObject` and `GatewayTargetStateDurableObject` migrations. API and
@@ -323,7 +323,7 @@ Request-facing workers return JSON health; pipeline and maintenance return plain
     Open the Workbench and sign in.
   </Step>
   <Step title="Create a key">
-    Create a project API key through the API.
+    Create an organization API key (or a project-scoped key) through the API.
   </Step>
   <Step title="Send OTLP">
     POST traces to the OTLP origin and wait for queryability through the API.

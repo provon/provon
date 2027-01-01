@@ -16,7 +16,6 @@ const baseConfig: Config = {
   apiOrigin: 'https://api.provon.dev',
   apiKey: '',
   apiKeyEnv: 'PROVON_API_KEY',
-  projectId: '',
   mode: 'protect',
   guardEnabled: true,
   traceEnabled: true,

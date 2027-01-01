@@ -93,32 +93,32 @@ describe('generated plugin status', () => {
     const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-pi-status-'));
     dirs.push(projectDir);
     installPiHooks(
-      { projectDir, projectId: 'p', apiKey: 'k', apiUrl: 'https://api.example.test' },
+      { projectDir, organizationId: 'org-p', apiKey: 'k', apiUrl: 'https://api.example.test' },
       'guard',
     );
     installPiHooks(
-      { projectDir, projectId: 'p', apiKey: 'k', apiUrl: 'https://api.example.test' },
+      { projectDir, organizationId: 'org-p', apiKey: 'k', apiUrl: 'https://api.example.test' },
       'trace',
     );
 
     const pi = hookInstallationStatuses(projectDir).find((entry) => entry.target === 'pi');
     expect(pi?.guard.installed).toBe(true);
     expect(pi?.trace.installed).toBe(true);
-    expect(pi?.binding).toEqual({ projectId: 'p', apiUrl: 'https://api.example.test' });
+    expect(pi?.binding).toEqual({ orgId: 'org-p', apiUrl: 'https://api.example.test' });
   });
 
   it('reports the project actually baked into shared JSON hook configs', () => {
     const projectDir = mkdtempSync(path.join(tmpdir(), 'provon-claude-status-'));
     dirs.push(projectDir);
     installClaudeHooks(
-      { projectDir, projectId: 'project_a', apiKey: 'secret', apiUrl: 'https://api.example.test' },
+      { projectDir, organizationId: 'org-a', apiKey: 'secret', apiUrl: 'https://api.example.test' },
       'guard',
     );
 
     const claude = hookInstallationStatuses(projectDir).find((entry) => entry.target === 'claude');
     expect(claude?.guard.installed).toBe(true);
     expect(claude?.binding).toEqual({
-      projectId: 'project_a',
+      orgId: 'org-a',
       apiUrl: 'https://api.example.test',
     });
     expect(JSON.stringify(claude?.binding)).not.toContain('secret');
@@ -170,7 +170,7 @@ describe('additional host installation status', () => {
     dirs.push(projectDir);
     const opts = {
       projectDir,
-      projectId: 'project_n',
+      organizationId: 'org-n',
       apiKey: 'secret',
       apiUrl: 'https://api.example.test',
     };
@@ -191,9 +191,9 @@ describe('additional host installation status', () => {
     expect(byTarget.get('antigravity')?.trace.installed).toBe(true);
     expect(byTarget.get('copilot')?.guard.installed).toBe(true);
     expect(byTarget.get('omp')?.trace.installed).toBe(true);
-    for (const target of ['qwen', 'droid', 'qoder', 'antigravity', 'copilot', 'omp']) {
+    for (const target of ['qwen', 'droid', 'qoder', 'antigravity', 'copilot', 'omp'] as const) {
       expect(byTarget.get(target)?.binding).toEqual({
-        projectId: 'project_n',
+        orgId: 'org-n',
         apiUrl: 'https://api.example.test',
       });
     }
@@ -210,7 +210,7 @@ describe('additional host installation status', () => {
     process.env.KIMI_CODE_HOME = kimiHome;
     try {
       const opts = {
-        projectId: 'project_f',
+        organizationId: 'org-f',
         apiKey: 'secret',
         apiUrl: 'https://api.example.test',
       };
@@ -240,7 +240,7 @@ describe('additional host installation status', () => {
       expect(byTarget.get('minimax')?.trace.installed).toBe(true);
       for (const target of ['hermes', 'kimi', 'zcode', 'minimax']) {
         expect(byTarget.get(target)?.binding).toEqual({
-          projectId: 'project_f',
+          orgId: 'org-f',
           apiUrl: 'https://api.example.test',
         });
       }
@@ -263,7 +263,7 @@ describe('additional host installation status', () => {
     process.env.WORKBUDDY_CONFIG_DIR = workbuddyHome;
     try {
       const opts = {
-        projectId: 'project_tw',
+        organizationId: 'org-tw',
         apiKey: 'secret',
         apiUrl: 'https://api.example.test',
       };
@@ -274,9 +274,9 @@ describe('additional host installation status', () => {
       );
       expect(byTarget.get('trae')?.guard.installed).toBe(true);
       expect(byTarget.get('workbuddy')?.trace.installed).toBe(true);
-      for (const target of ['trae', 'workbuddy']) {
+      for (const target of ['trae', 'workbuddy'] as const) {
         expect(byTarget.get(target)?.binding).toEqual({
-          projectId: 'project_tw',
+          orgId: 'org-tw',
           apiUrl: 'https://api.example.test',
         });
       }
@@ -301,7 +301,12 @@ describe('additional host installation status', () => {
     try {
       mkdirSync(path.join(home, '.codex'), { recursive: true });
       installQwenHooks(
-        { projectDir, projectId: 'project_order', apiKey: 'k', apiUrl: 'https://api.example.test' },
+        {
+          projectDir,
+          organizationId: 'org-order',
+          apiKey: 'k',
+          apiUrl: 'https://api.example.test',
+        },
         'trace',
       );
       mkdirSync(path.join(projectDir, '.claude'), { recursive: true });

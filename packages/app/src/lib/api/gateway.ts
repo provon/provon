@@ -24,16 +24,8 @@ import type { GuardrailAction } from '@provon/guardrails/types';
 import type {
   GatewayIntegrationConfig,
   GatewaySettingsRecord,
-  GatewaySystemTopology,
 } from '@provon/api/workbench/api-types';
 import type { ApiClient } from './client';
-
-export function getGatewaySystemTopology(
-  client: ApiClient,
-  signal?: AbortSignal,
-): Promise<GatewaySystemTopology> {
-  return client.get<GatewaySystemTopology>('/gateway/system-topology', undefined, { signal });
-}
 
 export function getGatewayCapabilityMatrix(
   client: ApiClient,
@@ -76,7 +68,7 @@ export function listGatewayProviderKeys(
 
 export function createGatewayProviderKey(
   client: ApiClient,
-  input: Omit<CreateGatewayProviderKeyInput, 'organizationId' | 'projectId'>,
+  input: Omit<CreateGatewayProviderKeyInput, 'organizationId'>,
 ): Promise<{ key: GatewayProviderKeyManagementRecord }> {
   return client.post<{ key: GatewayProviderKeyManagementRecord }>(
     input.providerKind === 'custom' ? '/gateway/providers' : '/gateway/provider-keys',
@@ -86,7 +78,7 @@ export function createGatewayProviderKey(
 
 export function testGatewayProviderConnection(
   client: ApiClient,
-  input: Omit<CreateGatewayProviderKeyInput, 'organizationId' | 'projectId'> & { model: string },
+  input: Omit<CreateGatewayProviderKeyInput, 'organizationId'> & { model: string },
 ): Promise<{
   ok: boolean;
   status: number;
@@ -130,7 +122,7 @@ export function probeGatewayProviderHealth(
 export function updateGatewayProviderKey(
   client: ApiClient,
   keyId: string,
-  input: Omit<UpdateGatewayProviderKeyInput, 'organizationId' | 'projectId' | 'keyId'>,
+  input: Omit<UpdateGatewayProviderKeyInput, 'organizationId' | 'keyId'>,
 ): Promise<{ key: GatewayProviderKeyManagementRecord }> {
   return client.patch<{ key: GatewayProviderKeyManagementRecord }>(
     `/gateway/provider-keys/${encodeURIComponent(keyId)}`,
@@ -179,7 +171,7 @@ export function enableDiscoveredGatewayModels(
 export function upsertGatewayProviderKeyModelBinding(
   client: ApiClient,
   keyId: string,
-  input: Omit<UpsertGatewayProviderKeyModelBindingInput, 'organizationId' | 'projectId' | 'keyId'>,
+  input: Omit<UpsertGatewayProviderKeyModelBindingInput, 'organizationId' | 'keyId'>,
 ): Promise<{ binding: GatewayProviderKeyModelBindingRecord }> {
   return client.post<{ binding: GatewayProviderKeyModelBindingRecord }>(
     `/gateway/provider-keys/${encodeURIComponent(keyId)}/capabilities`,

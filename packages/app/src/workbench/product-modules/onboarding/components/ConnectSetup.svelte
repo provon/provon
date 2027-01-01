@@ -16,6 +16,7 @@
 
   let {
     projectId,
+    organizationId,
     gatewayBaseUrl,
     apiBaseUrl,
     apiKey = null,
@@ -23,6 +24,7 @@
     onApiKeyCreated,
   } = $props<{
     projectId: string;
+    organizationId: string;
     gatewayBaseUrl: string;
     apiBaseUrl: string;
     apiKey?: string | null;
@@ -167,7 +169,7 @@
 
 <div class="connect-setup">
   {#if desktopAgentManager}
-    <DesktopConnectSetup {projectId} manager={desktopAgentManager} />
+    <DesktopConnectSetup {organizationId} manager={desktopAgentManager} />
 
     <details class="group terminal-setup">
       <summary

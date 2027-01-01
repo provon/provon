@@ -64,7 +64,7 @@ describe('buildModelInventory', () => {
           id: 'custom_price',
           modelId: 'gpt-4.1',
           providerId: 'openai',
-          source: 'project_custom',
+          source: 'org_custom',
         }),
       ],
       providerKeys: [],
@@ -309,7 +309,7 @@ describe('buildModelInventory', () => {
           id: 'custom_price',
           modelId: 'gpt-4.1',
           providerId: 'openai',
-          source: 'project_custom',
+          source: 'org_custom',
           prices: { input: 0.000003, output: 0.000006 },
         }),
       ],
@@ -457,7 +457,6 @@ function providerKey(input: {
   return {
     id: keyId,
     organizationId: 'org_1',
-    projectId: 'project_1',
     provider: input.provider,
     driverId: input.driverId ?? input.provider,
     providerKind: input.providerKind ?? 'preset',
@@ -480,7 +479,6 @@ function providerKey(input: {
       {
         id: `credential_${keyId}`,
         organizationId: 'org_1',
-        projectId: 'project_1',
         keyId,
         label: null,
         enabled: true,
@@ -495,7 +493,6 @@ function providerKey(input: {
     modelBindings: (input.bindings ?? []).map((binding, index) => ({
       id: `binding_${keyId}_${index}`,
       organizationId: 'org_1',
-      projectId: 'project_1',
       keyId,
       gatewayModelId: binding.gatewayModelId,
       normalizedGatewayModelId: binding.gatewayModelId.toLowerCase(),
@@ -564,7 +561,7 @@ describe('buildPriceIndex', () => {
       id: 'ovr',
       modelId: 'gpt-x',
       catalogId: 'openai/gpt-x',
-      source: 'project_override',
+      source: 'org_override',
     });
     const index = buildPriceIndex([def, override]);
     expect(index.get('openai/gpt-x')?.id).toBe('ovr');

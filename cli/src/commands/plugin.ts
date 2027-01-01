@@ -65,7 +65,7 @@ export function registerPluginCommands(program: Command, runtime: CliRuntime): v
             profile: options.dshProfile,
             apiKey: options.apiKey ?? resolved.apiKey,
             apiOrigin: options.apiOrigin ?? resolved.apiUrl,
-            projectId: resolved.projectId || undefined,
+            organizationId: resolved.organizationId,
             mode: options.mode,
             guardFailMode: options.failMode,
             memoryMode: options.memoryMode,

@@ -37,6 +37,9 @@ export interface RuleStore {
     options?: { expectedRevision?: number },
   ): Promise<StoredRule | null>;
 
+  /** Deletes a stored rule by id. Returns false when no row matched. */
+  deleteRule(projectId: string, ruleId: string): Promise<boolean>;
+
   listFamilySettings(projectId: string): Promise<Record<string, RuleFamilySettings>>;
   getFamilySettings(projectId: string, owner: string): Promise<RuleFamilySettings | null>;
   putFamilySettings(

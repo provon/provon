@@ -18,11 +18,11 @@ export interface EnforceSettings {
  */
 export async function loadEnforceSettings(
   ruleStore: RuleStore,
-  projectId: string,
+  orgId: string,
 ): Promise<EnforceSettings> {
   const [storedRules, familySettings] = await Promise.all([
-    ruleStore.listRules(projectId, { owner: ENFORCE_OWNER }),
-    ruleStore.getFamilySettings(projectId, ENFORCE_OWNER),
+    ruleStore.listRules(orgId, { owner: ENFORCE_OWNER }),
+    ruleStore.getFamilySettings(orgId, ENFORCE_OWNER),
   ]);
   const config = familySettings
     ? familySettingsToGuardrailConfig(familySettings)

@@ -11,6 +11,8 @@ import {
 } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
 import type { ApiKeyCapability } from '@provon/auth/credentials/api-key-capabilities';
+import type { ApiKeyScope } from '@provon/auth/credentials/api-key';
+import type { DeviceAgentConnections } from '@provon/auth/credentials/project-api-key-store';
 import type {
   WidgetDefinition,
   WidgetLayoutDefinition,
@@ -210,7 +212,12 @@ export const apiKeys = sqliteTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    projectId: text('project_id').notNull(),
+    scope: text('scope').$type<ApiKeyScope>().notNull().default('org'),
+    /** Set only for `scope = 'project'` keys; null for organization-wide keys. */
+    projectId: text('project_id').references(() => projects.id, {
+      onDelete: 'cascade',
+      onUpdate: 'cascade',
+    }),
     capabilities: text('capabilities', { mode: 'json' }).$type<ApiKeyCapability[]>().notNull(),
     hashedSecretKey: text('hashed_secret_key').notNull().unique(),
     displaySecretKey: text('display_secret_key').notNull(),
@@ -222,20 +229,17 @@ export const apiKeys = sqliteTable(
     createdAt: integer('created_at').notNull(),
     lastUsedAt: integer('last_used_at'),
     revokedAt: integer('revoked_at'),
+    deviceAgentConnections: text('device_agent_connections', {
+      mode: 'json',
+    }).$type<DeviceAgentConnections>(),
   },
   (table) => ({
     orgIdx: index('idx_api_keys_org').on(table.orgId),
     projectIdx: index('idx_api_keys_project').on(table.projectId),
-    projectOrgFk: foreignKey({
-      columns: [table.projectId, table.orgId],
-      foreignColumns: [projects.id, projects.orgId],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
-    idProjectOrgUnique: unique('api_keys_id_project_org_unique').on(
-      table.id,
-      table.projectId,
-      table.orgId,
+    idOrgUnique: unique('api_keys_id_org_unique').on(table.id, table.orgId),
+    scopeShapeCheck: check(
+      'api_keys_scope_shape_check',
+      sql`(${table.scope} = 'org' AND ${table.projectId} IS NULL) OR (${table.scope} = 'project' AND ${table.projectId} IS NOT NULL)`,
     ),
   }),
 );

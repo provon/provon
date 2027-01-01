@@ -1,9 +1,9 @@
 import type {
+  CreatedWorkspaceProject,
   MembershipRole,
   ProjectSettings,
   ProjectSetupStatus,
   UpdatedProject,
-  WorkspaceProject,
 } from '@provon/api/workbench/api-types';
 import { encodePath, ROOT_SCOPE, type ApiClient } from './client';
 
@@ -14,8 +14,13 @@ import { encodePath, ROOT_SCOPE, type ApiClient } from './client';
  */
 export function createProject(
   client: ApiClient,
-  input: { organizationId: string; name: string; description?: string },
-): Promise<WorkspaceProject> {
+  input: {
+    organizationId: string;
+    name: string;
+    description?: string;
+    createDefaultApiKey?: boolean;
+  },
+): Promise<CreatedWorkspaceProject> {
   return client.post('/projects', input, undefined, ROOT_SCOPE);
 }
 

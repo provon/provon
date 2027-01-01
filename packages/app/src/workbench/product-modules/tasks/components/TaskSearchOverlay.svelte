@@ -4,11 +4,12 @@
   import X from '@lucide/svelte/icons/x';
   import type { AgentTaskView } from '@provon/tasks/tasks';
   import * as Dialog from '$lib/components/ui/dialog';
+  import { Spinner } from '$lib/components/ui/spinner';
   import { cn } from '$lib/utils';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import TaskAgentIcon from './TaskAgentIcon.svelte';
   import {
-    agentTaskStatusLabel,
+    agentTaskDisplayStatus,
     formatTaskListAge,
     formatTaskListTime,
     isAgentTaskCanceling,
@@ -17,14 +18,24 @@
 
   let {
     tasks,
+    results = null,
+    loading = false,
+    error = null,
     projectSlug,
     activeTaskId = null,
+    onSearch,
     onNavigate,
     onClose,
   }: {
+    /** Tasks already loaded in the sidebar; shown while the query is empty. */
     tasks: readonly AgentTaskView[];
+    /** Server search matches for the current query; null until a search runs. */
+    results?: readonly AgentTaskView[] | null;
+    loading?: boolean;
+    error?: string | null;
     projectSlug: string;
     activeTaskId?: string | null;
+    onSearch: (query: string) => void;
     onNavigate?: () => void;
     onClose: () => void;
   } = $props();
@@ -33,11 +44,11 @@
   let activeIndex = $state(0);
   let searchInputEl = $state<HTMLInputElement | null>(null);
 
-  const normalizedQuery = $derived(searchQuery.trim().toLowerCase());
-  const searching = $derived(normalizedQuery.length > 0);
+  const trimmedQuery = $derived(searchQuery.trim());
+  const searching = $derived(trimmedQuery.length > 0);
   const visibleTasks = $derived.by(() => {
-    if (!normalizedQuery) return tasks;
-    return tasks.filter((task) => task.prompt.toLowerCase().includes(normalizedQuery));
+    if (!searching) return tasks;
+    return results ?? [];
   });
   const activeIndexClamped = $derived(
     visibleTasks.length === 0 ? 0 : Math.min(activeIndex, visibleTasks.length - 1),
@@ -54,6 +65,14 @@
   function handleInput(event: Event & { currentTarget: HTMLInputElement }): void {
     searchQuery = event.currentTarget.value;
     activeIndex = 0;
+    onSearch(searchQuery);
+  }
+
+  function clearSearch(): void {
+    searchQuery = '';
+    activeIndex = 0;
+    onSearch('');
+    searchInputEl?.focus();
   }
 
   function selectTask(task: AgentTaskView): void {
@@ -91,8 +110,7 @@
   }
 
   function taskStatusLabel(task: AgentTaskView): string {
-    if (isAgentTaskCanceling(task)) return 'Cancellation requested';
-    return agentTaskStatusLabel(task.stage);
+    return agentTaskDisplayStatus(task).label;
   }
 </script>
 
@@ -109,7 +127,7 @@
   >
     <Dialog.Title class="sr-only">Search tasks</Dialog.Title>
     <Dialog.Description class="sr-only">
-      Search this project's tasks by prompt and open one.
+      Search this project's tasks by prompt, comment, or answer and open one.
     </Dialog.Description>
 
     <header class="flex shrink-0 items-center gap-2 px-4 pt-4 pb-3">
@@ -121,7 +139,7 @@
           oninput={handleInput}
           onkeydown={handleKeydown}
           type="text"
-          placeholder="Search tasks…"
+          placeholder="Search tasks, comments, and answers…"
           aria-label="Search tasks"
           autocomplete="off"
           class="min-w-0 flex-1 border-0 bg-transparent p-0 text-body text-foreground outline-none placeholder:text-muted-foreground focus:outline-none"
@@ -132,11 +150,7 @@
             aria-label="Clear search"
             title="Clear search"
             class="inline-flex size-5 shrink-0 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
-            onclick={() => {
-              searchQuery = '';
-              activeIndex = 0;
-              searchInputEl?.focus();
-            }}
+            onclick={clearSearch}
           >
             <X class="size-3.5" aria-hidden="true" />
           </button>
@@ -155,24 +169,37 @@
 
     <div class="flex shrink-0 items-center justify-between gap-2 px-5 pb-1.5">
       <span class="text-caption font-medium text-muted-foreground">
-        {searching ? 'Matching tasks' : 'Tasks'}
+        {searching ? 'Matching tasks' : 'Recent tasks'}
       </span>
-      <span class="text-caption tabular-nums text-muted-foreground">
+      <span class="flex items-center gap-1.5 text-caption tabular-nums text-muted-foreground">
+        {#if loading && searching}
+          <Spinner class="size-3" />
+        {/if}
         {visibleTasks.length}
       </span>
     </div>
 
     <div class="min-h-0 flex-1 overflow-y-auto px-2 pb-2">
-      {#if visibleTasks.length === 0}
+      {#if error}
+        <div class="mx-2 my-4 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-caption text-destructive-muted-foreground" role="alert">
+          {error}
+        </div>
+      {:else if visibleTasks.length === 0}
         <div class="flex flex-col items-center gap-1.5 px-4 py-10 text-center">
-          <p class="m-0 text-label font-medium text-foreground">
-            {searching ? 'No matching tasks' : 'No tasks yet'}
-          </p>
-          <p class="m-0 text-caption leading-copy text-muted-foreground">
-            {searching
-              ? `No tasks match “${searchQuery.trim()}”.`
-              : 'Tasks for this project will appear here.'}
-          </p>
+          {#if searching && loading && results === null}
+            <p class="m-0 flex items-center gap-2 text-label text-muted-foreground">
+              <Spinner class="size-3.5" /> Searching…
+            </p>
+          {:else}
+            <p class="m-0 text-label font-medium text-foreground">
+              {searching ? 'No matching tasks' : 'No tasks yet'}
+            </p>
+            <p class="m-0 text-caption leading-copy text-muted-foreground">
+              {searching
+                ? `No tasks match “${trimmedQuery}”.`
+                : 'Tasks for this project will appear here.'}
+            </p>
+          {/if}
         </div>
       {:else}
         <ul class="m-0 flex list-none flex-col gap-0.5 p-0" aria-label="Tasks">
@@ -205,8 +232,11 @@
                 <span class="min-w-0 flex-1 truncate">
                   {promptExcerpt(task.prompt, 160) || 'Task'}
                 </span>
+                <span class="shrink-0 text-caption text-muted-foreground">
+                  {taskStatusLabel(task)}
+                </span>
                 <span
-                  class="shrink-0 text-caption tabular-nums text-muted-foreground"
+                  class="w-8 shrink-0 text-right text-caption tabular-nums text-muted-foreground"
                   title={formatTaskListTime(task.updated_at)}
                 >
                   {formatTaskListAge(task.updated_at)}

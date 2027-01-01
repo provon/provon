@@ -1,15 +1,13 @@
 ---
-description: REST reference for project dashboards — definitions, query/search/system widgets, CRUD and defaults, SSE widget execution, stream events, limits, and errors.
+description: REST reference for project dashboards — chart and table definitions, CRUD and defaults, query streaming, limits, and errors.
 updated: 2026-12-19
 ---
 
 # Dashboards API
 
 Project dashboards are persistent, shareable views over normalized telemetry. A dashboard is a
-collection of widgets: **query** widgets run aggregation queries against the `spans` view and
-stream results over Server-Sent Events; **search** widgets are client-side navigation
-controls; **system-topology** widgets render the system map. Search and topology widgets do not
-execute aggregation queries.
+collection of **query** widgets that run aggregations against the `spans` view and stream
+results over Server-Sent Events.
 
 All routes are project-qualified under `/v1/projects/:projectId`.
 
@@ -64,62 +62,56 @@ dashboard body is `{ "widgets": WidgetDefinition[] }`, at most **24** widgets
 }
 ```
 
-| Field                     | Rules                                                                                  |
-| ------------------------- | -------------------------------------------------------------------------------------- |
-| `config.query.view`       | `spans`                                                                                |
-| `config.query.shape`      | `single` · `timeseries` · `breakdown`                                                  |
-| `config.query.metric`     | Metric key valid for the view (see [query vocabulary](#query-vocabulary))              |
-| `config.query.dimensions` | 0–2 dimension keys; required for `breakdown`, forbidden for `single`                   |
-| `config.query.timeBucket` | `hour` · `day` · `week` · `month`; timeseries defaults to `day`                        |
-| `config.query.filters`    | 0–20 `{ column, operator, value }` filters                                             |
-| `config.query.limit`      | Positive integer, capped at `1000`                                                     |
-| `config.query.sort`       | Optional `{ field: "metric_value" · "dimension" · "time", direction: "asc" · "desc" }` |
-| `config.presentation`     | Only `display`, `icon`, `seriesLayout`, `goal` are accepted                            |
+| Field                            | Rules                                                                                          |
+| -------------------------------- | ---------------------------------------------------------------------------------------------- |
+| `config.query.view`              | `spans`                                                                                        |
+| `config.query.shape`             | `single` · `timeseries` · `breakdown`                                                          |
+| `config.query.metric`            | Metric key valid for the view (see [query vocabulary](#query-vocabulary))                      |
+| `config.query.dimensions`        | 0–2 dimension keys; required for `breakdown`, forbidden for `single`                           |
+| `config.query.timeBucket`        | `hour` · `day` · `week` · `month`; timeseries defaults to `day`                                |
+| `config.query.autoTimeBucket`    | Optional `true` to select a bucket from the time range for a timeseries without a fixed bucket |
+| `config.query.timeBasis`         | Optional `span_start` to aggregate by individual span timestamps                               |
+| `config.query.additionalMetrics` | Up to four distinct, same-format metrics for ungrouped line, area and bar charts               |
+| `config.query.filters`           | 0–20 `{ column, operator, value }` filters                                                     |
+| `config.query.limit`             | Positive integer, capped at `1000`                                                             |
+| `config.query.sort`              | Optional `{ field: "metric_value" · "dimension" · "time", direction: "asc" · "desc" }`         |
+| `config.presentation`            | `display`, `icon`, `seriesLayout`, `goal`, `timeZone`, `distribution`                          |
 
 Presentation rules:
 
 - `display`: `metric` · `line` · `area` · `bar` · `horizontal_bar` · `donut` · `radial` · `table` ·
-  `summary` · `list`. Each display must match the query `shape`.
+  `summary` · `list` · `distribution_trend`. Each display must match the query `shape`.
 - `icon`: optional header icon `{ "url": "..." }`; HTTP(S) or root-relative only, max 2048 chars.
 - `seriesLayout` (only `area`/`bar`): `overlap` · `stacked` · `normalized`. Grouped series default
   to `stacked`; ungrouped to `overlap`. Stacked/normalized series and `area`, `summary`, `donut`
   displays require additive metrics.
 - `goal`: required for `radial` and rejected elsewhere: `{ "target": <positive number>, "label"?: string }`.
+- `timeZone`: optional `UTC` for time series labels. The default uses local time.
+- `distribution`: optional `shareTitle`, `trendTitle`, `totalLabel`, and `remainderLabel` for
+  `distribution_trend`. This display requires an additive metric and one low- or medium-cardinality
+  dimension. It ranks up to five groups by value, shows their shares and trend, and combines the
+  remaining groups. Its navigator zooms within the loaded trend.
 - Retired `config.visual` and `presentation.kind` are rejected; no compatibility conversion.
 
-### Search and topology widgets
+### Overview examples
 
-```json
-{
-  "kind": "search",
-  "id": "search",
-  "title": "Search",
-  "layout": { "columnSpan": 12, "rowSpan": 1 },
-  "config": { "defaultMode": "auto" }
-}
-```
+- **Spend by agent** uses **Distribution & Trend**, the `total_cost` metric, and the `service` dimension.
+- **Token usage** uses a stacked **Bar Chart** with `model_input_tokens` and `model_output_tokens`.
 
-Search modes: `auto` · `trace-id` · `span-id` · `user-id` · `conversation-id` · `span-name` ·
-`operation-name` · `input` · `output` · `all`. Search terms are transient and cannot be stored;
-only `defaultMode` is accepted. Search ignores dashboard filters and query ranges. A
-`system-topology` widget has `config: {}` and renders the system map.
-
-> [!NOTE]
-> Search widgets are optional. The seeded Overview starts with the system map, four summary cards,
-> an agent failure ranking, a tool-call breakdown, and two trend charts; add a search widget when the
-> dashboard needs a jump-to-trace control.
+Both examples use span start times, automatic buckets, and UTC labels.
 
 ### Query vocabulary
 
 <Accordion>
-  <AccordionItem label="spans view — metrics (18)">
+  <AccordionItem label="spans view — metrics">
     `total_traces`, `total_spans`, `error_count`, `error_rate`, `avg_latency`, `p50_latency`,
     `p95_latency`, `p99_latency`, `unique_users`, `unique_agents`, `total_conversations`,
-    `failed_conversations`, `total_tokens`, `input_tokens`, `output_tokens`, `total_cost`,
+    `failed_conversations`, `total_tokens`, `input_tokens`, `output_tokens`,
+    `model_input_tokens`, `model_output_tokens`, `total_cost`,
     `llm_span_count`, `tool_span_count`.
   </AccordionItem>
-  <AccordionItem label="spans view — dashboard dimensions (10)">
-    `model`, `environment`, `user`, `agent`, `status`, `trace_name`, `provider`, `workflow`,
+  <AccordionItem label="spans view — dashboard dimensions (11)">
+    `model`, `environment`, `user`, `agent`, `service`, `status`, `trace_name`, `provider`, `workflow`,
     `tool`, `conversation`. Additional filter columns (service, span type, request/response model,
     error type, pricing source, timestamps, and more) are available in the view metadata.
   </AccordionItem>
@@ -179,21 +171,20 @@ sequenceDiagram
   Q-->>C: event: complete
 ```
 
-At most 24 widgets per request (`400 DASHBOARD_WIDGET_LIMIT_EXCEEDED`); the service runs them with
-bounded concurrency (default `maxConcurrency = 3` unless the service declares capacity). Only
-`kind: "query"` widgets enter the service and progress counts; valid search/topology widgets in a
-mixed request are skipped and a non-query-only request completes immediately. The Workbench sends
-only query widgets. Cancelling the HTTP request aborts in-flight queries.
+At most 24 widgets per request (`400 DASHBOARD_WIDGET_LIMIT_EXCEEDED`); the service runs their
+queries with bounded concurrency (default `maxConcurrency = 3` unless the service declares capacity).
+Each widget counts once toward progress, including displays that need paired queries. Cancelling
+the HTTP request aborts in-flight queries.
 
 ### Stream events
 
-| Event         | Data fields                                                                                                                           |
-| ------------- | ------------------------------------------------------------------------------------------------------------------------------------- |
-| `init`        | `totalWidgets`, `maxConcurrency`                                                                                                      |
-| `progress`    | `completedWidgets`, `totalWidgets`, `index`, `widgetId`, `percent`, `durationMs`                                                      |
-| `widget_data` | `widgetId`, `status` (`success`/`error`), `rows` (`[]` on error), optional `trend` (success only), `error` (error only), `durationMs` |
-| `complete`    | `success`, `durationMs`, `completedWidgets`                                                                                           |
-| `error`       | `message`                                                                                                                             |
+| Event         | Data fields                                                                                                                                             |
+| ------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `init`        | `totalWidgets`, `maxConcurrency`                                                                                                                        |
+| `progress`    | `completedWidgets`, `totalWidgets`, `index`, `widgetId`, `percent`, `durationMs`                                                                        |
+| `widget_data` | `widgetId`, `status`, `rows`, `durationMs`, optional `secondaryRows` (paired displays), `timeBucket` (timeseries), `trend` (success), `error` (failure) |
+| `complete`    | `success`, `durationMs`, `completedWidgets`                                                                                                             |
+| `error`       | `message`                                                                                                                                               |
 
 ```text
 event: init
@@ -233,4 +224,4 @@ and `isGood`.
 ## Related
 
 - [Trace Read API](./traces.md) · [Telemetry Read API](./telemetry.md) · [API overview](./index.md)
-- [Explore traces](../tracing/explore.md) · [Checks API](./checks.md)
+- [Explore traces](../tracing/explore.md) · [Guides API](./guides.md)

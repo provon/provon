@@ -7,15 +7,21 @@ import {
   MAX_AGENT_TASK_CONTEXT_REFS,
   MAX_AGENT_TASK_PROMPT_LENGTH,
   MAX_AGENT_TASK_QUESTION_LENGTH,
+  decodeAgentTaskListCursor,
   isAgentTaskMessageKind,
   isAgentTaskStatusGroup,
   normalizeAgentTaskContextRefs,
   normalizeTaskSourceFolders,
+  parseTaskRunnerLaunchProfile,
+  TaskRunnerLaunchProfileError,
   type AgentTaskContextRef,
   type AgentTaskMessageKind,
   type AgentTaskStatusGroup,
   type TaskRunnerCapabilities,
+  type TaskRunnerCheckResult,
+  type TaskRunnerLaunchProfile,
   type TaskRunnerModelOption,
+  type TaskRunSelection,
   type TaskSourceFolder,
 } from '@provon/tasks/tasks';
 import { badRequestResponse, jsonErrorResponse } from '../http/hono/responses.js';
@@ -33,6 +39,7 @@ export interface RegisterRunnerBody {
   agent: string;
   agentVersion: string | null;
   capabilities: TaskRunnerCapabilities;
+  agentCredentialKeyId: string | null;
 }
 
 export interface CreateAgentTaskBody {
@@ -83,17 +90,32 @@ export function parseRegisterRunnerBody(
   if (!deviceName) return badRequestResponse('device_name is required.', 'FIELD_REQUIRED');
   const agent = optionalString(body['agent']);
   if (!agent) return badRequestResponse('agent is required.', 'FIELD_REQUIRED');
+  const rawAgentCredentialKeyId = body['agent_credential_key_id'];
+  const agentCredentialKeyId =
+    rawAgentCredentialKeyId === null ? null : optionalString(rawAgentCredentialKeyId);
+  if (agentCredentialKeyId === null && rawAgentCredentialKeyId !== null) {
+    return badRequestResponse(
+      'agent_credential_key_id must be a key id or null.',
+      'FIELD_REQUIRED',
+    );
+  }
   return {
     deviceId,
     deviceName,
     agent,
     agentVersion: optionalString(body['agent_version']),
     capabilities: parseCapabilities(body['capabilities']),
+    agentCredentialKeyId,
   };
 }
 
 function parseCapabilities(value: unknown): TaskRunnerCapabilities {
-  if (!isRecord(value) || !Array.isArray(value['models'])) return { models: [] };
+  if (!isRecord(value) || !Array.isArray(value['models'])) {
+    return {
+      models: [],
+      model_discovery: { source: 'fallback', reason: 'Live model discovery was not reported.' },
+    };
+  }
   const sessionResume = value['session_resume'] === true;
   const models: TaskRunnerModelOption[] = [];
   const seen = new Set<string>();
@@ -107,7 +129,101 @@ function parseCapabilities(value: unknown): TaskRunnerCapabilities {
     const efforts = stringArrayField(entry['reasoning_efforts']).slice(0, MAX_REASONING_EFFORTS);
     models.push({ id, label, reasoning_efforts: efforts });
   }
-  return { models, ...(sessionResume ? { session_resume: true } : {}) };
+  const rawDiscovery = value['model_discovery'];
+  const discovery = isRecord(rawDiscovery) ? rawDiscovery : null;
+  const source = discovery?.['source'] === 'probe' ? 'probe' : 'fallback';
+  const rawReason = discovery?.['reason'];
+  const reason = typeof rawReason === 'string' && rawReason.trim() ? rawReason.trim() : null;
+  return {
+    models,
+    model_discovery: {
+      source,
+      reason: source === 'fallback' ? (reason ?? 'Live model discovery was not reported.') : reason,
+    },
+    ...(sessionResume ? { session_resume: true } : {}),
+  };
+}
+
+export function parseRunnerAcceptanceBody(
+  body: Record<string, unknown>,
+): { acceptingTasks: boolean } | Response {
+  if (typeof body['accepting_tasks'] !== 'boolean') {
+    return badRequestResponse('accepting_tasks must be a boolean.', 'INVALID_FIELD');
+  }
+  return { acceptingTasks: body['accepting_tasks'] };
+}
+
+export function parseRunnerLaunchProfileBody(
+  body: Record<string, unknown>,
+): TaskRunnerLaunchProfile | Response {
+  const command = body['command'];
+  const argumentsText = body['arguments_text'];
+  if (command !== null && typeof command !== 'string') {
+    return badRequestResponse('command must be a string or null.', 'INVALID_FIELD');
+  }
+  if (typeof argumentsText !== 'string') {
+    return badRequestResponse('arguments_text must be a string.', 'INVALID_FIELD');
+  }
+  try {
+    return parseTaskRunnerLaunchProfile({ command, arguments_text: argumentsText });
+  } catch (error) {
+    if (error instanceof TaskRunnerLaunchProfileError) {
+      return badRequestResponse(error.message, 'INVALID_FIELD');
+    }
+    throw error;
+  }
+}
+
+export function parseRunnerCheckResultBody(
+  body: Record<string, unknown>,
+): { result: TaskRunnerCheckResult | null; error: string | null } | Response {
+  const rawResult = body['result'];
+  const rawError = body['error'];
+  if (rawError !== null && typeof rawError !== 'string') {
+    return badRequestResponse('error must be a string or null.', 'INVALID_FIELD');
+  }
+  const error = typeof rawError === 'string' ? rawError.trim() : null;
+  if (rawResult === null) {
+    if (!error) {
+      return badRequestResponse('A failed check needs a non-empty error.', 'INVALID_FIELD');
+    }
+    if (error.length > MAX_ERROR_MESSAGE_LENGTH) {
+      return badRequestResponse('error is too long.', 'FIELD_OUT_OF_RANGE');
+    }
+    return { result: null, error };
+  }
+  if (!isRecord(rawResult) || error !== null) {
+    return badRequestResponse(
+      'A successful check needs a result object and error:null.',
+      'INVALID_FIELD',
+    );
+  }
+  const checkedCommand = optionalString(rawResult['checked_command']);
+  const agentVersion = rawResult['agent_version'];
+  const modelSource = rawResult['model_source'];
+  const modelReason = rawResult['model_reason'];
+  if (
+    !checkedCommand ||
+    (agentVersion !== null && typeof agentVersion !== 'string') ||
+    (modelSource !== 'probe' && modelSource !== 'fallback') ||
+    (modelReason !== null && typeof modelReason !== 'string')
+  ) {
+    return badRequestResponse(
+      'The check result has invalid executable or model facts.',
+      'INVALID_FIELD',
+    );
+  }
+  const capabilities = parseCapabilities({ models: rawResult['models'] });
+  return {
+    result: {
+      checked_command: checkedCommand,
+      agent_version: optionalString(agentVersion),
+      models: capabilities.models,
+      model_source: modelSource,
+      model_reason: optionalString(modelReason),
+    },
+    error: null,
+  };
 }
 
 export function parseCreateAgentTaskBody(
@@ -391,9 +507,16 @@ export function parseAskQuestionBody(
   return { text, result };
 }
 
-export function parseTaskListQuery(
-  url: URL,
-): { status: AgentTaskStatusGroup | null; limit: number } | Response {
+const MAX_TASK_LIST_QUERY_LENGTH = 200;
+
+export function parseTaskListQuery(url: URL):
+  | {
+      status: AgentTaskStatusGroup | null;
+      limit: number;
+      query: string | null;
+      cursor: string | null;
+    }
+  | Response {
   const statusParam = optionalString(url.searchParams.get('status') ?? undefined);
   let status: AgentTaskStatusGroup | null = null;
   if (statusParam) {
@@ -402,22 +525,48 @@ export function parseTaskListQuery(
     }
     status = statusParam;
   }
+  const queryParam = (url.searchParams.get('query') ?? '').trim();
+  if (queryParam.length > MAX_TASK_LIST_QUERY_LENGTH) {
+    return badRequestResponse(
+      `query must be at most ${MAX_TASK_LIST_QUERY_LENGTH} characters.`,
+      'FIELD_OUT_OF_RANGE',
+    );
+  }
+  const cursorParam = (url.searchParams.get('cursor') ?? '').trim();
+  if (cursorParam && !decodeAgentTaskListCursor(cursorParam)) {
+    return badRequestResponse('cursor is not valid.', 'INVALID_FIELD');
+  }
   const limitParam = url.searchParams.get('limit');
-  if (!limitParam) return { status, limit: 50 };
+  if (!limitParam) {
+    return {
+      status,
+      limit: 50,
+      query: queryParam || null,
+      cursor: cursorParam || null,
+    };
+  }
   const limit = Number(limitParam);
   if (!Number.isInteger(limit) || limit < 1 || limit > 100) {
     return badRequestResponse('limit must be an integer between 1 and 100.', 'FIELD_OUT_OF_RANGE');
   }
-  return { status, limit };
+  return { status, limit, query: queryParam || null, cursor: cursorParam || null };
 }
 
 export function parseMessagesQuery(
   url: URL,
-): { runId: string | null; afterSeq: number; limit: number } | Response {
+): { runId: string | null; afterSeq: number; limit: number; allRuns: boolean } | Response {
   const runId = optionalString(url.searchParams.get('run_id') ?? undefined) ?? null;
+  const allRunsParam = (url.searchParams.get('all_runs') ?? '').toLowerCase();
+  const allRuns = allRunsParam === '1' || allRunsParam === 'true';
+  if (allRuns && runId) {
+    return badRequestResponse('all_runs cannot be combined with run_id.', 'INVALID_FIELD');
+  }
   const afterSeqParam = url.searchParams.get('after_seq');
   let afterSeq = 0;
   if (afterSeqParam) {
+    if (allRuns) {
+      return badRequestResponse('after_seq cannot be combined with all_runs.', 'INVALID_FIELD');
+    }
     const parsed = Number(afterSeqParam);
     if (!Number.isInteger(parsed) || parsed < 0) {
       return badRequestResponse('after_seq must be a non-negative integer.', 'FIELD_OUT_OF_RANGE');
@@ -425,12 +574,12 @@ export function parseMessagesQuery(
     afterSeq = parsed;
   }
   const limitParam = url.searchParams.get('limit');
-  if (!limitParam) return { runId, afterSeq, limit: 500 };
+  if (!limitParam) return { runId, afterSeq, limit: 500, allRuns };
   const limit = Number(limitParam);
   if (!Number.isInteger(limit) || limit < 1 || limit > 2_000) {
     return badRequestResponse('limit must be an integer between 1 and 2000.', 'FIELD_OUT_OF_RANGE');
   }
-  return { runId, afterSeq, limit };
+  return { runId, afterSeq, limit, allRuns };
 }
 
 function parseBoundedText(
@@ -459,6 +608,7 @@ export interface ParsedTaskMessageRequest {
   text: string;
   images: TaskImageInput[];
   replyToCommentId: string | null;
+  selection?: TaskRunSelection;
 }
 
 interface TaskMessageRequestOptions {
@@ -468,9 +618,37 @@ interface TaskMessageRequestOptions {
   allowEmpty: boolean;
   /** Whether the request may name the comment it replies to. */
   allowReplyTo?: boolean;
+  allowRunSelection?: boolean;
 }
 
 const MAX_COMMENT_ID_LENGTH = 128;
+
+function parseRunSelection(
+  read: (field: string) => unknown,
+): TaskRunSelection | undefined | Response {
+  const runnerId = read('runner_id');
+  const model = read('model');
+  const reasoningEffort = read('reasoning_effort');
+  if (runnerId == null && model == null && reasoningEffort == null) return undefined;
+  if (
+    typeof runnerId !== 'string' ||
+    !runnerId.trim() ||
+    runnerId.length > 128 ||
+    (model != null && (typeof model !== 'string' || model.length > 256)) ||
+    (reasoningEffort != null &&
+      (typeof reasoningEffort !== 'string' || reasoningEffort.length > 128))
+  ) {
+    return badRequestResponse(
+      'A valid runner_id and optional model settings are required.',
+      'INVALID_FIELD',
+    );
+  }
+  return {
+    runner_id: runnerId.trim(),
+    model: optionalString(model),
+    reasoning_effort: optionalString(reasoningEffort),
+  };
+}
 
 function parseReplyToCommentId(value: unknown): string | null | Response {
   if (value === undefined || value === null) return null;
@@ -511,7 +689,11 @@ async function parseTaskMessageRequest(
       ? parseReplyToCommentId(body['reply_to_comment_id'])
       : null;
     if (replyToCommentId instanceof Response) return replyToCommentId;
-    return { text, images: [], replyToCommentId };
+    const selection = options.allowRunSelection
+      ? parseRunSelection((field) => body[field])
+      : undefined;
+    if (selection instanceof Response) return selection;
+    return { text, images: [], replyToCommentId, ...(selection ? { selection } : {}) };
   }
 
   const form = await request.formData().catch(() => null);
@@ -545,7 +727,11 @@ async function parseTaskMessageRequest(
     ? parseReplyToCommentId(form.get('reply_to_comment_id'))
     : null;
   if (replyToCommentId instanceof Response) return replyToCommentId;
-  return { text, images, replyToCommentId };
+  const selection = options.allowRunSelection
+    ? parseRunSelection((field) => form.get(field))
+    : undefined;
+  if (selection instanceof Response) return selection;
+  return { text, images, replyToCommentId, ...(selection ? { selection } : {}) };
 }
 
 async function parseTaskImages(form: FormData): Promise<TaskImageInput[] | Response> {
@@ -617,6 +803,7 @@ export function parseRequestChangesRequest(
 ): Promise<ParsedTaskMessageRequest | Response> {
   return parseTaskMessageRequest(request, {
     field: 'feedback',
+    allowRunSelection: true,
     maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
     allowEmpty: false,
   });
@@ -627,9 +814,41 @@ export function parseContinueTaskRequest(
 ): Promise<ParsedTaskMessageRequest | Response> {
   return parseTaskMessageRequest(request, {
     field: 'note',
+    allowRunSelection: true,
     maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
     allowEmpty: true,
   });
+}
+
+export function parseQueuedFollowUpRequest(
+  request: Request,
+): Promise<ParsedTaskMessageRequest | Response> {
+  return parseTaskMessageRequest(request, {
+    field: 'text',
+    allowRunSelection: true,
+    maxLength: MAX_AGENT_TASK_COMMENT_LENGTH,
+    allowEmpty: false,
+  });
+}
+
+export async function parseQueuedFollowUpUpdateRequest(
+  request: Request,
+): Promise<{ text: string } | Response> {
+  const body = await readJsonObject(request);
+  if (body instanceof Response) return body;
+  const raw = body['text'];
+  if (typeof raw !== 'string') {
+    return badRequestResponse('text must be a string.', 'INVALID_FIELD');
+  }
+  const text = raw.trim();
+  if (!text) return badRequestResponse('text is required.', 'FIELD_REQUIRED');
+  if (text.length > MAX_AGENT_TASK_COMMENT_LENGTH) {
+    return badRequestResponse(
+      `text must be at most ${MAX_AGENT_TASK_COMMENT_LENGTH} characters.`,
+      'FIELD_OUT_OF_RANGE',
+    );
+  }
+  return { text };
 }
 
 export function parseAnswerQuestionRequest(
@@ -637,6 +856,7 @@ export function parseAnswerQuestionRequest(
 ): Promise<ParsedTaskMessageRequest | Response> {
   return parseTaskMessageRequest(request, {
     field: 'answer',
+    allowRunSelection: true,
     maxLength: MAX_AGENT_TASK_ANSWER_LENGTH,
     allowEmpty: false,
   });

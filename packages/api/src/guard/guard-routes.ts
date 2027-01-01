@@ -2,8 +2,10 @@ import { Hono, type Context } from 'hono';
 import { defaultAuthResolver, type AuthResolver } from '@provon/auth/resolver';
 import {
   isResponse,
+  requireApiKeyCapability,
   requireApiKeyCapabilityOrProjectPermission,
-  requirePublicApiKey,
+  resolveOrganizationApiKey,
+  headerProjectId,
   resolveRequestContext,
 } from '../auth/request-authorization.js';
 import { jsonErrorResponse } from '../http/hono/responses.js';
@@ -16,6 +18,7 @@ import {
 import {
   evaluateToolCallPre,
   ToolCallPolicyUnavailableError,
+  type GuardEvaluationScope,
   type ToolCallPreEvaluationOptions,
 } from './tool-call-pre-evaluation.js';
 
@@ -28,12 +31,17 @@ export function createGuardRoutes(options: GuardRoutesOptions): Hono {
   const route = new Hono();
   const authResolver = options.authResolver ?? defaultAuthResolver();
 
-  route.post('/v1/guard', (c) => handleGuard(c, authResolver, options, undefined));
+  route.post('/v1/guard', (c) => handleGuard(c, authResolver, options, requestedProjectHeader(c)));
   route.post('/v1/projects/:projectId/guard', (c) =>
     handleGuard(c, authResolver, options, c.req.param('projectId')),
   );
 
   return route;
+}
+
+function requestedProjectHeader(c: Context): string | undefined {
+  const value = c.req.header('x-provon-project-id')?.trim();
+  return value ? value : undefined;
 }
 
 async function handleGuard(
@@ -42,22 +50,9 @@ async function handleGuard(
   options: GuardRoutesOptions,
   requestedProjectId: string | undefined,
 ): Promise<Response> {
-  const requestContext = await resolveRequestContext(authResolver, c.req.raw, requestedProjectId);
-  if (isResponse(requestContext)) return requestContext;
-
-  // The key-derived route has no path tenant, so it must never fall back to a
-  // session user's first project. Project-scoped callers use the nested route.
-  if (requestedProjectId === undefined) {
-    const apiKeyError = requirePublicApiKey(requestContext);
-    if (apiKeyError) return apiKeyError;
-  }
-
-  const accessError = requireApiKeyCapabilityOrProjectPermission(
-    requestContext,
-    'guard:invoke',
-    'project:read',
-  );
-  if (accessError) return accessError;
+  const resolved = await resolveGuardScope(c, authResolver, requestedProjectId);
+  if (isResponse(resolved)) return resolved;
+  const scope = resolved;
 
   const body = await readBody(c);
   if (isResponse(body)) return body;
@@ -78,12 +73,10 @@ async function handleGuard(
     });
   }
   try {
-    const stored = options.toolCallPre.historyReader
-      ? await options.toolCallPre.historyReader.read(
-          requestContext.projectId,
-          envelope.conversationId,
-        )
-      : null;
+    const stored =
+      options.toolCallPre.historyReader && scope.projectId
+        ? await options.toolCallPre.historyReader.read(scope.projectId, envelope.conversationId)
+        : null;
     const conversation = mergeIncrementalConversation({
       stored,
       delta: envelope.delta,
@@ -92,7 +85,7 @@ async function handleGuard(
     });
     const evidence = buildToolCallEvidence(envelope, conversation);
     const decision = await evaluateToolCallPre(options.toolCallPre, {
-      context: requestContext,
+      context: scope,
       evidence,
       traceHeaders: {
         traceId: c.req.header('x-otel-trace-id'),
@@ -119,6 +112,42 @@ async function handleGuard(
       return jsonErrorResponse(503, 'SETTINGS_UNAVAILABLE', error.message);
     throw error;
   }
+}
+
+async function resolveGuardScope(
+  c: Context,
+  authResolver: AuthResolver,
+  requestedProjectId: string | undefined,
+): Promise<GuardEvaluationScope | Response> {
+  const projectTarget = requestedProjectId ?? headerProjectId(c.req.raw);
+  if (projectTarget !== undefined) {
+    const requestContext = await resolveRequestContext(authResolver, c.req.raw, projectTarget);
+    if (isResponse(requestContext)) return requestContext;
+    const accessError = requireApiKeyCapabilityOrProjectPermission(
+      requestContext,
+      'guard:invoke',
+      'project:read',
+    );
+    if (accessError) return accessError;
+    return requestContext;
+  }
+
+  // No project target: an organization-scoped API key evaluates organization
+  // rules for an interactive session. Project-scoped keys keep deriving their
+  // project from the key.
+  const context = await resolveOrganizationApiKey(authResolver, c.req.raw);
+  if (isResponse(context)) return context;
+  const capabilityError = requireApiKeyCapability(context, 'guard:invoke');
+  if (capabilityError) return capabilityError;
+  const projectId =
+    context.actor.type === 'api_key' && context.actor.apiKeyScope.type === 'project'
+      ? context.actor.apiKeyScope.projectId
+      : undefined;
+  return {
+    organizationId: context.organizationId,
+    ...(projectId ? { projectId } : {}),
+    actor: context.actor,
+  };
 }
 
 function guardUnavailableResponse(): Response {

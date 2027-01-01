@@ -5,7 +5,7 @@ import type {
 import type {
   ModelPriceListInput,
   ModelPricingStore,
-  ProjectModelPriceRecord,
+  OrganizationModelPriceRecord,
 } from '@provon/model-pricing/types';
 
 export const DEFAULT_GATEWAY_RUNTIME_CACHE_TTL_MS = 30_000;
@@ -57,7 +57,7 @@ export function invalidateGatewayRuntimeCacheScope(scope: GatewayRuntimeCacheSco
 
 export async function invalidateGatewayModelPricingCache(
   options: GatewayRuntimeCacheOptions,
-  input: Pick<ModelPriceListInput, 'organizationId' | 'projectId'>,
+  input: Pick<ModelPriceListInput, 'organizationId'>,
 ): Promise<void> {
   await deleteRuntimeCacheKey(
     options,
@@ -80,7 +80,7 @@ export function cacheGatewayProjectRuntimeResolver(
   return async (input) => {
     const nowMs = now(options);
     const key = gatewayRuntimeCacheKey(options, 'project-runtime', [
-      input.requestContext.projectId,
+      input.requestContext.organizationId,
     ]);
     const cachedEntry = readMemoryCachedJson<GatewayProjectRuntimeSnapshot | null>(
       memoryCache,
@@ -125,9 +125,9 @@ export function cacheModelPricingStore(
   if (ttlMs <= 0) return store;
   const memoryCache = gatewayRuntimeMemoryCache(options) as Map<
     string,
-    CachedJson<ProjectModelPriceRecord[]>
+    CachedJson<OrganizationModelPriceRecord[]>
   >;
-  const pendingLoads = new Map<string, Promise<ProjectModelPriceRecord[]>>();
+  const pendingLoads = new Map<string, Promise<OrganizationModelPriceRecord[]>>();
 
   return {
     list: async (input) => {
@@ -135,11 +135,15 @@ export function cacheModelPricingStore(
 
       const nowMs = now(options);
       const key = modelPricingCacheKey(options, input);
-      const cachedEntry = readMemoryCachedJson<ProjectModelPriceRecord[]>(memoryCache, key, nowMs);
+      const cachedEntry = readMemoryCachedJson<OrganizationModelPriceRecord[]>(
+        memoryCache,
+        key,
+        nowMs,
+      );
       if (cachedEntry.hit) return cachedEntry.value;
 
       const cached = await loadCachedJson(pendingLoads, key, async () => {
-        const remote = await readCachedJson<ProjectModelPriceRecord[]>(options, key, nowMs);
+        const remote = await readCachedJson<OrganizationModelPriceRecord[]>(options, key, nowMs);
         if (remote.hit) {
           writeMemoryCachedJson(memoryCache, key, {
             value: remote.value,
@@ -296,11 +300,10 @@ function isCachedJson<T>(value: unknown): value is CachedJson<T> {
 
 function modelPricingCacheKey(
   options: GatewayRuntimeCacheOptions,
-  input: Pick<ModelPriceListInput, 'organizationId' | 'projectId' | 'providerId'>,
+  input: Pick<ModelPriceListInput, 'organizationId' | 'providerId'>,
 ): string {
   return gatewayRuntimeCacheKey(options, 'model-pricing', [
     input.organizationId,
-    input.projectId,
     input.providerId ?? 'all',
   ]);
 }

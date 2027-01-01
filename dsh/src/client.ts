@@ -60,12 +60,6 @@ export interface GuardRequest {
   signal?: AbortSignal;
 }
 
-export interface ProjectProbe {
-  projectId?: string;
-  projectSlug?: string;
-  projectName?: string;
-}
-
 export interface AskQuestionResult {
   outcome: 'answered' | 'open';
   questionId: string | null;
@@ -86,44 +80,25 @@ export interface ProvonClientOptions {
   apiOrigin: string;
   otelOrigin: string;
   apiKey: string;
-  projectId?: string;
+  readonly projectId?: string;
   guardTimeoutMs: number;
 }
 
 /** Thin HTTP client for the Provon boundaries this plugin uses. */
 export class ProvonClient {
-  private projectId?: string;
+  constructor(private readonly options: ProvonClientOptions) {}
 
-  constructor(private readonly options: ProvonClientOptions) {
-    this.projectId = options.projectId;
-  }
-
-  updateProjectId(projectId: string | undefined): void {
-    if (projectId) this.projectId = projectId;
-  }
-
-  getProjectId(): string | undefined {
-    return this.projectId;
-  }
-
-  /** Validate the key and discover its project. */
-  async probe(): Promise<ProjectProbe> {
+  /** Check the connection without selecting a project. */
+  async probe(): Promise<void> {
     const response = await fetch(projectsEndpoint(this.options.apiOrigin), {
       method: 'GET',
-      headers: this.headers(),
+      headers: this.headers(false),
       signal: AbortSignal.timeout(5_000),
     });
     if (!response.ok) {
       throw new ProvonHttpError(response.status, `Provon returned HTTP ${response.status}.`);
     }
-    const body = (await response.json()) as unknown;
-    const projects = Array.isArray(body) ? body : [];
-    const first = asRecord(projects[0]);
-    return {
-      projectId: stringField(first, 'id'),
-      projectSlug: stringField(first, 'slug'),
-      projectName: stringField(first, 'name'),
-    };
+    await response.body?.cancel();
   }
 
   /**
@@ -137,7 +112,7 @@ export class ProvonClient {
     context?: string;
     signal?: AbortSignal;
   }): Promise<AskQuestionResult> {
-    const projectId = this.getProjectId();
+    const projectId = this.options.projectId;
     if (!projectId) return { outcome: 'open', questionId: null, answerText: null };
     const response = await fetch(questionAskEndpoint(this.options.apiOrigin, projectId), {
       method: 'POST',
@@ -172,7 +147,7 @@ export class ProvonClient {
 
   /** Record a person's answer captured from the host's question UI. */
   async captureQuestionAnswer(body: Record<string, unknown>): Promise<boolean> {
-    const projectId = this.getProjectId();
+    const projectId = this.options.projectId;
     if (!projectId) return false;
     const response = await fetch(questionCapturedEndpoint(this.options.apiOrigin, projectId), {
       method: 'POST',
@@ -281,14 +256,15 @@ export class ProvonClient {
    * page or when a page contributes no new ids.
    */
   async listMemories(timeoutMs = 4_000): Promise<MemoryRecord[]> {
-    if (!this.projectId) return [];
+    const { projectId } = this.options;
+    if (!projectId) return [];
     const pageSize = 200;
     const all: MemoryRecord[] = [];
     const seenIds = new Set<string>();
     let offset = 0;
     for (;;) {
       const url =
-        `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
+        `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(projectId)}` +
         `/memories?status=active&limit=${pageSize}&offset=${offset}`;
       const response = await fetch(url, {
         method: 'GET',
@@ -319,25 +295,24 @@ export class ProvonClient {
 
   /** The server-rendered bounded project memory block for session injection. */
   async getMemoryContext(timeoutMs = 4_000): Promise<string | null> {
-    return this.getProjectContext('/memories/context', 'memory', timeoutMs);
+    const { projectId } = this.options;
+    if (!projectId) return null;
+    return this.getContext(
+      `/v1/projects/${encodeURIComponent(projectId)}/memories/context`,
+      'memory',
+      timeoutMs,
+    );
   }
 
-  /** The server-rendered bounded project check-rules block for session injection. */
-  async getCheckContext(timeoutMs = 4_000): Promise<string | null> {
-    return this.getProjectContext('/checks/context', 'check rules', timeoutMs);
+  /** The server-rendered organization guides for session injection. */
+  async getGuidesContext(timeoutMs = 4_000): Promise<string | null> {
+    return this.getContext('/v1/guides/context', 'guides', timeoutMs);
   }
 
-  private async getProjectContext(
-    path: string,
-    label: string,
-    timeoutMs: number,
-  ): Promise<string | null> {
-    if (!this.projectId) return null;
-    const url =
-      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` + path;
-    const response = await fetch(url, {
+  private async getContext(path: string, label: string, timeoutMs: number): Promise<string | null> {
+    const response = await fetch(this.options.apiOrigin + path, {
       method: 'GET',
-      headers: this.headers(),
+      headers: this.headers(false),
       signal: AbortSignal.timeout(timeoutMs),
     });
     if (!response.ok) {
@@ -353,9 +328,10 @@ export class ProvonClient {
 
   /** Add a statement to the shared project memory library. */
   async createMemory(input: { content: string }, timeoutMs = 5_000): Promise<MemoryRecord> {
-    if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
+    const { projectId } = this.options;
+    if (!projectId) throw new ProvonHttpError(0, 'This session is not running a project task.');
     const url =
-      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` + '/memories';
+      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(projectId)}` + '/memories';
     const response = await fetch(url, {
       method: 'POST',
       headers: { ...this.headers(), 'content-type': 'application/json' },
@@ -376,9 +352,10 @@ export class ProvonClient {
 
   /** Delete one project memory for everyone. */
   async deleteMemory(memoryId: string, timeoutMs = 5_000): Promise<void> {
-    if (!this.projectId) throw new ProvonHttpError(0, 'Project id is not resolved.');
+    const { projectId } = this.options;
+    if (!projectId) throw new ProvonHttpError(0, 'This session is not running a project task.');
     const url =
-      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(this.projectId)}` +
+      `${this.options.apiOrigin}/v1/projects/${encodeURIComponent(projectId)}` +
       `/memories/${encodeURIComponent(memoryId)}`;
     const response = await fetch(url, {
       method: 'DELETE',
@@ -410,11 +387,13 @@ export class ProvonClient {
     }
   }
 
-  private headers(): Record<string, string> {
+  private headers(includeProject = true): Record<string, string> {
     const headers: Record<string, string> = {
       authorization: `Bearer ${this.options.apiKey}`,
     };
-    if (this.projectId) headers['x-provon-project-id'] = this.projectId;
+    if (includeProject && this.options.projectId) {
+      headers['x-provon-project-id'] = this.options.projectId;
+    }
     return headers;
   }
 }

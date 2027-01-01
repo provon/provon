@@ -2,7 +2,7 @@
   "name": "@provon/inbox",
   "version": "0.1.0",
   "private": false,
-  "description": "Project inbox domain: handoff items, mentions, replies, and followed-task comments, their read/archive/snooze state, and notification preferences.",
+  "description": "Project inbox domain: handoff items, mentions, replies, and followed-task comments, and their read/archive/snooze state.",
   "license": "MIT",
   "type": "module",
   "exports": {

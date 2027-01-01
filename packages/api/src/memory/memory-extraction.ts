@@ -70,6 +70,8 @@ export interface MemoryExtractionExecutorOptions {
   memoryService: MemoryService;
   evidence: MemoryEvidenceReader;
   model: MemoryExtractionModel | null;
+  /** Resolves the owning organization for the project's traces/rules. */
+  projectOrganizations: { resolveOrganizationId(projectId: string): Promise<string> };
   now?: () => number;
 }
 
@@ -98,7 +100,8 @@ export class MemoryExtractionExecutor {
       modelSpans,
     };
 
-    const stored = await this.opts.ruleStore.listRules(projectId, {
+    const orgId = await this.opts.projectOrganizations.resolveOrganizationId(projectId);
+    const stored = await this.opts.ruleStore.listRules(orgId, {
       owner: LEARN_OWNER,
       enabled: true,
     });
@@ -162,8 +165,9 @@ export class MemoryExtractionExecutor {
 
     if (grounded.length === 0) return result;
     const applied = await this.opts.memoryService.applyCandidates(
-      projectId,
+      orgId,
       grounded.map((candidate) => ({ candidate, now })),
+      { visibility: 'project', projectId },
     );
     result.created += applied.created;
     result.updated += applied.updated;

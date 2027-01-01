@@ -75,7 +75,6 @@ export function managedVendorTarget(
 export function managedProjectSnapshot(): GatewayProjectRuntimeSnapshot {
   return {
     organizationId: 'operator',
-    projectId: 'managed-models',
     enabled: true,
     config: {
       providers: [],

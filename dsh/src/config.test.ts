@@ -5,7 +5,6 @@ const base: Config = {
   apiOrigin: '',
   apiKey: '',
   apiKeyEnv: '',
-  projectId: '',
   mode: 'observe',
   guardEnabled: true,
   traceEnabled: true,

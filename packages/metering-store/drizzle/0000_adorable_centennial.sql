@@ -10,7 +10,7 @@ CREATE TABLE `usage_fact_daily` (
 	`output_tokens` integer,
 	`reasoning_output_tokens` integer,
 	`updated_at` integer NOT NULL,
-	CONSTRAINT "usage_fact_daily_meter_check" CHECK(meter in ('gateway_requests', 'telemetry_records', 'check_runs', 'model_tokens', 'storage_byte_days')),
+	CONSTRAINT "usage_fact_daily_meter_check" CHECK(meter in ('gateway_requests', 'telemetry_records', 'model_tokens', 'storage_byte_days')),
 	CONSTRAINT "usage_fact_daily_units_check" CHECK("usage_fact_daily"."units" > 0),
 	CONSTRAINT "usage_fact_daily_token_usage_check" CHECK(("usage_fact_daily"."meter" = 'model_tokens'
       AND "usage_fact_daily"."input_tokens" IS NOT NULL AND "usage_fact_daily"."input_tokens" >= 0
@@ -42,7 +42,7 @@ CREATE TABLE `usage_fact_period` (
 	`output_tokens` integer,
 	`reasoning_output_tokens` integer,
 	`updated_at` integer NOT NULL,
-	CONSTRAINT "usage_fact_period_meter_check" CHECK(meter in ('gateway_requests', 'telemetry_records', 'check_runs', 'model_tokens', 'storage_byte_days')),
+	CONSTRAINT "usage_fact_period_meter_check" CHECK(meter in ('gateway_requests', 'telemetry_records', 'model_tokens', 'storage_byte_days')),
 	CONSTRAINT "usage_fact_period_units_check" CHECK("usage_fact_period"."units" > 0),
 	CONSTRAINT "usage_fact_period_token_usage_check" CHECK(("usage_fact_period"."meter" = 'model_tokens'
       AND "usage_fact_period"."input_tokens" IS NOT NULL AND "usage_fact_period"."input_tokens" >= 0

@@ -5,14 +5,14 @@
   import { AgentManagerModel } from '$lib/desktop-agents/manager-state.svelte';
 
   let {
-    projectId,
+    organizationId,
     manager,
   }: {
-    projectId: string;
+    organizationId: string;
     manager: AgentConnectionsBridge;
   } = $props();
 
-  const model = untrack(() => new AgentManagerModel(manager, projectId));
+  const model = untrack(() => new AgentManagerModel(manager, organizationId));
   $effect(() => () => model.dispose());
 </script>
 

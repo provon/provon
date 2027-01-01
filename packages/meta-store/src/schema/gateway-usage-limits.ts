@@ -46,16 +46,12 @@ export const gatewayUsagePolicies = sqliteTable(
     })
       .onDelete('cascade')
       .onUpdate('cascade'),
-    apiKeyScopeFk: foreignKey({
-      columns: [table.apiKeyId, table.projectId, table.orgId],
-      foreignColumns: [apiKeys.id, apiKeys.projectId, apiKeys.orgId],
+    apiKeyOrgFk: foreignKey({
+      columns: [table.apiKeyId, table.orgId],
+      foreignColumns: [apiKeys.id, apiKeys.orgId],
     })
       .onDelete('cascade')
       .onUpdate('cascade'),
-    scopeShapeCheck: check(
-      'gateway_usage_policies_scope_shape_check',
-      sql`(${table.apiKeyId} IS NULL OR ${table.projectId} IS NOT NULL)`,
-    ),
     metricCheck: check(
       'gateway_usage_policies_metric_check',
       sql`${table.metric} in ('requests', 'tokens', 'cost_usd')`,

@@ -1,17 +1,16 @@
 export type SettingsScope = 'account' | 'organization' | 'project';
 
 export type AccountSettingsSection = 'profile' | 'security';
-export type OrganizationSettingsSection = 'general' | 'members';
-export type ProjectSettingsSection =
+export type OrganizationSettingsSection =
   | 'general'
-  | 'access'
+  | 'members'
+  | 'providers'
+  | 'devices'
   | 'api-keys'
-  | 'notifications'
   | 'models'
   | 'rules'
-  | 'memories'
-  | 'mcp'
-  | 'danger';
+  | 'memories';
+export type ProjectSettingsSection = 'general' | 'access' | 'mcp' | 'danger';
 
 export type SettingsSection =
   | AccountSettingsSection
@@ -74,7 +73,16 @@ export function parseSettingsPath(
 
   if (segments[1] === 'organizations' && segments[2]) {
     const section = segments[3];
-    if (section === 'general' || section === 'members') {
+    if (
+      section === 'general' ||
+      section === 'members' ||
+      section === 'providers' ||
+      section === 'devices' ||
+      section === 'api-keys' ||
+      section === 'models' ||
+      section === 'rules' ||
+      section === 'memories'
+    ) {
       return { scope: 'organization', organizationId: segments[2], section };
     }
     if (section && extensionSections.includes(section)) {
@@ -93,11 +101,6 @@ export function parseSettingsPath(
     if (
       section === 'general' ||
       section === 'access' ||
-      section === 'api-keys' ||
-      section === 'notifications' ||
-      section === 'models' ||
-      section === 'rules' ||
-      section === 'memories' ||
       section === 'mcp' ||
       section === 'danger'
     ) {

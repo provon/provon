@@ -46,10 +46,9 @@ function makeStored(rule: Rule = makeRule()): StoredRule {
   };
 }
 
-async function seedProject(): Promise<string> {
+async function seedOrganization(): Promise<string> {
   const client = env.PROVON_META_DB;
   const orgId = uniq('org');
-  const projectId = uniq('proj');
   const now = Date.now();
   await client
     .prepare(
@@ -58,14 +57,7 @@ async function seedProject(): Promise<string> {
     )
     .bind(orgId, uniq('slug'), 'Rule Store D1 Test', now, now)
     .run();
-  await client
-    .prepare(
-      `INSERT INTO projects (id, org_id, slug, name, created_at, updated_at)
-       VALUES (?, ?, ?, 'Rule Store D1 Test', ?, ?)`,
-    )
-    .bind(projectId, orgId, uniq('pslug'), now, now)
-    .run();
-  return projectId;
+  return orgId;
 }
 
 function store(): DrizzleRuleStore {
@@ -74,14 +66,14 @@ function store(): DrizzleRuleStore {
 
 describe('DrizzleRuleStore revision guard on D1', () => {
   it('uses meta.changes to accept the current revision and reject a stale one', async () => {
-    const projectId = await seedProject();
+    const orgId = await seedOrganization();
     const ruleId = uniq('rule');
     const key = uniq('key');
     const rules = store();
-    await rules.ensureRules(projectId, [makeStored(makeRule({ id: ruleId, key, enabled: true }))]);
+    await rules.ensureRules(orgId, [makeStored(makeRule({ id: ruleId, key, enabled: true }))]);
 
     const updated = await rules.updateRule(
-      projectId,
+      orgId,
       ruleId,
       makeRule({ id: ruleId, key, enabled: false }),
       { expectedRevision: 1 },
@@ -92,7 +84,7 @@ describe('DrizzleRuleStore revision guard on D1', () => {
     expect(updated?.rule.enabled).toBe(false);
 
     await expect(
-      rules.updateRule(projectId, ruleId, makeRule({ id: ruleId, key, enabled: true }), {
+      rules.updateRule(orgId, ruleId, makeRule({ id: ruleId, key, enabled: true }), {
         expectedRevision: 1,
       }),
     ).rejects.toMatchObject({
@@ -101,28 +93,28 @@ describe('DrizzleRuleStore revision guard on D1', () => {
       currentRevision: 2,
     } satisfies Partial<RuleRevisionConflictError>);
 
-    const latest = await rules.getRule(projectId, ruleId);
+    const latest = await rules.getRule(orgId, ruleId);
     expect(latest?.revision).toBe(2);
     expect(latest?.rule.enabled).toBe(false);
   });
 
   it('returns null when the predicate matches no rule', async () => {
-    const projectId = await seedProject();
+    const orgId = await seedOrganization();
     await expect(
-      store().updateRule(projectId, uniq('missing'), makeRule(), { expectedRevision: 1 }),
+      store().updateRule(orgId, uniq('missing'), makeRule(), { expectedRevision: 1 }),
     ).resolves.toBeNull();
   });
 });
 
 describe('DrizzleRuleStore ensureRules on D1', () => {
   it('seeds a builtin-sized rule set without exceeding the bound-parameter limit', async () => {
-    const projectId = await seedProject();
+    const orgId = await seedOrganization();
     const rules = store();
     // 23 rules bind 230 parameters; one statement would overflow D1's 100-parameter cap.
     const seeded = Array.from({ length: 23 }, () =>
       makeStored(makeRule({ id: uniq('rule'), key: uniq('key') })),
     );
-    await rules.ensureRules(projectId, seeded);
-    expect(await rules.listRules(projectId)).toHaveLength(seeded.length);
+    await rules.ensureRules(orgId, seeded);
+    expect(await rules.listRules(orgId)).toHaveLength(seeded.length);
   });
 });

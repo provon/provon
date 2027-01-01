@@ -250,8 +250,7 @@ async function evaluateTarget(
   if (!target.apiKey) {
     return {
       decision: 'deny',
-      reason:
-        'Provon guard has no project API key. Run `provon auth login` and reinstall the hooks.',
+      reason: 'Provon guard has no API key. Run `provon auth login` and reinstall the hooks.',
       response: null,
       failed: true,
       traceId,
@@ -279,6 +278,7 @@ async function evaluateTarget(
           'content-type': 'application/json',
           'x-otel-trace-id': traceId,
           'x-otel-parent-span-id': spanId,
+          ...(target.projectId ? { 'x-provon-project-id': target.projectId } : {}),
         },
         body: JSON.stringify(requestBody),
         signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
@@ -311,7 +311,7 @@ async function evaluateTarget(
       return {
         decision: 'deny',
         reason:
-          'Provon guard rejected the project API key. Create a key with guard:invoke and reinstall the hooks.',
+          'Provon guard rejected the API key. Create a key with guard:invoke and reinstall the hooks.',
         response: null,
         failed: true,
         traceId,
@@ -509,6 +509,13 @@ async function writeStdout(text: string): Promise<void> {
 }
 
 async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): Promise<void> {
+  // Organization-level interactive sessions have no project target; their
+  // guard decisions still run, but project-attributed trace evidence is only
+  // produced by task sessions that carry a project id.
+  if (!target.projectId) {
+    debugLog('guard report skipped: no project target');
+    return;
+  }
   const span: OTelSpan = {
     trace_id: report.decision.traceId,
     span_id: report.decision.spanId,
@@ -571,7 +578,7 @@ async function uploadReport(target: ResolvedTraceTarget, report: GuardReport): P
     },
     resource_attributes: {
       'service.name': 'provon-agent-hooks',
-      'provon.project_id': target.projectId,
+      ...(target.projectId ? { 'provon.project_id': target.projectId } : {}),
     },
     scope_name: 'provon.guard',
     events:

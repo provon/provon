@@ -1,6 +1,6 @@
 import type { GatewayProviderModelCatalogEntry } from '../providers/types.js';
 
-type GatewayProviderModelSource = 'catalog' | 'upstream' | 'project_custom';
+type GatewayProviderModelSource = 'catalog' | 'upstream' | 'org_custom';
 
 export interface GatewayProviderModelDefinition extends GatewayProviderModelCatalogEntry {
   source?: GatewayProviderModelSource;

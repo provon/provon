@@ -5,7 +5,7 @@
  * Claude Code, Codex, and Cursor all accept the nested Claude-style
  * `hookSpecificOutput.additionalContext` response. The agent catalog's
  * `sessionContextOutput` capability records which hosts accept it; every other
- * host reads project memory and check rules through the API.
+ * host reads project memory and guides through the API.
  *
  * This module is pure and side-effect free so each host contract is unit
  * testable without spawning a process.

@@ -26,7 +26,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderKeys).values({
       id: 'target_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai-compatible',
       driverId: 'openai-compatible',
       displayName: 'Primary OpenAI-compatible',
@@ -47,7 +46,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderCredentials).values({
       id: 'credential_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       keyId: 'target_1',
       encryptedSecret,
       enabled: true,
@@ -58,7 +56,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderKeys).values({
       id: 'target_2',
       orgId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai-compatible',
       driverId: 'openai-compatible',
       displayName: 'Embeddings OpenAI-compatible',
@@ -72,7 +69,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderCredentials).values({
       id: 'credential_2',
       orgId: 'org_1',
-      projectId: 'project_1',
       keyId: 'target_2',
       encryptedSecret: embeddingsEncryptedSecret,
       enabled: true,
@@ -83,7 +79,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderKeyModelBindings).values({
       id: 'binding_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       keyId: 'target_1',
       gatewayModelId: 'gpt-4o',
       normalizedGatewayModelId: 'gpt-4o',
@@ -100,7 +95,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderKeyModelBindings).values({
       id: 'binding_2',
       orgId: 'org_1',
-      projectId: 'project_1',
       keyId: 'target_2',
       gatewayModelId: 'gpt-4o',
       normalizedGatewayModelId: 'gpt-4o',
@@ -117,7 +111,6 @@ describe('Gateway provider key resolver', () => {
     const selectCounter = countSelects(client);
     const keys = await keyStore.listEnabled({
       organizationId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai-compatible',
       authType: 'byok',
     });
@@ -150,7 +143,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderKeys).values({
       id: 'target_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai-compatible',
       driverId: 'openai-compatible',
       displayName: 'Primary OpenAI-compatible',
@@ -165,7 +157,6 @@ describe('Gateway provider key resolver', () => {
       {
         id: 'credential_1',
         orgId: 'org_1',
-        projectId: 'project_1',
         keyId: 'target_1',
         encryptedSecret: 'encrypted-secret-1',
         enabled: true,
@@ -176,7 +167,6 @@ describe('Gateway provider key resolver', () => {
       {
         id: 'credential_2',
         orgId: 'org_1',
-        projectId: 'project_1',
         keyId: 'target_1',
         encryptedSecret: 'encrypted-secret-2',
         enabled: true,
@@ -189,7 +179,6 @@ describe('Gateway provider key resolver', () => {
       {
         id: 'binding_1',
         orgId: 'org_1',
-        projectId: 'project_1',
         keyId: 'target_1',
         gatewayModelId: 'gpt-4o',
         normalizedGatewayModelId: 'gpt-4o',
@@ -204,7 +193,6 @@ describe('Gateway provider key resolver', () => {
       {
         id: 'binding_2',
         orgId: 'org_1',
-        projectId: 'project_1',
         keyId: 'target_1',
         gatewayModelId: 'text-embedding-3-large',
         normalizedGatewayModelId: 'text-embedding-3-large',
@@ -219,7 +207,6 @@ describe('Gateway provider key resolver', () => {
       {
         id: 'binding_3',
         orgId: 'org_1',
-        projectId: 'project_1',
         keyId: 'target_1',
         gatewayModelId: 'whisper-1',
         normalizedGatewayModelId: 'whisper-1',
@@ -237,7 +224,6 @@ describe('Gateway provider key resolver', () => {
     const selectCounter = countSelects(client);
     const keys = await keyStore.listEnabled({
       organizationId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai-compatible',
       authType: 'byok',
     });
@@ -267,7 +253,6 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderKeys).values({
       id: 'target_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai-compatible',
       driverId: 'openai-compatible',
       displayName: 'Primary OpenAI-compatible',
@@ -280,11 +265,10 @@ describe('Gateway provider key resolver', () => {
     await db.insert(gatewayProviderCredentials).values({
       id: 'credential_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       keyId: 'target_1',
       encryptedSecret: await encryptGatewayCredential({
         authSecret: credentialSecretKey,
-        projectId: 'project_1',
+        organizationId: 'org_1',
         credentialId: 'credential_1',
         secret: JSON.stringify({ apiKey }),
       }),
@@ -298,7 +282,7 @@ describe('Gateway provider key resolver', () => {
       db,
       credentialSecretKey,
     });
-    const keys = await manager.list({ organizationId: 'org_1', projectId: 'project_1' });
+    const keys = await manager.list({ organizationId: 'org_1' });
 
     expect(keys[0]?.credentials[0]).toMatchObject({
       id: 'credential_1',
@@ -317,7 +301,6 @@ describe('Gateway provider key model binding deletion', () => {
     await db.insert(gatewayProviderKeys).values({
       id: 'key_1',
       orgId: 'org_1',
-      projectId: 'project_1',
       provider: 'openai',
       driverId: 'openai',
       displayName: 'OpenAI key',
@@ -334,7 +317,6 @@ describe('Gateway provider key model binding deletion', () => {
     });
     const binding = await manager.upsertModelBinding({
       organizationId: 'org_1',
-      projectId: 'project_1',
       keyId: 'key_1',
       gatewayModelId: 'gpt-test',
       endpointTypes: ['chat-completions'],
@@ -343,7 +325,6 @@ describe('Gateway provider key model binding deletion', () => {
     await expect(
       manager.deleteModelBinding({
         organizationId: 'org_1',
-        projectId: 'project_1',
         keyId: 'key_1',
         bindingId: binding.id,
       }),
@@ -352,13 +333,12 @@ describe('Gateway provider key model binding deletion', () => {
     await expect(
       manager.deleteModelBinding({
         organizationId: 'org_1',
-        projectId: 'project_1',
         keyId: 'key_1',
         bindingId: binding.id,
       }),
     ).resolves.toBeUndefined();
 
-    const keys = await manager.list({ organizationId: 'org_1', projectId: 'project_1' });
+    const keys = await manager.list({ organizationId: 'org_1' });
     expect(keys[0]?.modelBindings ?? []).toHaveLength(0);
   });
 });
@@ -380,24 +360,9 @@ async function createMinimalProviderKeySchema(client: Client): Promise<void> {
       updated_at INTEGER NOT NULL,
       deleted_at INTEGER
     )`,
-    `CREATE TABLE projects (
-      id TEXT PRIMARY KEY,
-      org_id TEXT NOT NULL,
-      slug TEXT NOT NULL,
-      name TEXT NOT NULL,
-      description TEXT NOT NULL DEFAULT '',
-      raw_payload_retention_days INTEGER NOT NULL DEFAULT 30,
-      archive_enabled INTEGER NOT NULL DEFAULT 1,
-      default_dashboard_id TEXT,
-      activated_at INTEGER,
-      created_at INTEGER NOT NULL,
-      updated_at INTEGER NOT NULL,
-      deleted_at INTEGER
-    )`,
     `CREATE TABLE gateway_provider_keys (
       id TEXT PRIMARY KEY,
       org_id TEXT NOT NULL,
-      project_id TEXT NOT NULL,
       provider TEXT NOT NULL,
       driver_id TEXT NOT NULL,
       provider_kind TEXT NOT NULL DEFAULT 'preset',
@@ -420,7 +385,6 @@ async function createMinimalProviderKeySchema(client: Client): Promise<void> {
     `CREATE TABLE gateway_provider_credentials (
       id TEXT PRIMARY KEY,
       org_id TEXT NOT NULL,
-      project_id TEXT NOT NULL,
       key_id TEXT NOT NULL,
       label TEXT,
       encrypted_secret TEXT NOT NULL,
@@ -433,7 +397,6 @@ async function createMinimalProviderKeySchema(client: Client): Promise<void> {
     `CREATE TABLE gateway_provider_key_model_bindings (
       id TEXT PRIMARY KEY,
       org_id TEXT NOT NULL,
-      project_id TEXT NOT NULL,
       key_id TEXT NOT NULL,
       gateway_model_id TEXT NOT NULL,
       normalized_gateway_model_id TEXT NOT NULL,
@@ -455,8 +418,6 @@ async function createMinimalProviderKeySchema(client: Client): Promise<void> {
   await client.batch([
     `INSERT INTO organizations (id, slug, name, created_at, updated_at)
      VALUES ('org_1', 'org-1', 'Org 1', 0, 0)`,
-    `INSERT INTO projects (id, org_id, slug, name, created_at, updated_at)
-     VALUES ('project_1', 'org_1', 'project-1', 'Project 1', 0, 0)`,
   ]);
 }
 

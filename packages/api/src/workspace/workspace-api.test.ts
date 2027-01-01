@@ -679,12 +679,7 @@ describe('Workspace protocol routes', () => {
   });
 
   it('mounts API key usage policy mutations on the workspace HTTP API', async () => {
-    const services = sessionServices({
-      id: 'user_1',
-      email: 'user@example.com',
-      canCreateOrganizations: true,
-      organizations: [],
-    });
+    const services = sessionServices(projectOwnerUser());
     const createUsagePolicyForUser = vi.fn(async () => ({ id: 'policy_1' }));
     const updateUsagePolicyForUser = vi.fn(async () => ({ id: 'policy_1' }));
     const deleteUsagePolicyForUser = vi.fn(async () => ({}));
@@ -741,7 +736,7 @@ describe('Workspace protocol routes', () => {
     expect(deleteResponse.status).toBe(200);
     expect(createUsagePolicyForUser).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'user_1' }),
-      'project_1',
+      'org_1',
       {
         keyId: 'key_1',
         enabled: true,
@@ -755,7 +750,7 @@ describe('Workspace protocol routes', () => {
     );
     expect(updateUsagePolicyForUser).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'user_1' }),
-      'project_1',
+      'org_1',
       {
         keyId: 'key_1',
         policyId: 'policy_1',
@@ -767,18 +762,13 @@ describe('Workspace protocol routes', () => {
     );
     expect(deleteUsagePolicyForUser).toHaveBeenCalledWith(
       expect.objectContaining({ id: 'user_1' }),
-      'project_1',
+      'org_1',
       { keyId: 'key_1', policyId: 'policy_1' },
     );
   });
 
   it('preserves API key usage policy validation messages from the Workbench actions', async () => {
-    const services = sessionServices({
-      id: 'user_1',
-      email: 'user@example.com',
-      canCreateOrganizations: true,
-      organizations: [],
-    });
+    const services = sessionServices(projectOwnerUser());
     const createUsagePolicyForUser = vi.fn();
     services.projectApiKeys = { createUsagePolicyForUser } as never;
     const app = createWorkspaceRoutes({
@@ -850,7 +840,7 @@ describe('Workspace protocol routes', () => {
       sessionServices: services,
     });
 
-    const response = await app.request('/v1/projects/project_1/gateway/observability', {
+    const response = await app.request('/v1/organizations/org_1/gateway/observability', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -867,22 +857,18 @@ describe('Workspace protocol routes', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(updateForUser).toHaveBeenCalledWith(
-      expect.objectContaining({ id: 'user_1' }),
-      'project_1',
-      {
-        enabled: true,
-        config: expect.objectContaining({
-          providers: [{ provider: 'openai', enabled: false }],
-          observability: {
-            traceCapture: {
-              mode: 'filtered',
-              filters: [{ type: 'duration_ms', op: 'gte', value: 12_000 }],
-            },
+    expect(updateForUser).toHaveBeenCalledWith(expect.objectContaining({ id: 'user_1' }), 'org_1', {
+      enabled: true,
+      config: expect.objectContaining({
+        providers: [{ provider: 'openai', enabled: false }],
+        observability: {
+          traceCapture: {
+            mode: 'filtered',
+            filters: [{ type: 'duration_ms', op: 'gte', value: 12_000 }],
           },
-        }),
-      },
-    );
+        },
+      }),
+    });
   });
 
   it('mounts project integrations on the workspace HTTP API', async () => {

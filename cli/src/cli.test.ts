@@ -1,4 +1,7 @@
 import { describe, expect, it } from 'vitest';
+import { mkdtemp, readFile, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import packageJson from '../package.json';
 import { runCli } from './cli.js';
 
@@ -48,7 +51,7 @@ describe('provon CLI', () => {
     expect(help).toContain('--profile');
     expect(help).toContain('auth');
     expect(help).toContain('config');
-    expect(help).toContain('check');
+    expect(help).toContain('guides');
     expect(help).not.toContain('findings');
     expect(help).toMatch(/^\s+hook\b/m);
     expect(help).toMatch(/^\s+plugin\b/m);
@@ -165,7 +168,7 @@ describe('provon CLI', () => {
       stderr: (s) => stderr.push(s),
     });
     expect(code).toBe(6);
-    expect(stderr.join('')).toContain('MISSING_PROJECT_ID');
+    expect(stderr.join('')).toContain('hook.install.missing_project_api_key');
   });
 
   it('exposes the task runner lifecycle commands', async () => {
@@ -178,6 +181,43 @@ describe('provon CLI', () => {
     const help = chunks.join('');
     for (const command of ['start', 'run', 'stop', 'status', 'logs']) {
       expect(help).toMatch(new RegExp(`^\\s+${command}\\b`, 'm'));
+    }
+  });
+
+  it('persists device identity on first runner status and reuses it on the next start', async () => {
+    const directory = await mkdtemp(join(tmpdir(), 'provon-runner-identity-'));
+    try {
+      const env = { PROVON_RUNNER_DIR: directory, HOME: directory };
+      const readStatus = async () => {
+        const stdout: string[] = [];
+        const code = await runCli(['runner', 'status'], {
+          env,
+          stdout: (chunk) => stdout.push(chunk),
+          stderr: () => undefined,
+        });
+        expect(code).toBe(0);
+        return JSON.parse(stdout.join('')) as {
+          data: { deviceId: string; deviceName: string; running: boolean };
+        };
+      };
+      const first = await readStatus();
+      expect(first.data.deviceId).toBeTruthy();
+      expect(first.data.running).toBe(false);
+
+      const startCode = await runCli(['runner', 'run'], {
+        env,
+        stdout: () => undefined,
+        stderr: () => undefined,
+      });
+      expect(startCode).toBe(3);
+      const second = await readStatus();
+      expect(second.data.deviceId).toBe(first.data.deviceId);
+      const persisted = JSON.parse(await readFile(join(directory, 'state.json'), 'utf8')) as {
+        deviceId: string;
+      };
+      expect(persisted.deviceId).toBe(first.data.deviceId);
+    } finally {
+      await rm(directory, { recursive: true, force: true });
     }
   });
 

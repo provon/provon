@@ -109,6 +109,20 @@ export const SPANS_OBSERVABILITY_VIEW = {
       improvementDirection: 'increase',
       aggregationKind: 'additive',
     },
+    model_input_tokens: {
+      id: 'model_input_tokens',
+      label: 'Model Call Input Tokens',
+      valueFormat: 'number',
+      improvementDirection: 'neutral',
+      aggregationKind: 'additive',
+    },
+    model_output_tokens: {
+      id: 'model_output_tokens',
+      label: 'Model Call Output Tokens',
+      valueFormat: 'number',
+      improvementDirection: 'neutral',
+      aggregationKind: 'additive',
+    },
     total_cost: {
       id: 'total_cost',
       label: 'Total Cost',
@@ -162,6 +176,13 @@ export const SPANS_OBSERVABILITY_VIEW = {
       cardinality: 'medium',
       defaultLimit: 20,
       drilldownFilter: 'agent_name',
+    },
+    service: {
+      id: 'service',
+      label: 'Agent Service',
+      valueType: 'string',
+      cardinality: 'medium',
+      defaultLimit: 10,
     },
     status: {
       id: 'status',

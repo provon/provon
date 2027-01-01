@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import path from 'node:path';
 import type { AttributeValue, OTelSpan } from '@provon/telemetry-schema';
 import type { MemoryRecord } from '@provon/memory';
 import { taskRunAttributesFromEnv } from '@provon/observability/trace/task-telemetry';
@@ -30,9 +32,6 @@ import {
 export interface RuntimeState {
   ready: boolean;
   invalidKey: boolean;
-  projectId?: string;
-  projectSlug?: string;
-  projectName?: string;
   lastProbeError?: string;
 }
 
@@ -46,16 +45,17 @@ export class ProvonRuntime {
   readonly guard: ToolGuard;
   readonly trace: TraceManager;
   readonly memoryContext: SessionContextCache;
-  readonly checksContext: SessionContextCache;
+  readonly guidesContext: SessionContextCache;
   readonly state: RuntimeState = { ready: false, invalidKey: false };
 
   private timer: ReturnType<typeof setInterval> | undefined;
   private lastDecision: LastGuardDecision | undefined;
   private readonly pendingAskQuestions = new PendingAskQuestions();
-  private readyPromise: Promise<void> | undefined;
+  private readonly taskAttributes: Record<string, string>;
 
-  constructor(ctx: Context, config: Config) {
-    this.config = resolveConfig(config);
+  constructor(ctx: Context, config: Config, env = process.env) {
+    this.config = resolveConfig(config, env);
+    this.taskAttributes = taskRunAttributesFromEnv(env);
     this.logger = createLogger(ctx);
     this.client = this.config.apiKey
       ? new ProvonClient({
@@ -66,7 +66,16 @@ export class ProvonRuntime {
           guardTimeoutMs: this.config.guardTimeoutMs,
         })
       : null;
-    this.spool = this.client ? new SpanSpool(this.config.spoolDir, this.logger) : null;
+    const { apiOrigin, otelOrigin, projectId, spoolDir } = this.config;
+    const spoolScope = projectId
+      ? createHash('sha256')
+          .update(JSON.stringify([apiOrigin, otelOrigin, projectId]))
+          .digest('hex')
+      : undefined;
+    this.spool =
+      this.client && spoolScope
+        ? new SpanSpool(path.join(spoolDir, spoolScope), this.logger)
+        : null;
     this.exporter =
       this.client && this.spool
         ? new SpanExporter(
@@ -90,7 +99,6 @@ export class ProvonRuntime {
     });
     this.guard = new ToolGuard(this);
     this.memoryContext = new SessionContextCache(async () => {
-      await this.waitForProjectReady();
       if (!this.client) return null;
       try {
         return await this.client.getMemoryContext();
@@ -99,29 +107,19 @@ export class ProvonRuntime {
         return null;
       }
     }, this.logger);
-    this.checksContext = new SessionContextCache(async () => {
-      await this.waitForProjectReady();
+    this.guidesContext = new SessionContextCache(async () => {
       if (!this.client) return null;
       try {
-        return await this.client.getCheckContext();
+        return await this.client.getGuidesContext();
       } catch (error) {
-        this.logger.debug?.(`provon check context fetch failed: ${errorMessage(error)}`);
+        this.logger.debug?.(`provon guides context fetch failed: ${errorMessage(error)}`);
         return null;
       }
     }, this.logger);
   }
 
-  /** Start background discovery and keep its promise for first-turn sync. */
   kickOff(): void {
-    this.readyPromise = this.start().catch(() => undefined);
-  }
-
-  private async waitForProjectReady(timeoutMs = 2_500): Promise<void> {
-    if (!this.readyPromise) return;
-    await Promise.race([
-      this.readyPromise,
-      new Promise<void>((resolve) => setTimeout(resolve, timeoutMs)),
-    ]);
+    void this.start();
   }
 
   /** Explicit-write entry point for `/provon remember`. */
@@ -159,7 +157,7 @@ export class ProvonRuntime {
   }
 
   async start(): Promise<void> {
-    if (!this.client || !this.exporter) {
+    if (!this.client) {
       this.logger.info(
         'Provon is not connected: set apiOrigin and apiKey in Settings → Plugins → Provon.',
       );
@@ -167,28 +165,24 @@ export class ProvonRuntime {
     }
 
     try {
-      const probe = await this.client.probe();
+      await this.client.probe();
       this.state.ready = true;
-      this.state.projectId = probe.projectId ?? this.config.projectId;
-      this.state.projectSlug = probe.projectSlug;
-      this.state.projectName = probe.projectName;
-      this.client.updateProjectId(this.state.projectId);
       this.logger.info(
-        `Provon connected${probe.projectName ? ` (${probe.projectName})` : ''}; ${this.config.mode === 'protect' ? 'protecting' : 'observing'}.`,
+        `Provon connected; ${this.config.mode === 'protect' ? 'protecting' : 'observing'}.`,
       );
       this.startFlushTimer();
-      await this.exporter.drainSpool();
+      await this.exporter?.drainSpool();
     } catch (error) {
       if (error instanceof Error && 'status' in error && error.status === 401) {
         this.markInvalidKey();
         return;
       }
       if (error instanceof Error && 'status' in error && error.status === 403) {
-        // The key is valid but lacks workspace:read; trace and guard can still work.
+        // The key may be limited to the Agent's integration capabilities.
         this.state.ready = true;
-        this.state.lastProbeError = 'Project discovery skipped: key lacks workspace:read.';
+        this.state.lastProbeError = 'Connection probe requires workspace:read.';
         this.startFlushTimer();
-        await this.exporter.drainSpool();
+        await this.exporter?.drainSpool();
         return;
       }
       // A transient probe failure must not disable local evidence capture.
@@ -196,13 +190,15 @@ export class ProvonRuntime {
       this.state.lastProbeError = errorMessage(error);
       this.logger.warn(`Provon connection probe failed: ${errorMessage(error)}`);
       this.startFlushTimer();
-      await this.exporter.drainSpool();
+      await this.exporter?.drainSpool();
     }
   }
 
   exportSpans(spans: readonly OTelSpan[]): void {
     if (!this.canSend || spans.length === 0) return;
-    const taskAttrs = taskRunAttributesFromEnv(process.env);
+    // Interactive organization sessions have no project, so traces have nowhere to land.
+    if (!this.config.projectId) return;
+    const taskAttrs = this.taskAttributes;
     const tagged =
       Object.keys(taskAttrs).length > 0
         ? spans.map((span) => ({
@@ -355,14 +351,12 @@ export class ProvonRuntime {
   markInvalidKey(): void {
     if (this.state.invalidKey) return;
     this.state.invalidKey = true;
-    this.state.lastProbeError = 'Provon rejected the project API key.';
-    this.logger.warn(
-      'Provon rejected the project API key. Set a default project key in Settings → Plugins → Provon.',
-    );
+    this.state.lastProbeError = 'Provon rejected the API key.';
+    this.logger.warn('Provon rejected the API key. Update it in Settings → Plugins → Provon.');
   }
 
   resourceAttributes(): Record<string, AttributeValue> {
-    const projectId = this.state.projectId ?? this.config.projectId;
+    const { projectId } = this.config;
     return {
       'service.name': 'deepseek-harness',
       'provon.integration': 'dsh-plugin',
@@ -379,16 +373,13 @@ export class ProvonRuntime {
     }
     if (this.state.invalidKey) {
       lines.push('Provon · disconnected (invalid API key)');
-      lines.push('Set a default project key in Settings → Plugins → Provon.');
+      lines.push('Update the API key in Settings → Plugins → Provon.');
       return lines.join('\n');
     }
 
     lines.push(`Provon · ${this.config.mode === 'protect' ? 'protecting' : 'observing'}`);
     lines.push(`Endpoint: ${this.config.apiOrigin}`);
-    if (this.state.projectName || this.state.projectId) {
-      const id = this.state.projectId ? ` (${this.state.projectId})` : '';
-      lines.push(`Project: ${this.state.projectName ?? 'connected'}${id}`);
-    }
+    if (this.config.projectId) lines.push(`Project: ${this.config.projectId}`);
     lines.push(
       `Trace: ${this.config.traceEnabled ? `on (${this.config.traceContent})` : 'off'} · Guard: ${
         this.config.guardEnabled ? `on (fail ${this.config.guardFailMode})` : 'off'
@@ -413,13 +404,13 @@ export class ProvonRuntime {
     if (this.timer) clearInterval(this.timer);
     this.timer = undefined;
     this.memoryContext.dispose();
-    this.checksContext.dispose();
+    this.guidesContext.dispose();
     void this.finishDisposal();
   }
 
   async disposeSession(session: Session): Promise<void> {
     this.memoryContext.forgetSession(session.id);
-    this.checksContext.forgetSession(session.id);
+    this.guidesContext.forgetSession(session.id);
     try {
       await this.trace.dispose(session);
       await this.exporter?.flush();

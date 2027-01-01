@@ -1,6 +1,5 @@
 import { and, desc, eq, inArray } from 'drizzle-orm';
 import type { InboxActivity, InboxItemState } from '@provon/inbox/inbox';
-import type { InboxNotificationPreferences } from '@provon/inbox/inbox-notifications';
 import type {
   InboxStore,
   RecordInboxActivityInput,
@@ -9,69 +8,14 @@ import type {
   SetInboxItemSnoozedInput,
 } from '@provon/inbox/inbox-store';
 import type { MetaDb } from '../db/meta-db.js';
-import {
-  projectInboxActivities,
-  projectInboxNotifications,
-  projectInboxStates,
-} from '../schema/inbox.js';
+import { projectInboxActivities, projectInboxStates } from '../schema/inbox.js';
 
 /**
- * Drizzle-backed project inbox persistence: per-member state, notification
- * preferences, and the latest comment activity addressed to each member.
+ * Drizzle-backed project inbox persistence: per-member state and the latest
+ * comment activity addressed to each member.
  */
 export class DrizzleInboxStore implements InboxStore {
   constructor(private readonly db: MetaDb) {}
-
-  async getInboxNotificationPreferences(
-    projectId: string,
-    userId: string,
-  ): Promise<InboxNotificationPreferences | null> {
-    const row = await this.db
-      .select({
-        scope: projectInboxNotifications.scope,
-        kinds: projectInboxNotifications.kinds,
-        system: projectInboxNotifications.system,
-      })
-      .from(projectInboxNotifications)
-      .where(
-        and(
-          eq(projectInboxNotifications.projectId, projectId),
-          eq(projectInboxNotifications.userId, userId),
-        ),
-      )
-      .limit(1)
-      .then((rows) => rows[0]);
-    return row ? { scope: row.scope, kinds: row.kinds, system: row.system } : null;
-  }
-
-  async setInboxNotificationPreferences(
-    projectId: string,
-    userId: string,
-    preferences: InboxNotificationPreferences,
-    now: number,
-  ): Promise<InboxNotificationPreferences> {
-    const values = {
-      projectId,
-      userId,
-      scope: preferences.scope,
-      kinds: preferences.kinds,
-      system: preferences.system,
-      updatedAt: now,
-    };
-    await this.db
-      .insert(projectInboxNotifications)
-      .values(values)
-      .onConflictDoUpdate({
-        target: [projectInboxNotifications.projectId, projectInboxNotifications.userId],
-        set: {
-          scope: values.scope,
-          kinds: values.kinds,
-          system: values.system,
-          updatedAt: values.updatedAt,
-        },
-      });
-    return { scope: preferences.scope, kinds: preferences.kinds, system: preferences.system };
-  }
 
   async listInboxItemStates(
     projectId: string,

@@ -104,12 +104,11 @@ const ANTHROPIC_MODEL_FEATURES: GatewayProviderFeature[] = [
 export async function seedGatewayProviderKeys(
   db: MetaDb,
   organizationId: string,
-  projectId: string,
   anchorMs: number,
   credentialSecretKey: string,
 ): Promise<GatewayProviderKeysSeedResult> {
-  const keys = buildSeedKeys(projectId, anchorMs);
-  const keyRows = keys.map((key, index) => keyRow(organizationId, projectId, anchorMs, key, index));
+  const keys = buildSeedKeys(organizationId, anchorMs);
+  const keyRows = keys.map((key, index) => keyRow(organizationId, anchorMs, key, index));
   const credentialRows = [];
   const bindingRows = [];
 
@@ -118,7 +117,6 @@ export async function seedGatewayProviderKeys(
       credentialRows.push(
         await credentialRow({
           organizationId,
-          projectId,
           anchorMs,
           credentialSecretKey,
           key,
@@ -130,9 +128,7 @@ export async function seedGatewayProviderKeys(
     }
 
     for (const [bindingIndex, binding] of key.modelBindings.entries()) {
-      bindingRows.push(
-        bindingRow(organizationId, projectId, anchorMs, key, keyIndex, binding, bindingIndex),
-      );
+      bindingRows.push(bindingRow(organizationId, anchorMs, key, keyIndex, binding, bindingIndex));
     }
   }
 
@@ -147,11 +143,11 @@ export async function seedGatewayProviderKeys(
   };
 }
 
-function buildSeedKeys(projectId: string, anchorMs: number): SeedProviderKey[] {
-  const keyId = (scenario: string) => seedHashId('gwky', [projectId, scenario]);
-  const credentialId = (scenario: string) => seedHashId('gwcr', [projectId, scenario]);
-  const bindingId = (scenario: string) => seedHashId('gwmb', [projectId, scenario]);
-  const pricingProfileIds = seedModelPricingProfileIds(projectId);
+function buildSeedKeys(organizationId: string, anchorMs: number): SeedProviderKey[] {
+  const keyId = (scenario: string) => seedHashId('gwky', [organizationId, scenario]);
+  const credentialId = (scenario: string) => seedHashId('gwcr', [organizationId, scenario]);
+  const bindingId = (scenario: string) => seedHashId('gwmb', [organizationId, scenario]);
+  const pricingProfileIds = seedModelPricingProfileIds(organizationId);
 
   return [
     {
@@ -431,7 +427,6 @@ function buildSeedKeys(projectId: string, anchorMs: number): SeedProviderKey[] {
 
 function keyRow(
   organizationId: string,
-  projectId: string,
   anchorMs: number,
   key: SeedProviderKey,
   index: number,
@@ -441,7 +436,6 @@ function keyRow(
   return {
     id: key.id,
     orgId: organizationId,
-    projectId: projectId,
     provider: key.provider,
     driverId: key.provider,
     providerKind: 'preset',
@@ -463,7 +457,6 @@ function keyRow(
 
 async function credentialRow(input: {
   organizationId: string;
-  projectId: string;
   anchorMs: number;
   credentialSecretKey: string;
   key: SeedProviderKey;
@@ -481,7 +474,7 @@ async function credentialRow(input: {
   };
   const encryptedSecret = await encryptGatewayCredential({
     authSecret: input.credentialSecretKey,
-    projectId: input.projectId,
+    organizationId: input.organizationId,
     credentialId: input.credential.id,
     secret: seedJson(secret),
   });
@@ -489,7 +482,6 @@ async function credentialRow(input: {
   return {
     id: input.credential.id,
     orgId: input.organizationId,
-    projectId: input.projectId,
     keyId: input.key.id,
     label: input.credential.label,
     encryptedSecret,
@@ -503,7 +495,6 @@ async function credentialRow(input: {
 
 function bindingRow(
   organizationId: string,
-  projectId: string,
   anchorMs: number,
   key: SeedProviderKey,
   keyIndex: number,
@@ -515,7 +506,6 @@ function bindingRow(
   return {
     id: binding.id,
     orgId: organizationId,
-    projectId: projectId,
     keyId: key.id,
     gatewayModelId: binding.gatewayModelId,
     normalizedGatewayModelId:

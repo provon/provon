@@ -1,5 +1,5 @@
 import { desktopAgentDefinition } from './catalog';
-import type { AgentConnection, AgentConnectionsView, AgentProjectRef } from './connections';
+import type { AgentConnection, AgentConnectionsView, AgentOrganizationRef } from './connections';
 
 export type AgentManagerMessage = { tone: 'info' | 'ok' | 'error'; text: string };
 
@@ -15,10 +15,10 @@ export interface AgentStatusPresentation {
   readonly title: string;
 }
 
-export interface ProjectBannerPresentation {
+export interface OrganizationBannerPresentation {
   readonly text: string;
-  readonly tone: 'project' | 'muted';
-  readonly icon: 'folder' | 'circle-alert';
+  readonly tone: 'organization' | 'muted';
+  readonly icon: 'building' | 'circle-alert';
   readonly title: string;
 }
 
@@ -48,9 +48,10 @@ export function agentIconUrl(agentId: string): string | null {
   return desktopAgentDefinition(agentId).icon;
 }
 
-export function projectDisplayLabel(project: AgentProjectRef | null | undefined): string {
-  if (!project) return '';
-  return project.organizationName ? `${project.organizationName} / ${project.name}` : project.name;
+export function organizationDisplayLabel(
+  organization: AgentOrganizationRef | null | undefined,
+): string {
+  return organization?.name ?? '';
 }
 
 export function selectedProfileName(
@@ -92,7 +93,7 @@ export function effectiveAgentConnection(
         edition: null,
         installed: false,
         connectable: false,
-        projectId: null,
+        organizationId: null,
         apiUrl: null,
         configPath: null,
       };
@@ -109,7 +110,7 @@ export function effectiveAgentConnection(
     ...agent,
     profile: entry.profile,
     installed: entry.installed,
-    projectId: entry.projectId,
+    organizationId: entry.organizationId,
     apiUrl: entry.apiUrl,
     configPath: entry.configPath || agent.configPath,
   };
@@ -124,7 +125,7 @@ export function sortedAgentConnections(
     .map((agent, index) => ({ agent: effectiveAgentConnection(agent, choices), index }))
     .sort((left, right) => {
       const rank = (entry: AgentConnection): number => {
-        if (entry.installed && entry.projectId) return 0;
+        if (entry.installed && entry.organizationId) return 0;
         if (entry.installed || entry.editions?.some((edition) => edition.installed)) return 1;
         if (entry.presence === 'installed') return 2;
         if (entry.presence === 'config-only') return 3;
@@ -149,9 +150,8 @@ export function agentStatusPresentation(
     };
   }
   if (effectiveAgent.installed && effectiveAgent.presence !== 'installed') {
-    const bound = view.projects.find((project) => project.id === effectiveAgent.projectId);
-    const binding = effectiveAgent.projectId
-      ? ` connected to ${bound ? projectDisplayLabel(bound) : `project ${effectiveAgent.projectId}`}`
+    const binding = effectiveAgent.organizationId
+      ? ` connected to organization ${effectiveAgent.organizationId}`
       : '';
     return {
       text: 'Integration remains · agent not found',
@@ -160,38 +160,30 @@ export function agentStatusPresentation(
       title: `${label} was not found, but its Provon integration${binding} can still be disconnected.`,
     };
   }
-  if (effectiveAgent.installed && effectiveAgent.projectId) {
-    if (view.project && effectiveAgent.projectId === view.project.id) {
-      const full = projectDisplayLabel(view.project);
+  if (effectiveAgent.installed && effectiveAgent.organizationId) {
+    if (!view.organization || effectiveAgent.organizationId === view.organization.id) {
       return {
         text: 'Connected',
         tone: 'ok',
         icon: 'connected',
-        title: `Connected to ${full}`,
-      };
-    }
-    const bound = view.projects.find((project) => project.id === effectiveAgent.projectId);
-    if (bound) {
-      return {
-        text: `Connected to ${bound.name}`,
-        tone: 'ok',
-        icon: 'connected',
-        title: `Connected to ${projectDisplayLabel(bound)}`,
+        title: view.organization
+          ? `Connected to ${organizationDisplayLabel(view.organization)}`
+          : `Organization ${effectiveAgent.organizationId}`,
       };
     }
     return {
-      text: 'Connected to another project',
+      text: 'Connected to another organization',
       tone: 'ok',
       icon: 'connected',
-      title: `Project ${effectiveAgent.projectId}`,
+      title: `Organization ${effectiveAgent.organizationId}`,
     };
   }
   if (effectiveAgent.installed) {
     return {
-      text: 'Installed · project unknown',
+      text: 'Installed · organization unknown',
       tone: 'off',
       icon: 'circle-dot',
-      title: 'Installed, but the project target could not be read.',
+      title: 'Installed, but the organization target could not be read.',
     };
   }
   if (effectiveAgent.presence === 'not-found') {
@@ -266,14 +258,14 @@ export function agentRowPresentations(
   });
 }
 
-export function projectBannerPresentation(
+export function organizationBannerPresentation(
   view: AgentConnectionsView | null,
   failed: boolean,
-): ProjectBannerPresentation | null {
+): OrganizationBannerPresentation | null {
   if (!view && failed) return null;
-  if (view?.project) {
-    const full = projectDisplayLabel(view.project);
-    return { text: full, tone: 'project', icon: 'folder', title: full };
+  if (view?.organization) {
+    const label = organizationDisplayLabel(view.organization);
+    return { text: label, tone: 'organization', icon: 'building', title: label };
   }
   if (view?.signedOut) {
     return {
@@ -292,15 +284,15 @@ export function projectBannerPresentation(
     };
   }
   return {
-    text: 'Open a project to connect',
+    text: 'Open an organization to manage agents',
     tone: 'muted',
-    icon: 'folder',
-    title: 'Open a project to connect',
+    icon: 'building',
+    title: 'Open an organization to manage agents',
   };
 }
 
-export function canManageProjectAgents(view: AgentConnectionsView | null): boolean {
-  return Boolean(view && view.project && !view.signedOut && !view.workspaceError);
+export function canManageOrganizationAgents(view: AgentConnectionsView | null): boolean {
+  return Boolean(view && view.organization && !view.signedOut && !view.workspaceError);
 }
 
 export function canSelectAgent(
@@ -309,7 +301,9 @@ export function canSelectAgent(
   locked: boolean,
 ): boolean {
   if (locked || requiresEdition(effectiveAgent)) return false;
-  return effectiveAgent.installed || (effectiveAgent.connectable && canManageProjectAgents(view));
+  return (
+    effectiveAgent.installed || (effectiveAgent.connectable && canManageOrganizationAgents(view))
+  );
 }
 
 export function agentManagerHint(
@@ -326,10 +320,10 @@ export function agentManagerHint(
     return connected ? 'Sign in to connect more agents.' : 'Sign in to Provon, then refresh.';
   }
   if (view.workspaceError) return 'Refresh to try again.';
-  if (!view.project) {
+  if (!view.organization) {
     return connected
-      ? 'Open a project in Provon to connect an agent.'
-      : 'Open a project in Provon, then refresh.';
+      ? 'Open an organization in Provon to connect an agent.'
+      : 'Open an organization in Provon, then refresh.';
   }
   if (agents.some((agent) => canSelectAgent(view, agent, false))) {
     return selectionPrompt ? 'Select an agent to connect or disconnect.' : '';
@@ -349,7 +343,7 @@ export function selectedAgentIds(
 ): { connectable: string[]; disconnectable: string[] } {
   const connectable: string[] = [];
   const disconnectable: string[] = [];
-  const canConnect = canManageProjectAgents(view);
+  const canConnect = canManageOrganizationAgents(view);
   for (const id of selected) {
     const base = view?.agents.find((candidate) => candidate.agent === id);
     if (!base) continue;
@@ -379,7 +373,7 @@ export function agentActionChoices(
   return { profiles, editions };
 }
 
-/** Never carry a checked row to a different project, edition or profile. */
+/** Never carry a checked row to a different organization, edition or profile. */
 export function reconcileAgentManagerState(
   previous: AgentConnectionsView | null,
   selected: Iterable<string>,
@@ -388,9 +382,10 @@ export function reconcileAgentManagerState(
 ): {
   selected: string[];
   choices: AgentManagerChoices;
-  projectChanged: boolean;
+  organizationChanged: boolean;
 } {
-  const projectChanged = (view.project?.id ?? null) !== (previous?.project?.id ?? null);
+  const organizationChanged =
+    (view.organization?.id ?? null) !== (previous?.organization?.id ?? null);
   const profiles: Record<string, string> = {};
   const editions: Record<string, string> = {};
   const currentById = new Map(view.agents.map((agent) => [agent.agent, agent]));
@@ -406,7 +401,7 @@ export function reconcileAgentManagerState(
     }
   }
   const nextChoices = { profiles, editions };
-  const nextSelected = projectChanged
+  const nextSelected = organizationChanged
     ? []
     : [...selected].filter((id) => {
         const oldBase = previousById.get(id);
@@ -420,5 +415,5 @@ export function reconcileAgentManagerState(
           canSelectAgent(view, entry, false)
         );
       });
-  return { selected: nextSelected, choices: nextChoices, projectChanged };
+  return { selected: nextSelected, choices: nextChoices, organizationChanged };
 }

@@ -1,6 +1,6 @@
 ---
 description: REST reference for normalized OpenTelemetry logs and metric points — query parameters, response fields, pagination, time ranges, and errors.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Telemetry Read API
@@ -9,9 +9,9 @@ Returns normalized OpenTelemetry **logs** and **metric points** for a project. U
 [Trace Read API](./traces.md) for trace, span, conversation, and observed-user views, and the
 [OTLP/HTTP API](./otlp.md) to ingest traces, logs, and metrics.
 
-Public clients call `/v1/logs` and `/v1/metrics` with a project API key carrying
-`telemetry:read`; the key selects the project. Signed-in Workbench callers may use the
-project-qualified forms.
+Public clients call `/v1/logs` and `/v1/metrics` with an API key carrying `telemetry:read`. A
+project-scoped key selects its project; an organization API key names the project with
+`x-provon-project-id`. Signed-in Workbench callers may use the project-qualified forms.
 
 | Method | Public path | Workbench path                 | Purpose            |
 | ------ | ----------- | ------------------------------ | ------------------ |
@@ -148,12 +148,12 @@ was accepted, not immediately queryable.
 
 ## Errors
 
-| Status | Meaning                                                            |
-| ------ | ------------------------------------------------------------------ |
-| `400`  | Missing/invalid time range, `startMs > endMs`, or malformed cursor |
-| `401`  | Missing or invalid project API key                                 |
-| `403`  | Key lacks `telemetry:read`                                         |
-| `500`  | Query or storage failure                                           |
+| Status | Meaning                                                               |
+| ------ | --------------------------------------------------------------------- |
+| `400`  | Missing/invalid time range, `startMs > endMs`, or malformed cursor    |
+| `401`  | Missing or invalid API key                                            |
+| `403`  | Key lacks `telemetry:read`, or organization key has no project target |
+| `500`  | Query or storage failure                                              |
 
 Authentication failures use the common structured API error; some validation failures return a
 compact `{ "error": "..." }` body. Use the HTTP status as the primary control signal.

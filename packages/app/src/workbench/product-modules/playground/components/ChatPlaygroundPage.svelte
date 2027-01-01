@@ -2,6 +2,8 @@
   import { onMount, untrack } from 'svelte';
   import { toast } from 'svelte-sonner';
   import { Button } from '$lib/components/ui/button';
+  import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import { activeOrganization } from '$lib/workspace/state';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
   import ChatPlaygroundColumn from './ChatPlaygroundColumn.svelte';
   import ChatPlaygroundToolbar from './ChatPlaygroundToolbar.svelte';
@@ -41,7 +43,9 @@
   const initialGatewayEnabled = untrack(() => data.gatewayEnabled);
 
   const mcpHref = workspaceProjectRoutes.mcp(initialProjectSlug);
-  const providersHref = workspaceProjectRoutes.models(initialProjectSlug);
+  const providersHref = $derived(
+    $activeOrganization ? workspaceOrganizationRoutes.models($activeOrganization.slug) : null,
+  );
 
   const play: ChatPlaygroundState = createChatPlaygroundState(
     () => data.projectId,
@@ -117,7 +121,7 @@
             triggerClass="h-9 gap-1.5 rounded-full px-4"
             onAdd={addModel}
           />
-        {:else}
+        {:else if providersHref}
           <Button size="sm" href={providersHref}>
             {hasConnectedProvider ? 'Add a model' : 'Connect a provider'}
           </Button>

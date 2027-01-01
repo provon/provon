@@ -26,7 +26,7 @@ const project = {
 } satisfies WorkspaceProject;
 
 describe('settings navigation', () => {
-  it('groups account, workspace, and project settings', () => {
+  it('groups account, workspace, agents, and project settings', () => {
     const groups = buildSettingsNavigation({
       accountSettingsEnabled: true,
       organization,
@@ -34,17 +34,28 @@ describe('settings navigation', () => {
       canDeleteProject: true,
       mcpEnabled: true,
     });
-    expect(groups.map((group) => group.label)).toEqual(['Account', 'Workspace', 'Project']);
+    expect(groups.map((group) => group.label)).toEqual([
+      'Account',
+      'Workspace',
+      'Agents',
+      'Project',
+    ]);
     expect(groups[0]?.items.map((item) => item.label)).toEqual(['Profile', 'Security']);
-    expect(groups[1]?.items.map((item) => item.label)).toEqual(['General', 'Members']);
-    expect(groups[2]?.items.map((item) => item.label)).toEqual([
+    expect(groups[1]?.items.map((item) => item.label)).toEqual([
       'General',
-      'Access',
+      'Members',
       'API keys',
-      'Notifications',
       'Models',
       'Rules',
       'Memories',
+    ]);
+    expect(groups[2]?.items.map(({ label, href }) => [label, href])).toEqual([
+      ['Agent providers', '/settings/organizations/acme/providers'],
+      ['Devices', '/settings/organizations/acme/devices'],
+    ]);
+    expect(groups[3]?.items.map((item) => item.label)).toEqual([
+      'General',
+      'Access',
       'MCP',
       'Danger zone',
     ]);
@@ -58,7 +69,9 @@ describe('settings navigation', () => {
       canDeleteProject: true,
       mcpEnabled: false,
     });
-    expect(groups[2]?.items.some((item) => item.id === 'mcp')).toBe(false);
+    expect(
+      groups.find((group) => group.id === 'project')?.items.some((item) => item.id === 'mcp'),
+    ).toBe(false);
   });
 
   it('keeps danger zone visible without depending on the active route', () => {
@@ -69,9 +82,11 @@ describe('settings navigation', () => {
       canDeleteProject: true,
       mcpEnabled: false,
     });
-    expect(accountGroups[2]?.items.find((item) => item.id === 'danger')?.href).toBe(
-      '/settings/projects/checkout/danger',
-    );
+    expect(
+      accountGroups
+        .find((group) => group.id === 'project')
+        ?.items.find((item) => item.id === 'danger')?.href,
+    ).toBe('/settings/projects/checkout/danger');
 
     const viewerGroups = buildSettingsNavigation({
       accountSettingsEnabled: true,
@@ -80,7 +95,11 @@ describe('settings navigation', () => {
       canDeleteProject: false,
       mcpEnabled: false,
     });
-    expect(viewerGroups[2]?.items.some((item) => item.id === 'danger')).toBe(false);
+    expect(
+      viewerGroups
+        .find((group) => group.id === 'project')
+        ?.items.some((item) => item.id === 'danger'),
+    ).toBe(false);
   });
 
   it('omits unavailable scopes', () => {

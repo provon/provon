@@ -2,40 +2,41 @@
 
 > Provon is the decision layer for AI agents: synchronous allow/deny/ask decisions for model
 > calls and tool actions via Agent Hooks, the SDKs (TypeScript/Python/Go), or the
-> DeepSeek Harness plugin. Decisions and agent runs become causal Traces; project check rules
+> DeepSeek Harness plugin. Decisions and agent runs become causal Traces; organization guides
 > are delivered to agents as context and skill documents; settled conversations yield cited
-> Memories in one shared project library that is injected into the next session. Self-host on
-> Node.js or Cloudflare.
+> Memories in one shared organization library, with organization or project visibility, that is
+> injected into the next session. Self-host on Node.js or Cloudflare.
 
 ## Get Started
 
-- [Documentation home](./README.md): goal-based map to connect, guard, trace, check, remember, and self-host.
+- [Documentation home](./README.md): goal-based map to connect, guard, trace, guide, remember, and self-host.
 - [What Provon does](./get-started/index.md): the enforce → learn → improve loop, three rule families, and integration boundaries.
 - [Quickstart](./get-started/quickstart.md): connect one path, add one deterministic rule, block a call, follow it to Traces and Memory.
-- [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Workspace, Connect, and Rule flow.
-- [Core concepts](./get-started/core-concepts.md): project, task, conversation, trace, span, decision, rule, check, and Memory object model.
+- [Workbench onboarding](./get-started/workbench-onboarding.md): the built-in Project, Connect, and Rule flow, with organization-bound connected agents and organization settings shared across projects.
+- [Core concepts](./get-started/core-concepts.md): organization, project, task, conversation, trace, span, decision, rule, guide, and Memory object model.
 - [Install Provon](./get-started/install.md): managed instance, installer script, Docker Compose, and source development.
 - [Troubleshooting](./get-started/troubleshooting.md): setup, hook, key, trace, and onboarding failures with fixes.
 
 ## Connect your agent
 
 - [Connect your agent](./connect/index.md): decision tree and comparison of hooks, SDK, DSH, OTLP, and MCP.
-- [Agent hooks](./connect/agent-hooks.md): PreToolUse blocking plus evidence capture for Claude Code, Codex, Cursor, OpenCode, and Pi; fail modes and memory injection.
+- [Agent hooks](./connect/agent-hooks.md): PreToolUse blocking plus evidence capture for Claude Code, Codex, Cursor, OpenCode, and Pi; hooks connect agents to the organization, task dispatch supplies the project, with fail modes and memory injection.
 - [SDK overview](./connect/sdks.md): the TypeScript, Python, and Go SDKs for guard decisions, sessions, decision evidence, memories, and traces.
 - [TypeScript SDK](./connect/typescript-sdk.md): install `@provon/sdk`, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, decisions, errors, timeouts.
 - [Python SDK](./connect/python-sdk.md): install `provon`, sync and async clients, `guard.decide`/`GuardSession`, `memories`, `traces`, host failure/ask policies, errors, timeouts.
 - [Go SDK](./connect/go-sdk.md): install the Go module, `client.Guard.Decide`/`GuardSession`, `Memories`, `Traces`, host failure/ask policies, contexts, errors, timeouts.
-- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for in-process decisions, per-turn traces, and session-start shared project-memory injection.
-- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` read-only stdio access to traces, check rules/context, and guardrail settings.
+- [DeepSeek Harness plugin](./connect/dsh.md): `@provon/dsh` cordis bundle for organization-bound agents: in-process decisions, per-turn traces, and session-start organization/project memory injection (task dispatch supplies the project).
+- [MCP server](./connect/mcp-server.md): `@provon/mcp-server` read-only stdio access to traces, guides/context, and guardrail settings for a project.
 
 ## Tasks
 
-- [Tasks](./tasks/index.md): dispatch work, answer questions, follow the inbox for tasks and mentions that need attention, get alerts, and review results.
+- [Tasks](./tasks/index.md): dispatch work through organization-scoped runners, answer questions, follow the inbox for tasks and mentions that need attention, review results, and understand runner/project routes.
 
 ## Guardrails
 
-> Guardrails, checks, and memory rules share the unified **Settings → Rules** surface and the
-> `/v1/projects/:projectId/rules` API. These pages cover guardrail detection, tuning, and contracts.
+> Guardrails, guides, and memory rules share the unified organization **Organization Settings → Rules**
+> surface and the `/v1/organizations/:organizationId/rules` API (project-qualified routes resolve the
+> project's organization). These pages cover guardrail detection, tuning, and contracts.
 
 - [Guardrails overview](./guardrails/index.md): insertion points, actions, layered evaluation order, and the first rule.
 - [Rule catalog](./guardrails/rules.md): built-in plugin ids, directions, actions, configuration shapes, and validation.
@@ -50,7 +51,7 @@
 - [Tracing overview](./tracing/index.md): evidence captured per run and where it flows.
 - [Trace model](./tracing/trace-model.md): conversations, traces, spans, identity, and causality.
 - [Explore traces](./tracing/explore.md): Sessions drawer, Trajectory and Tree views, and CLI read-back.
-- [Check-ready tracing](./tracing/best-practices.md): evidence quality for reliable checks.
+- [Trace evidence best practices](./tracing/best-practices.md): evidence quality for reliable investigation and memory extraction.
 - [Multi-agent tracing](./tracing/multi-agent.md): participants, handoffs, and distributed context.
 - [Production tracing](./tracing/production.md): sampling, batching, privacy, and retention.
 - [Telemetry architecture](./tracing/telemetry-architecture.md): intake boundaries, accepted signals, storage, and downstream analysis.
@@ -58,17 +59,17 @@
 - [Claude Code native telemetry](./tracing/claude-code.md): native Claude Code trace export.
 - [Codex native telemetry](./tracing/codex.md): native Codex trace export.
 
-## Checks
+## Guides
 
-- [Checks](./checks/index.md): project check rules delivered to agents as context and skill documents.
-- [Check rules](./checks/rules.md): built-in rules and configuration.
-- [Checks troubleshooting](./checks/troubleshooting.md): missing context, omitted rules, and applicability.
+- [Guides](./guides/index.md): organization guides delivered to agents as context and skill documents.
+- [Guide configuration](./guides/configuration.md): built-in and custom guides, configuration, and lifecycle.
+- [Guides troubleshooting](./guides/troubleshooting.md): missing context, omitted guides, and applicability.
 
 ## Memory
 
-- [Memory](./memory/index.md): rule-driven durable facts from settled conversations — statements, citations, pinned top layer, archive+create reconciliation, boundaries.
+- [Memory](./memory/index.md): organization-owned memory with organization or project visibility — statements, citations, pinned top layer, archive+create reconciliation, boundaries.
 - [Memory rules](./memory/rules.md): single memory policy, focus points, extraction model, and Rules PATCH API.
-- [Memory injection](./memory/injection.md): one shared session-start context block for hooks and DSH; pinned-first order; modes off/inject.
+- [Memory injection](./memory/injection.md): one shared session-start context block for hooks and DSH, combining organization-visible and project-visible memories; pinned-first order; modes off/inject.
 
 ## Self-Hosting
 
@@ -83,27 +84,27 @@
 
 ## CLI
 
-- [CLI overview](./cli/index.md): command groups, task map, and output contract.
+- [CLI overview](./cli/index.md): command groups, task map, organization-scoped task runner commands, and output contract.
 - [Hook setup](./cli/install-hooks.md): `provon hook install/status/uninstall`, memory mode, and `provon plugin install dsh`.
-- [CLI authentication](./cli/authentication.md): profiles, credentials, projects, and origins.
-- [API keys CLI](./cli/api-keys.md): project keys, capabilities, and usage policies.
+- [CLI authentication](./cli/authentication.md): profiles, organization and project context, credentials, and origins.
+- [API keys CLI](./cli/api-keys.md): organization and project-scoped keys, capabilities, and usage policies.
 - [Workspace CLI](./cli/workspace.md): organizations, projects, members, invitations.
 - [Trace commands](./cli/traces.md): query, inspect, summarize, and export traces.
-- [Local check](./cli/check.md): print project check context or a skill document.
+- [Guides CLI](./cli/guides.md): print organization guides as context or a skill document.
 - [Connectors CLI](./cli/connectors.md): project connector management.
 
 ## API Reference
 
 - [API overview](./api/index.md): route groups, base URLs, capabilities, limits, conventions.
 - [Guardrail Evaluation API](./api/guardrail-evaluation.md): internal wire contract for `POST /v1/guard` used by SDKs and hooks; envelope fields, limits, response shape, and errors.
-- [Authentication](./api/authentication.md): project API keys/capabilities and browser sessions.
-- [Workspace API](./api/workspace.md): organizations, projects, keys, model settings, unified Rules, integrations.
+- [Authentication](./api/authentication.md): organization and project-scoped API keys, capabilities, project targeting, and browser sessions.
+- [Workspace API](./api/workspace.md): organizations, projects, API keys, model settings, unified Rules, task runners (organization routes for registration/claim, project routes for run lifecycle and source folders), integrations.
 - [OTLP/HTTP API](./api/otlp.md): telemetry ingest, batches, and retry semantics.
 - [Trace Read API](./api/traces.md): traces, spans, conversations, users, attachments.
 - [Telemetry Read API](./api/telemetry.md): logs and metrics hot projections.
 - [Tracing attributes](./api/tracing-attributes.md): normalized OTel and GenAI evidence fields.
-- [Checks API](./api/checks.md): read the agent-facing check context.
-- [Memory API](./api/memories.md): list, context, get, revise, and delete project memories.
+- [Guides API](./api/guides.md): read the agent-facing guides context.
+- [Memory API](./api/memories.md): list, context, get, revise, and delete organization memories with organization or project visibility.
 - [Dashboards API](./api/dashboards.md): dashboard definitions and streaming queries.
 - [Model Pricing API](./api/model-pricing.md): price matching, tiers, units, overrides.
 - [Playground API](./api/playground.md): comparison runs and immutable executions.

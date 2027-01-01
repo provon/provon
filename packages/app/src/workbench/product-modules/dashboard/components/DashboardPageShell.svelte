@@ -16,8 +16,6 @@ import type {
     WidgetDefinition,
     ProjectDashboard,
   } from '@provon/observability/dashboards/definition';
-import { isQueryWidget } from '@provon/observability/dashboards/definition';
-import { DEFAULT_SEARCH_WIDGET, DEFAULT_SYSTEM_TOPOLOGY_WIDGET } from '@provon/observability/dashboards/template';
 import { defaultDashboardWidgetLayout } from '@provon/observability/dashboards/layout';
 import { Button } from '$lib/components/ui/button';
 import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
@@ -44,7 +42,6 @@ import {
 import { widgetDrilldown } from './widget-navigation';
 import { openTraceExplorerList } from '$lib/observability/trace-explorer.svelte';
 import { createDashboardStream } from './dashboard-stream.svelte';
-import { createDashboardSystemMap } from './dashboard-system-map.svelte';
 
   let {
     projectId,
@@ -94,10 +91,6 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   let hasRequestedDashboardData = false;
 
   const stream = createDashboardStream();
-  const systemMap = createDashboardSystemMap();
-  const hasSystemMapWidget = $derived(
-    widgets.some((widget) => widget.kind === 'system-topology'),
-  );
   const dashboardQueriesEnabled = $derived(projectActivatedAt !== null);
   const effectiveWidgets = $derived(applyPageFiltersToWidgets(widgets, pageFilters));
   const widgetQuerySignature = $derived(serializeWidgetQueries(effectiveWidgets));
@@ -105,10 +98,6 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   const activeDashboardSummaries = $derived(
     dashboardSummaries.length > 0 ? dashboardSummaries : dashboards,
   );
-  $effect(() => {
-    if (hasSystemMapWidget) void systemMap.load(projectId, range);
-  });
-  $effect(() => () => systemMap.dispose());
   const activeDefaultDashboardId = $derived(currentDefaultDashboardId ?? defaultDashboardId);
   const dashboardMode = $derived<DashboardMode>(
     isDashboardFullscreen ? 'fullscreen' : 'interactive',
@@ -257,19 +246,15 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   }
 
   function loadDashboardData(force = false) {
-    stream.load(projectId, range, effectiveWidgets.filter(isQueryWidget), {
+    stream.load(projectId, range, effectiveWidgets, {
       enabled: dashboardQueriesEnabled,
       force,
+      clearPrevious: !force,
     });
   }
 
   function refreshDashboardData() {
     loadDashboardData(true);
-    if (hasSystemMapWidget) retrySystemMap();
-  }
-
-  function retrySystemMap() {
-    void systemMap.load(projectId, range, true);
   }
 
   function scheduleDashboardDataReload() {
@@ -433,13 +418,9 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
     }
   }
 
-  async function addNewWidget(kind: WidgetDefinition['kind'] = 'query') {
+  async function addNewWidget() {
     if (!canEdit || isDashboardFullscreen) return;
-    const widget: WidgetDefinition = kind === 'search'
-      ? { ...cloneWidget(DEFAULT_SEARCH_WIDGET), id: `widget_${Date.now()}` }
-      : kind === 'system-topology'
-      ? { ...cloneWidget(DEFAULT_SYSTEM_TOPOLOGY_WIDGET), id: `widget_${Date.now()}` }
-      : {
+    const widget: WidgetDefinition = {
       id: `widget_${Date.now()}`,
       title: 'New chart',
       kind: 'query',
@@ -500,7 +481,6 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
   }
 
   function openWidgetDrilldown(widget: WidgetDefinition, row?: Record<string, unknown>) {
-    if (!isQueryWidget(widget)) return;
     const target = widgetDrilldown({
       projectSlug,
       range,
@@ -693,10 +673,7 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
       {:else}
         <div class="p-px">
           <WidgetGrid
-            systemMapState={systemMap.state}
-            onRetrySystemMap={retrySystemMap}
             {widgets}
-            {projectSlug}
             widgetData={stream.widgetData}
             {range}
             mode={dashboardMode}
@@ -708,7 +685,6 @@ import { createDashboardSystemMap } from './dashboard-system-map.svelte';
             onDelete={deleteWidget}
             onReorder={reorderWidgets}
             onDrillDown={openWidgetDrilldown}
-            {projectId}
           />
         </div>
       {/if}

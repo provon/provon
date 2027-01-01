@@ -3,11 +3,12 @@ import { apiRequestInit, apiUrl } from './origin';
 
 export type Query = Record<string, string | number | boolean | undefined | null>;
 
-export type ApiClientScope = 'project' | 'root';
+export type ApiClientScope = 'project' | 'organization' | 'root';
 
 export interface ApiClientOptions {
   fetch?: typeof fetch;
   projectId?: string | (() => string | undefined);
+  organizationId?: string | (() => string | undefined);
   baseUrl?: string;
   scope?: ApiClientScope;
 }
@@ -29,6 +30,15 @@ export function encodePath(value: string): string {
 export const ROOT_SCOPE = { scope: 'root' } as const satisfies RequestOptions;
 
 function resolveProjectId(source: ApiClientOptions['projectId']): string | undefined {
+  if (typeof source === 'function') {
+    const value = source();
+    return value && value.length > 0 ? value : undefined;
+  }
+  if (typeof source === 'string' && source.length > 0) return source;
+  return undefined;
+}
+
+function resolveOrganizationId(source: ApiClientOptions['organizationId']): string | undefined {
   if (typeof source === 'function') {
     const value = source();
     return value && value.length > 0 ? value : undefined;
@@ -98,12 +108,14 @@ export class ApiClient {
   readonly baseUrl: string;
   private readonly injectedFetch: typeof fetch | undefined;
   private readonly projectIdSource: ApiClientOptions['projectId'];
+  private readonly organizationIdSource: ApiClientOptions['organizationId'];
   private readonly defaultScope: ApiClientScope;
 
   constructor(opts: ApiClientOptions = {}) {
     this.baseUrl = opts.baseUrl ?? apiUrl(DEFAULT_BASE_PATH);
     this.injectedFetch = opts.fetch;
     this.projectIdSource = opts.projectId;
+    this.organizationIdSource = opts.organizationId;
     this.defaultScope = opts.scope ?? 'project';
   }
 
@@ -125,10 +137,21 @@ export class ApiClient {
     });
   }
 
+  /** Client bound to organization-scoped configuration routes. */
+  withOrganization(organizationId: string): ApiClient {
+    return new ApiClient({
+      ...(this.injectedFetch ? { fetch: this.injectedFetch } : {}),
+      organizationId,
+      baseUrl: this.baseUrl,
+      scope: 'organization',
+    });
+  }
+
   withFetch(fetchImpl: typeof fetch): ApiClient {
     return new ApiClient({
       fetch: fetchImpl,
       projectId: this.projectIdSource,
+      organizationId: this.organizationIdSource,
       baseUrl: this.baseUrl,
       scope: this.defaultScope,
     });
@@ -146,11 +169,21 @@ export class ApiClient {
     return value;
   }
 
+  resolveOrganizationId(): string {
+    const value = resolveOrganizationId(this.organizationIdSource);
+    if (!value) {
+      throw new Error('organizationId is required for organization API requests');
+    }
+    return value;
+  }
+
   private buildUrl(path: string, options: RequestOptions): string {
     const scope = options.scope ?? this.defaultScope;
     let prefix = this.baseUrl;
     if (scope === 'project') {
       prefix = `${this.baseUrl}/projects/${encodeURIComponent(this.resolveProjectId())}`;
+    } else if (scope === 'organization') {
+      prefix = `${this.baseUrl}/organizations/${encodeURIComponent(this.resolveOrganizationId())}`;
     }
     const normalizedPath = path.length === 0 ? '' : path.startsWith('/') ? path : `/${path}`;
     return `${prefix}${normalizedPath}${buildQuery(options.query)}`;

@@ -31,7 +31,7 @@ import { selectIncrementalTraceSpans, traceConversationId } from './incremental-
 import { acquireTraceFlushLock } from './trace-flush-lock.js';
 import { tracePolicyForEvent, compactHookEvent } from '../hook-event-phase.js';
 import { memoryInjectionEnabled } from '../memory-mode.js';
-import { fetchCheckContext } from './check-context.js';
+import { fetchGuidesContext } from './guides-context.js';
 import { fetchMemoryContext } from './memory-context.js';
 import { isSessionStartEvent, renderSessionContextOutput } from './session-context-output.js';
 import { normalizeOpencodeMessages } from './opencode-payload.js';
@@ -41,7 +41,6 @@ import {
   debugLog,
   isTraceEnabled,
   traceConfigElements,
-  withActiveTraceTarget,
   type ResolvedTraceTarget,
 } from './identity.js';
 import { captureAskToolAnswerFromHook } from './question-answers.js';
@@ -207,7 +206,7 @@ function buildResourceAttributes(
   const attrs: OTelResourceAttributes = {
     'provon.source': source,
     'provon.hook': hookName,
-    'provon.project_id': target.projectId,
+    ...(target.projectId ? { 'provon.project_id': target.projectId } : {}),
   };
   for (const [key, value] of Object.entries(extra)) {
     attrs[key] = value;
@@ -233,6 +232,12 @@ export async function shipProjectedIncremental(input: {
   timeoutMs?: number;
 }): Promise<void> {
   const { target, projected, label, checkpointStore, targetKey } = input;
+  // Traces are project-attributed evidence. Organization-level hook configs
+  // carry no project; only task-dispatched sessions supply one.
+  if (!target.projectId) {
+    debugLog(`${label}: no project target; trace upload skipped`);
+    return;
+  }
   const conversationId = traceConversationId(projected.spans) ?? 'unknown';
 
   const flushLock = acquireTraceFlushLock({
@@ -834,7 +839,7 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
     }
   }
 
-  // Automatic session context (memory + check rules) runs in the foreground
+  // Automatic session context (memory + guides) runs in the foreground
   // parent so the host reads the additionalContext JSON on stdout. The detached
   // trace child has stdout ignored, so skip it there to avoid a duplicate fetch.
   if (process.env[DETACH_MARK] !== '1') {
@@ -909,17 +914,17 @@ export async function dispatch(rawArgv: string[], rawInput?: string): Promise<vo
         debugLog('barrier budget exhausted; skip remaining targets until the next event');
         break;
       }
-      await withActiveTraceTarget(target, () => runTarget(target));
+      await runTarget(target);
     }
   } else {
-    await withActiveTraceTarget(targets[0]!, () => runTarget(targets[0]!));
+    await runTarget(targets[0]!);
   }
 }
 
 /**
- * Best-effort session-start context injection (project memories and check
+ * Best-effort session-start context injection (project memories and guide
  * rules) for hosts whose catalog entry accepts the additional-context stdout
- * reply. Other hosts read project memory and check rules through the API. Never
+ * reply. Other hosts read project memory and guide rules through the API. Never
  * throws: a context outage must not affect trace capture or the agent.
  */
 async function maybeInjectSessionContext(input: {
@@ -934,13 +939,13 @@ async function maybeInjectSessionContext(input: {
     const memoryTarget = input.targets.find((candidate) =>
       memoryInjectionEnabled(candidate.memoryMode),
     );
-    const checkTarget = input.targets.find((candidate) => candidate.projectId && candidate.apiKey);
-    if (!memoryTarget && !checkTarget) return;
-    const [memory, checks] = await Promise.all([
+    const guideTarget = input.targets.find((candidate) => candidate.apiKey);
+    if (!memoryTarget && !guideTarget) return;
+    const [memory, guide] = await Promise.all([
       memoryTarget ? fetchMemoryContext(memoryTarget, 4_000) : Promise.resolve(null),
-      checkTarget ? fetchCheckContext(checkTarget, 4_000) : Promise.resolve(null),
+      guideTarget ? fetchGuidesContext(guideTarget, 4_000) : Promise.resolve(null),
     ]);
-    const blocks = [memory, checks].filter(
+    const blocks = [memory, guide].filter(
       (block): block is string => typeof block === 'string' && block.trim().length > 0,
     );
     if (blocks.length === 0) return;

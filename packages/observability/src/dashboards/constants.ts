@@ -11,7 +11,11 @@ export const widgetDisplays = [
   'table',
   'summary',
   'list',
+  'distribution_trend',
 ] as const;
+
+export const maxAdditionalMetrics = 4;
+export const maxDistributionGroups = 5;
 
 export const widgetSeriesLayouts = ['overlap', 'stacked', 'normalized'] as const;
 export const timeBuckets = ['hour', 'day', 'week', 'month'] as const;

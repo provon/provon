@@ -5,6 +5,7 @@ import { workbenchHostCapabilities } from '$workbench/host';
 import { derived, get, writable } from 'svelte/store';
 import type {
   CreatedOrganizationInvitation,
+  CreatedProjectApiKey,
   MembershipRole,
   WorkspaceOrganization,
 } from '@provon/api/workbench/api-types';
@@ -292,15 +293,26 @@ function resolveProjectOrganizationId(candidate: string): string {
   return organizationId;
 }
 
+export interface CreatedProject {
+  project: Project;
+  /** Present only when this create call issued the project's first API key. */
+  apiKey: CreatedProjectApiKey | null;
+}
+
 export async function createProject(
   input: CreateProjectInput,
   client: ApiClient = rootClient,
-): Promise<Project> {
+): Promise<CreatedProject> {
   const organizationId = resolveProjectOrganizationId(input.organizationId);
-  const project = await createProjectRequest(client, { ...input, organizationId });
+  const created = await createProjectRequest(client, {
+    ...input,
+    organizationId,
+    createDefaultApiKey: true,
+  });
+  const { apiKey, ...project } = created;
   projects.update((currentProjects) => [...currentProjects, project]);
   if (browser) await invalidate(WORKSPACE_DATA_DEPENDENCY);
-  return project;
+  return { project, apiKey: apiKey ?? null };
 }
 
 export async function createOrganizationInvitation(

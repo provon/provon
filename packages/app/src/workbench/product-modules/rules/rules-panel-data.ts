@@ -2,15 +2,11 @@ import type { GatewayModelOption } from '$lib/gateway/provider-catalog';
 import type { ApiClient } from '$lib/api/client';
 import { getGatewayModelSelectionManifest } from '$lib/api/gateway';
 import { getRulesDocument, type RulesDocument } from '$lib/api/rules';
-import type { GuardrailStats } from '@provon/observability/guardrails/query-service';
-import { GUARDRAIL_HITS_RANGE, loadGuardrailHits } from '../guardrails/guardrail-hits';
 
 export interface RulesPanelData {
-  projectId: string;
-  projectSlug: string;
+  organizationId: string;
+  organizationSlug: string;
   rulesDocument: RulesDocument;
-  initialHitStats: GuardrailStats | null;
-  initialHitsError: string | null;
   modelOptions: GatewayModelOption[];
   memoryModelOptions: GatewayModelOption[];
   modelSelectionLoaded: boolean;
@@ -18,16 +14,10 @@ export interface RulesPanelData {
 
 export async function loadRulesPanelData(
   client: ApiClient,
-  project: { id: string; slug: string },
+  organization: { id: string; slug: string },
 ): Promise<RulesPanelData> {
-  const [rulesDocument, hits, textModels, decisionModels] = await Promise.all([
+  const [rulesDocument, textModels, decisionModels] = await Promise.all([
     getRulesDocument(client),
-    loadGuardrailHits({ client, range: GUARDRAIL_HITS_RANGE })
-      .then((stats) => ({ stats, error: null as string | null }))
-      .catch((cause: unknown) => ({
-        stats: null,
-        error: cause instanceof Error ? cause.message : 'Could not load guardrail hits.',
-      })),
     // Text checkers need a model that can emit a structured verdict; the picker
     // still accepts any saved gateway route when this read fails.
     getGatewayModelSelectionManifest(client, {
@@ -46,11 +36,9 @@ export async function loadRulesPanelData(
     ),
   ];
   return {
-    projectId: project.id,
-    projectSlug: project.slug,
+    organizationId: organization.id,
+    organizationSlug: organization.slug,
     rulesDocument,
-    initialHitStats: hits.stats,
-    initialHitsError: hits.error,
     modelOptions,
     // Memory extraction is a chat JSON task: Auto Router plus chat/json-mode models,
     // never decision-only routes or other checkers.

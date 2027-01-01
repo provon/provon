@@ -9,7 +9,7 @@ const read = (name: string): string => readFileSync(resolve(here, name), 'utf8')
 const panel = read('./RulesPanel.svelte');
 const ruleCard = read('./RuleCard.svelte');
 const saveFoot = read('./RuleSaveFoot.svelte');
-const guideController = read('./guide/guide-rules-controller.svelte.ts');
+const guideController = read('./guide/guides-controller.svelte.ts');
 const enforceController = read('./enforce/enforce-rules-controller.svelte.ts');
 
 describe('unified per-card save contract', () => {

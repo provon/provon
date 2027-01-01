@@ -6,8 +6,6 @@
   import WidgetGrid from '../../../../components/WidgetGrid.svelte';
   import WidgetEditor from '../../../../components/WidgetEditor.svelte';
   import { cloneWidget, serializeWidget } from '../../../../components/widget-config';
-  import { DEFAULT_SEARCH_WIDGET, DEFAULT_SYSTEM_TOPOLOGY_WIDGET } from '@provon/observability/dashboards/template';
-  import type { DashboardSystemMapState } from '../../../../components/dashboard-system-map.svelte';
   import type { DashboardMode } from '../../../../components/dashboard-layout';
   import { chartFixtureDisplays, chartFixtureRows, chartFixtureWidget } from '../../../../__fixtures__/charts';
 
@@ -16,27 +14,16 @@
   let bottomSentinel = $state<HTMLElement | null>(null);
   let lastAction = $state('No action');
   let validation = $state('Configuration valid');
-  let systemMapState = $state<DashboardSystemMapState>({ status: 'loading' });
   let narrow = $state(false);
   let fixtureElement = $state<HTMLElement | null>(null);
   let mode = $state<DashboardMode>('interactive');
-  function readySystemMap() {
-    systemMapState = { status: 'ready', refreshing: false, data: {
-      topology: {
-        gatewayEnabled: true, guardrailsActive: true, autoRouterEnabled: true,
-        modelPolicyCount: 2, configuredProviderCount: 3, readyProviderCount: 2, traceCaptureMode: 'filtered',
-      },
-      pulse: { totalTraces: 1200, errorTraces: 12, guardrailTraces: 3 },
-    } };
-  }
   const widgetData = $derived(Object.fromEntries(widgets.map((widget) => [widget.id, {
     status: 'success' as const,
-    rows: widget.kind === 'query' ? chartFixtureRows(widget) : [],
+    rows: chartFixtureRows(widget),
   }])));
 
   function reset() {
-    widgets = [cloneWidget(DEFAULT_SYSTEM_TOPOLOGY_WIDGET), cloneWidget(DEFAULT_SEARCH_WIDGET), ...chartFixtureDisplays.map(chartFixtureWidget)];
-    readySystemMap();
+    widgets = chartFixtureDisplays.map(chartFixtureWidget);
     editingWidget = null;
     validation = 'Configuration valid';
     lastAction = 'No action';
@@ -71,15 +58,13 @@
       <Button onclick={reset}>Reset sample</Button>
       <Button variant="outline" onclick={validateConfiguration}>Validate configuration</Button>
       <Button variant="outline" onclick={() => { narrow = !narrow; }}>Narrow preview</Button>
-      <Button variant="outline" onclick={() => { systemMapState = { status: 'error', error: 'System map unavailable' }; }}>System map error</Button>
       <Button variant="outline" onclick={() => { void (mode === 'fullscreen' ? document.exitFullscreen() : fixtureElement?.requestFullscreen()); }}>{mode === 'fullscreen' ? 'Exit fullscreen' : 'Fullscreen'}</Button>
       <span role="status" class="text-label">{validation}</span>
     </div>
     <p class="text-caption text-muted-foreground">Last action: {lastAction}</p>
     <div class={narrow ? 'w-[390px] max-w-full' : ''}>
     <WidgetGrid
-      {widgets} projectSlug="sample" {widgetData} range="1d" {mode} canEdit={true}
-      systemMapState={systemMapState} onRetrySystemMap={readySystemMap}
+      {widgets} {widgetData} range="1d" {mode} canEdit={true}
       editingWidgetId={editingWidget?.id ?? null} bind:bottomSentinel
       onEdit={(widget) => { editingWidget = cloneWidget(widget); }}
       onReorder={(next) => { widgets = next; }}

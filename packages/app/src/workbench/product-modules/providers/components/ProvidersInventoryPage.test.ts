@@ -54,7 +54,7 @@ describe('providers page toolbar popovers', () => {
     expect(source).toContain('{decisionModelCount}');
     // The live/total StatusCount was removed in favor of model counts on the switch.
     expect(source).not.toContain('<StatusCount');
-    // Routing is one project-wide policy tree: the single instance must receive
+    // Routing is one organization-wide policy tree: the single instance must receive
     // every key (not the active family slice) and must not be family-gated.
     const routing = components(ast, 'RoutingControl')[0];
     const routingMarkup = source.slice(routing.start as number, routing.end as number);
@@ -70,6 +70,14 @@ describe('providers page toolbar popovers', () => {
     // No search/filter group precedes the secondary actions, so the shared
     // toolbar hairline between Routing and the overflow menu stays hidden.
     expect(toolbar).toContain('showActionsSeparator={false}');
+  });
+
+  it('uses organization-scoped gateway clients and settings links', () => {
+    expect(source).toContain('apiClient.withOrganization(data.organization.id)');
+    expect(source).toContain('workspaceOrganizationRoutes.modelsDecision(data.organizationSlug)');
+    expect(source).toContain('workspaceOrganizationRoutes.models(data.organizationSlug)');
+    expect(source).not.toContain('withProject');
+    expect(source).not.toContain('/v1/projects/');
   });
 
   it('keeps the remove-all confirmation available for every family', () => {

@@ -15,11 +15,7 @@ import {
   type ParamField,
 } from '../guardrails/guardrail-rules';
 import type { GuardrailRule } from '@provon/guardrails/types';
-import {
-  defaultCheckRuleConfiguration,
-  type CheckRule,
-  type CheckRuleKey,
-} from '@provon/checks/rules/definitions';
+import { defaultGuideConfiguration, type Guide, type GuideKey } from '@provon/guides/definitions';
 import { type MemoryRule } from '@provon/memory';
 
 /**
@@ -111,19 +107,20 @@ export const RULE_CATEGORIES: Record<RuleCategoryId, RuleCategory> = {
   },
 };
 
-const GUIDE_CATEGORY: Record<CheckRuleKey, RuleCategoryId> = {
+const GUIDE_CATEGORY: Record<GuideKey, RuleCategoryId> = {
   'file-naming': 'tooling',
   'required-files': 'quality',
   'docs-terminology': 'quality',
   'docs-structure': 'quality',
   'ui-visual': 'quality',
+  custom: 'quality',
 };
 
 export interface UnifiedRuleEntry {
   /** Stable across reloads: `enforce:<wire-id>` / `guide:<wire-id>` / `learn:<wire-id>`. */
   uid: string;
   family: RuleFamily;
-  /** Semantic key: GuardrailRuleId, CheckRuleKey, or MemoryRuleKey. */
+  /** Semantic key: GuardrailRuleId, GuideKey, or MemoryRuleKey. */
   key: string;
   /** Wire identifier used by PATCH /rules/:id. */
   id: string;
@@ -214,10 +211,11 @@ export function jsonDeepEqual(left: unknown, right: unknown): boolean {
   return false;
 }
 
-/** A guide rule is added when active or carrying non-default configuration. */
-export function isGuideAdded(rule: CheckRule): boolean {
-  if (rule.status === 'enabled') return true;
-  return !jsonDeepEqual(rule.configuration, defaultCheckRuleConfiguration(rule.key));
+/** A guide is added when it is custom, active, or carrying non-default configuration. */
+export function isGuideAdded(guide: Guide): boolean {
+  if (guide.key === 'custom') return true;
+  if (guide.status === 'enabled') return true;
+  return !jsonDeepEqual(guide.configuration, defaultGuideConfiguration(guide.key));
 }
 
 export function buildEnforceEntries(rules: readonly GuardrailRule[]): UnifiedRuleEntry[] {
@@ -239,17 +237,17 @@ export function buildEnforceEntries(rules: readonly GuardrailRule[]): UnifiedRul
   });
 }
 
-export function buildGuideEntries(rules: readonly CheckRule[]): UnifiedRuleEntry[] {
-  return rules.map((rule) => ({
-    uid: `guide:${rule.id}`,
+export function buildGuideEntries(guides: readonly Guide[]): UnifiedRuleEntry[] {
+  return guides.map((guide) => ({
+    uid: `guide:${guide.id}`,
     family: 'guide',
-    key: rule.key,
-    id: rule.id,
-    label: rule.name,
-    summary: rule.description,
-    category: GUIDE_CATEGORY[rule.key],
-    added: isGuideAdded(rule),
-    enabled: rule.status === 'enabled',
+    key: guide.key,
+    id: guide.id,
+    label: guide.name,
+    summary: guide.description,
+    category: GUIDE_CATEGORY[guide.key],
+    added: isGuideAdded(guide),
+    enabled: guide.status === 'enabled',
   }));
 }
 
@@ -270,7 +268,7 @@ export function buildLearnEntries(rules: readonly MemoryRule[]): UnifiedRuleEntr
 
 export function buildRoster(
   enforce: readonly GuardrailRule[],
-  guide: readonly CheckRule[],
+  guide: readonly Guide[],
   learn: readonly MemoryRule[],
 ): UnifiedRuleEntry[] {
   return [

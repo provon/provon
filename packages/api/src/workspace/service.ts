@@ -104,7 +104,9 @@ export class WorkspaceSummaryService {
     // Provision a default key up front so the workbench can surface it once,
     // mirroring providers (e.g. OpenRouter) that hand new workspaces a ready-to-use key.
     const apiKey = await this.projectApiKeyStore.create({
-      projectId: project.id,
+      organizationId: organization.id,
+      scope: 'org',
+      projectId: null,
       createdByUserId: input.userId,
       name: 'Default API key',
     });

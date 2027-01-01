@@ -7,12 +7,13 @@ import {
 import {
   AGENT_TASK_STAGE_LABELS,
   AGENT_TASK_STATUS_LABELS,
+  agentTaskDisplayStatus,
+  agentTaskDisplayToneClass,
   agentTaskFailureLabel,
   agentTaskModelLabel,
   agentTaskRunStatusTone,
   agentTaskStageTone,
   agentTaskStatusLabel,
-  filterAgentTasksByStatusGroup,
   formatCacheHitPercent,
   formatCompactTokens,
   formatExactTokens,
@@ -31,7 +32,7 @@ import {
 function runner(overrides: Partial<TaskRunnerView> = {}): TaskRunnerView {
   return {
     id: 'atrt_1',
-    project_id: 'proj_1',
+    organization_id: 'org_1',
     device_id: 'dev_1',
     device_name: 'Studio Mac',
     agent: 'claude-code',
@@ -39,13 +40,19 @@ function runner(overrides: Partial<TaskRunnerView> = {}): TaskRunnerView {
     status: 'online',
     capabilities: {
       models: [{ id: 'sonnet', label: 'Sonnet', reasoning_efforts: [] }],
+      model_discovery: { source: 'probe', reason: null },
     },
+    accepting_tasks: true,
+    launch_profile: { command: null, arguments: [] },
+    credential_key_id: 'credential_1',
+    disconnected_at: null,
     max_concurrent_tasks: 1,
     wake_seq: 0,
     last_seen_at: 1,
     created_at: 1,
     updated_at: 1,
     online: true,
+    latest_check: null,
     ...overrides,
   };
 }
@@ -79,31 +86,48 @@ describe('agent task view model', () => {
       expect(AGENT_TASK_STATUS_LABELS[group]).toBeTruthy();
     }
     expect(agentTaskStatusLabel('queued')).toBe('Queued');
-    expect(agentTaskStatusLabel('working')).toBe('In progress');
+    expect(agentTaskStatusLabel('working')).toBe('Working');
     expect(agentTaskStatusLabel('needs_input')).toBe('Needs input');
     expect(agentTaskStatusLabel('review')).toBe('In review');
     expect(agentTaskStatusLabel('accepted')).toBe('Accepted');
     expect(agentTaskStatusLabel('canceled')).toBe('Canceled');
   });
 
-  it('filters sidebar tasks by coarse status group', () => {
-    const tasks = [
-      { id: 'queued', stage: 'queued' as const },
-      { id: 'working', stage: 'working' as const },
-      { id: 'needs-input', stage: 'needs_input' as const },
-      { id: 'accepted', stage: 'accepted' as const },
-    ];
-
-    expect(filterAgentTasksByStatusGroup(tasks, '')).toEqual(tasks);
-    expect(filterAgentTasksByStatusGroup(tasks, 'queued').map((task) => task.id)).toEqual([
-      'queued',
-    ]);
-    expect(filterAgentTasksByStatusGroup(tasks, 'in_progress').map((task) => task.id)).toEqual([
-      'working',
-    ]);
-    expect(filterAgentTasksByStatusGroup(tasks, 'closed').map((task) => task.id)).toEqual([
-      'accepted',
-    ]);
+  it('derives a short visible status for task rows and headers', () => {
+    expect(agentTaskDisplayStatus({ stage: 'queued' })).toEqual({
+      label: 'Queued',
+      tone: 'secondary',
+    });
+    expect(agentTaskDisplayStatus({ stage: 'working', attention: { kind: 'reconnect' } })).toEqual({
+      label: 'Waiting for runner',
+      tone: 'warning',
+    });
+    expect(agentTaskDisplayStatus({ stage: 'needs_input', open_question: { id: 'q1' } })).toEqual({
+      label: 'Needs answer',
+      tone: 'warning',
+    });
+    expect(
+      agentTaskDisplayStatus({
+        stage: 'needs_input',
+        latest_run: { status: 'failed', failure_reason: 'agent_error', cancel_requested_at: null },
+      }),
+    ).toEqual({ label: 'Failed', tone: 'destructive' });
+    expect(agentTaskDisplayStatus({ stage: 'review' })).toEqual({
+      label: 'In review',
+      tone: 'warning',
+    });
+    expect(agentTaskDisplayStatus({ stage: 'accepted' })).toEqual({
+      label: 'Accepted',
+      tone: 'success',
+    });
+    expect(
+      agentTaskDisplayStatus({
+        stage: 'working',
+        latest_run: { status: 'running', failure_reason: null, cancel_requested_at: 1000 },
+      }),
+    ).toEqual({ label: 'Canceling', tone: 'secondary' });
+    expect(agentTaskDisplayToneClass('info')).toBe('text-info');
+    expect(agentTaskDisplayToneClass('secondary')).toBe('text-muted-foreground');
   });
 
   it('flags live tasks awaiting cancellation acknowledgment', () => {

@@ -399,13 +399,11 @@ export async function readProviderKey(
   manager: GatewayProviderKeyManagementStore,
   input: {
     organizationId: string;
-    projectId: string;
     keyId: string;
   },
 ) {
   const keys = await manager.list({
     organizationId: input.organizationId,
-    projectId: input.projectId,
     includeDisabled: true,
   });
   const key = keys.find((entry) => entry.id === input.keyId);

@@ -1,6 +1,6 @@
 ---
 description: Reference for provon hook install, status, and uninstall — agents, fail mode, memory mode, trace selectors, the hidden invoke runtime, and troubleshooting.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Hook CLI
@@ -30,9 +30,11 @@ sequenceDiagram
 ## Install in three steps
 
 <Steps>
-  <Step title="Have a project API key">
-    `provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"`. Hook files
-    bake a key, so a browser-only login is rejected with `hook.install.missing_project_api_key`.
+  <Step title="Have an API key">
+    Supply an API key via `PROVON_API_KEY`, `--api-key`, or an active API key profile. A browser-only
+    login returns `hook.install.missing_project_api_key`. The Provon desktop app provisions the
+    organization key and tracks the installed connection in
+    **Organization Settings → Agents**.
   </Step>
   <Step title="Install for your agents">
     `provon hook install` for verified, connectable installations, `--agent claude-code` for one, or
@@ -44,6 +46,8 @@ sequenceDiagram
 </Steps>
 
 Re-running is idempotent: Provon-owned entries are replaced; other tools' hooks are preserved.
+The runner injects a project ID per dispatched run. The installer accepts `--org` to associate the
+connection with an organization in local status and runner discovery.
 
 ## Targets and selection
 
@@ -91,10 +95,10 @@ Skipped targets and their reasons appear in the `skipped` array and warnings.
 
 ## Decision and memory flags
 
-| Flag            | Values           | Default  | Meaning                                                                                                                                                              |
-| --------------- | ---------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                       |
-| `--memory-mode` | `off`, `inject`  | `inject` | `inject` bakes the project memory context fetched at session start (`SessionStart` / Cursor `sessionStart`) into the hook config; `off` registers no memory context. |
+| Flag            | Values           | Default  | Meaning                                                                                                                                                                                               |
+| --------------- | ---------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `--fail-mode`   | `open`, `closed` | `open`   | `open` allows on API outage and records the failure; `closed` denies. Missing key and `401`/`403` always deny.                                                                                        |
+| `--memory-mode` | `off`, `inject`  | `inject` | `inject` fetches memory context (organization-visible plus project-visible) at session start (`SessionStart` / Cursor `sessionStart`) for sessions with a project; `off` registers no memory context. |
 
 ```bash
 provon hook install --fail-mode closed --memory-mode inject
@@ -121,15 +125,16 @@ The evidence event set accepts these recording options (all repeatable where not
 
 ## Status
 
-`provon hook status` (add `--project-dir .` for project scope) returns `scope` (`global` or
-`project`), `credential` (`projectId`, `apiUrl`, `projectApiKeyConfigured`), and `agents[]` with
-`agent`, `target`, `presence` (`installed`, `config-only`, or `not-found`), and `connectable`. Agent
-presence is independent of the `guard` / `trace` hook state and its `binding`. Global status also
-includes `editions` and `selectedEdition`; the top-level hook state represents the selected edition
-or, if nothing was selected, the sole edition with Provon hooks. Project status uses each agent's
-workspace layout without edition selection. Status is read-only and works offline.
-`provon plugin status dsh` reports DeepSeek Harness discovery and profile-specific state without
-exposing the key.
+`provon hook status` (add `--project-dir .` to inspect project-level config files) returns `scope`
+(`global` or `project`), `credential` (`apiUrl`, `projectApiKeyConfigured`), and
+`agents[]` with `agent`, `target`, `presence` (`installed`, `config-only`, or `not-found`),
+`connectable`, `guard` / `trace` hook state, and `binding` (`{ orgId, apiUrl }` or
+`null`, read from the installed hook config). Global status also includes `editions` and
+`selectedEdition`; the top-level hook state represents the selected edition or, if nothing was
+selected, the sole edition with Provon hooks. Project status uses each agent's workspace layout
+without edition selection. Status is read-only and works offline.
+`provon plugin status dsh` reports DeepSeek Harness discovery and profile-specific state (including
+its organization binding) without exposing the key.
 
 ## Runtime entry (hidden)
 
@@ -157,22 +162,21 @@ letting the CLI guess. For dsh use `provon plugin uninstall dsh`.
 
 ## Troubleshooting
 
-| Symptom / code                         | Cause                                             | Fix                                                                  |
-| -------------------------------------- | ------------------------------------------------- | -------------------------------------------------------------------- |
-| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the supported ids above; dsh uses the plugin.             |
-| `hook.install.dsh_uses_plugin`         | Passed `deepseek-harness` to hooks                | `provon plugin install dsh`.                                         |
-| `hook.install.missing_project_api_key` | Only a browser credential resolved                | `auth token set --api-key <key> --project <id>`, then reinstall.     |
-| `MISSING_PROJECT_ID`                   | No project in flags, env, or profile              | `provon project use <id>` or `--project <id>`.                       |
-| Target in `skipped`                    | Agent unavailable, incompatible, or ambiguous     | Check `provon hook status`; select an edition when needed.           |
-| Installed but never denies             | No enabled Block rule or key lacks `guard:invoke` | Check **Settings → Rules → Enforce**; use a default-capability key.  |
-| Denies everything                      | Broad Block rule or `closed` during outage        | Set the rule to Log; check origin reachability from the agent shell. |
-| Codex hooks stay pending trust         | Codex was running during install                  | Re-run `provon hook install --agent codex`.                          |
-| Duplicate sessions                     | Two targets report the same project               | Uninstall one target; avoid stale plugin files.                      |
+| Symptom / code                         | Cause                                             | Fix                                                                                |
+| -------------------------------------- | ------------------------------------------------- | ---------------------------------------------------------------------------------- |
+| `hook.install.unknown_agent`           | Unsupported id                                    | Use one of the supported ids above; dsh uses the plugin.                           |
+| `hook.install.dsh_uses_plugin`         | Passed `deepseek-harness` to hooks                | `provon plugin install dsh`.                                                       |
+| `hook.install.missing_project_api_key` | Only a browser credential resolved                | `auth token set --api-key <key> --org <id>` (or `--project <id>`), then reinstall. |
+| Target in `skipped`                    | Agent unavailable, incompatible, or ambiguous     | Check `provon hook status`; select an edition when needed.                         |
+| Installed but never denies             | No enabled Block rule or key lacks `guard:invoke` | Check **Organization Settings → Rules → Enforce**; use a default-capability key.   |
+| Denies everything                      | Broad Block rule or `closed` during outage        | Set the rule to Log; check origin reachability from the agent shell.               |
+| Codex hooks stay pending trust         | Codex was running during install                  | Re-run `provon hook install --agent codex`.                                        |
+| Duplicate sessions                     | Two targets report the same project               | Uninstall one target; avoid stale plugin files.                                    |
 
 ## Next
 
 <CardGrid columns="3">
   <Card title="Agent hooks guide" icon="plug" href="../connect/agent-hooks.md" desc="Events, decision semantics, fail modes, and host support."/>
   <Card title="Authenticate" icon="key" href="./authentication.md" desc="Profiles, keys, and resolution order."/>
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Session-start project memory context for hooks and the DSH plugin."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Session-start memory context for hooks and the DSH plugin."/>
 </CardGrid>

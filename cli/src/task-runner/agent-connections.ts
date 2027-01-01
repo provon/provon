@@ -12,13 +12,14 @@ export interface AgentConnectionSources {
 }
 
 /**
- * Agents whose Provon integration is installed for `projectId`. The task
- * runner only serves agents the user connected to the project: a hook target
- * bound through its installed hook config, or DeepSeek Harness through a
- * profile carrying the Provon plugin for the project.
+ * Agents whose Provon integration is installed for `organizationId`. Connected
+ * agents are organization-bound and can run tasks in any project of that
+ * organization: a hook target bound through its installed hook config, or
+ * DeepSeek Harness through a profile carrying the Provon plugin for the
+ * organization.
  */
 export function connectedAgentIds(
-  projectId: string,
+  organizationId: string,
   sources: AgentConnectionSources = {},
 ): ReadonlySet<string> {
   const connected = new Set<string>();
@@ -27,7 +28,7 @@ export function connectedAgentIds(
     const installations = [status, ...status.editions];
     if (
       installations.some(
-        (entry) => hasInstalledHooks(entry) && entry.binding?.projectId === projectId,
+        (entry) => hasInstalledHooks(entry) && entry.binding?.orgId === organizationId,
       )
     ) {
       connected.add(status.agent);
@@ -36,7 +37,7 @@ export function connectedAgentIds(
   const dsh = (sources.dsh ?? dshPluginStatus)();
   if (
     dsh.profileStatuses.some(
-      (profile) => profile.bundleInstalled && profile.projectId === projectId,
+      (profile) => profile.bundleInstalled && profile.orgId === organizationId,
     )
   ) {
     connected.add(DSH_AGENT_ID);

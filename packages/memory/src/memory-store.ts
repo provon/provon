@@ -1,13 +1,20 @@
-import type { MemoryRecord, MemoryStatus } from './memory-record.js';
+import type { MemoryRecord, MemoryStatus, MemoryVisibility } from './memory-record.js';
 
 /** Status scope for reads. `all` includes archived rows. */
 export type MemoryStatusScope = MemoryStatus | 'all';
 
+/** Visibility/project scope a fingerprint lookup is unique within. */
+export interface MemoryFingerprintScope {
+  visibility: MemoryVisibility;
+  /** Required when `visibility` is `project`. */
+  projectId?: string | null;
+}
+
 /**
- * Persistence port for the memory domain. The domain owns the shape and
- * lifecycle; `@provon/meta-store` provides the Drizzle adapter for libSQL and
- * D1. The port is deliberately small: it stores current memories and supports
- * idempotent fingerprint lookup and keyword listing.
+ * Persistence port for the memory domain. Memories belong to an organization;
+ * `visibility` controls whether a row is shared across the organization or
+ * isolated to its origin project. `@provon/meta-store` provides the Drizzle
+ * adapter for libSQL and D1.
  */
 export interface MemoryListFilter {
   /** Free-text match against content and topics. */
@@ -17,6 +24,12 @@ export interface MemoryListFilter {
    * archived rows; the management surface passes `all`.
    */
   status?: MemoryStatusScope;
+  /**
+   * Consumption scope. When set, only organization-visible memories and this
+   * project's isolated memories are returned. Omit it to read the whole
+   * organization library (management surfaces).
+   */
+  projectId?: string;
   /**
    * Order pinned rows first, then newest-updated. Used by the injected context
    * window so curated facts stay in the bounded top layer; management listings
@@ -29,20 +42,27 @@ export interface MemoryListFilter {
 
 export interface MemoryStore {
   insertMemory(record: MemoryRecord): Promise<MemoryRecord>;
-  getMemory(projectId: string, memoryId: string): Promise<MemoryRecord | null>;
+  getMemory(orgId: string, memoryId: string): Promise<MemoryRecord | null>;
   /**
-   * Finds the single row carrying a project fingerprint. Fingerprint is the
-   * unique natural key, so a re-observed fact merges into the same row instead
-   * of colliding.
+   * Finds the single row carrying a fingerprint within its consumption scope
+   * (organization-wide for `org` memories, project-wide for `project`
+   * memories), so a re-observed fact merges into the same row instead of
+   * colliding.
    */
-  findByFingerprint(projectId: string, fingerprint: string): Promise<MemoryRecord | null>;
-  /** Newest-updated first, optionally filtered by status and query. */
-  listMemories(projectId: string, filter?: MemoryListFilter): Promise<MemoryRecord[]>;
+  findByFingerprint(
+    orgId: string,
+    fingerprint: string,
+    scope: MemoryFingerprintScope,
+  ): Promise<MemoryRecord | null>;
+  /** Newest-updated first, optionally filtered by status, query and project consumption scope. */
+  listMemories(orgId: string, filter?: MemoryListFilter): Promise<MemoryRecord[]>;
   updateMemory(
-    projectId: string,
+    orgId: string,
     memoryId: string,
     patch: {
       status?: MemoryStatus;
+      visibility?: MemoryVisibility;
+      projectId?: string | null;
       pinned?: boolean;
       content?: string;
       topics?: string[];
@@ -52,5 +72,5 @@ export interface MemoryStore {
     },
   ): Promise<MemoryRecord | null>;
   /** Hard-delete one memory. Returns whether a row was deleted. */
-  deleteMemory(projectId: string, memoryId: string): Promise<boolean>;
+  deleteMemory(orgId: string, memoryId: string): Promise<boolean>;
 }

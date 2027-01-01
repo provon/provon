@@ -1,6 +1,6 @@
 ---
 description: What enters Provon telemetry, which endpoint accepts each signal, acceptance versus readiness, size limits, retention modes, and failure semantics.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Telemetry architecture
@@ -27,9 +27,9 @@ flowchart LR
 ```
 
 Settled conversations feed [Memory](../memory/index.md); memories are reviewed and injected via
-[memory injection](../memory/injection.md). [Checks](../checks/index.md) deliver rules to the
-agent as context/skills and record the results the agent reports; conversation traces are not
-check evidence.
+[memory injection](../memory/injection.md). [Guides](../guides/index.md) deliver organization
+standards to the agent as context/skills; Provon does not collect results, and conversation traces
+are not guide evidence.
 
 ## Two boundaries, different evidence
 
@@ -38,9 +38,9 @@ check evidence.
 | OTLP/HTTP exporter          | Spans, logs, metrics with recognized attributes        | Guardrail decisions; provider details unless recorded  | `telemetry:ingest`; OTLP/HTTP target              |
 | CLI hooks / transcript sync | Messages, tool calls, results, usage, session identity | Provider bodies beyond the transcript; guardrail facts | Authenticated CLI; transcript files or live hooks |
 
-Both converge on project-scoped traces, but a transcript span cannot claim a guard fired on a model
-call, and OTLP-only cannot show an unemitted tool step. Combining sources is additive — gaps stay
-empty.
+Both converge on project-attributed traces, but a transcript span cannot claim a guard fired on a
+model call, and OTLP-only cannot show an unemitted tool step. Combining sources is additive — gaps
+stay empty.
 
 ## Endpoints and encodings
 
@@ -50,8 +50,9 @@ empty.
 | `POST /v1/logs`    | Logs    | Optional; Read API only; does not enrich trajectory |
 | `POST /v1/metrics` | Metrics | Optional; aggregate usage/activity                  |
 
-Unsupported on a runtime → `501 OTLP_SIGNAL_NOT_ENABLED`. OTLP/gRPC is not exposed; encodings
-`identity`, `gzip`, `deflate`; JSON or protobuf payloads.
+Send a project-scoped API key, or an organization API key plus `x-provon-project-id`, so each
+record is attributed to its project. Unsupported on a runtime → `501 OTLP_SIGNAL_NOT_ENABLED`.
+OTLP/gRPC is not exposed; encodings `identity`, `gzip`, `deflate`; JSON or protobuf payloads.
 
 ## Accepted ≠ readable
 

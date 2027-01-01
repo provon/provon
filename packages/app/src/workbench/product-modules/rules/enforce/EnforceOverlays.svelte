@@ -21,7 +21,7 @@
       class="z-(--z-popover) flex h-[min(720px,calc(100dvh-64px))] w-[min(560px,calc(100vw-32px))] max-w-none flex-col gap-0 overflow-hidden p-0 sm:max-w-none"
     >
       <GuardrailTestPanel
-        projectId={c.projectId}
+        organizationId={c.organizationId}
         draft={c.currentProfile()}
         focusRuleId={c.testFocusRule}
         onClearFocus={() => c.clearTestFocus()}

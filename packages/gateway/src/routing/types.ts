@@ -104,9 +104,9 @@ export interface GatewayAutoRouterConfig {
   qualityCostTradeoff?: number;
 }
 
+/** Organization-scoped runtime configuration snapshot (models, providers, rules). */
 export interface GatewayProjectRuntimeSnapshot {
   organizationId: string;
-  projectId: string;
   enabled: boolean;
   config: GatewayIntegrationConfig;
   observability: GatewayObservabilitySettings;
@@ -140,8 +140,14 @@ export type GatewayUpstreamResolver = (
   input: GatewayResolveInput,
 ) => Promise<GatewayUpstreamResolverResult> | GatewayUpstreamResolverResult;
 
+/** Minimal caller scope a runtime snapshot needs: the owning organization and an optional project target. */
+export interface GatewayRuntimeScope {
+  organizationId: string;
+  projectId?: string;
+}
+
 export interface GatewayProjectRuntimeResolveInput {
-  requestContext: RequestContext;
+  requestContext: GatewayRuntimeScope;
   path: string;
   request: Request;
   runBackgroundTask?: (task: Promise<void>) => void;

@@ -1,16 +1,50 @@
 import { describe, expect, it, vi } from 'vitest';
 import { Hono } from 'hono';
-import { SingleTenantAuthResolver, type AuthResolver } from '@provon/auth/resolver';
-import type { RequestContext } from '@provon/auth/request-context';
+import type { AuthResolver } from '@provon/auth/resolver';
+import type { OrganizationRequestContext, RequestContext } from '@provon/auth/request-context';
 import type { ApiKeyCapability } from '@provon/auth/credentials/api-key-capabilities';
 import type { GatewayProviderKeyManagementStore } from '@provon/gateway/providers/keys';
+import type { SessionUser } from '@provon/tenancy/session-user';
+import type { SessionRouteServices } from '../../session/route-options.js';
 import { testGatewayProviderConnection } from './provider-connection-test.js';
 import { createGatewayManagementRoutes, type GatewayManagementRoutesOptions } from './routes.js';
 
 const TEST_ORGANIZATION_ID = 'orgtest';
 const TEST_PROJECT_ID = 'protest';
 
-const DEFAULT_PROJECT_API_PATH = `/v1/projects/${TEST_PROJECT_ID}`;
+const ORGANIZATION_API_PATH = `/v1/organizations/${TEST_ORGANIZATION_ID}`;
+
+function ownerSessionUser(): SessionUser {
+  return {
+    id: 'user_1',
+    email: 'user@example.com',
+    canCreateOrganizations: false,
+    organizations: [
+      {
+        id: TEST_ORGANIZATION_ID,
+        slug: 'orgtest',
+        name: 'Test Organization',
+        kind: 'standard',
+        role: 'OWNER',
+        projects: [
+          {
+            id: TEST_PROJECT_ID,
+            slug: 'protest',
+            name: 'Test Project',
+            role: 'OWNER',
+            activatedAt: null,
+          },
+        ],
+      },
+    ],
+  };
+}
+
+function sessionServices(): SessionRouteServices {
+  return {
+    sessionUserResolver: { resolve: async () => ownerSessionUser() },
+  };
+}
 
 function createGatewayTestApp(opts: GatewayManagementRoutesOptions): Hono {
   const app = new Hono();
@@ -18,6 +52,7 @@ function createGatewayTestApp(opts: GatewayManagementRoutesOptions): Hono {
     '/',
     createGatewayManagementRoutes({
       testConnection: testGatewayProviderConnection,
+      sessionServices: sessionServices(),
       ...opts,
     }),
   );
@@ -25,7 +60,7 @@ function createGatewayTestApp(opts: GatewayManagementRoutesOptions): Hono {
 }
 
 describe('createGatewayManagementRoutes', () => {
-  it('serves the project provider capability matrix', async () => {
+  it('serves the organization provider capability matrix', async () => {
     const capabilityMatrixResolver = vi.fn(async ({ includeDisabled }) => ({
       generatedAt: 123,
       endpoints: [{ endpoint: 'chat-completions' as const, paths: ['/chat/completions'] }],
@@ -47,16 +82,12 @@ describe('createGatewayManagementRoutes', () => {
       ],
     }));
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       capabilityMatrixResolver,
     });
 
     const res = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/capability-matrix?includeDisabled=false`,
+      `${ORGANIZATION_API_PATH}/gateway/capability-matrix?includeDisabled=false`,
       {
         headers: { authorization: 'Bearer provon' },
       },
@@ -68,20 +99,19 @@ describe('createGatewayManagementRoutes', () => {
       keys: [{ id: 'target_1', credentialCount: 1 }],
     });
     expect(capabilityMatrixResolver).toHaveBeenCalledWith(
-      expect.objectContaining({ includeDisabled: false }),
+      expect.objectContaining({
+        requestContext: { organizationId: TEST_ORGANIZATION_ID },
+        includeDisabled: false,
+      }),
     );
   });
 
   it('serves the Gateway provider catalog from the HTTP API', async () => {
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
     });
 
-    const res = await app.request(`${DEFAULT_PROJECT_API_PATH}/gateway/providers`, {
+    const res = await app.request(`${ORGANIZATION_API_PATH}/gateway/providers`, {
       headers: { authorization: 'Bearer provon' },
     });
 
@@ -101,7 +131,7 @@ describe('createGatewayManagementRoutes', () => {
     });
   });
 
-  it('serves a project model selection manifest', async () => {
+  it('serves an organization model selection manifest', async () => {
     const capabilityMatrixResolver = vi.fn(async () => ({
       generatedAt: 123,
       endpoints: [{ endpoint: 'chat-completions' as const, paths: ['/chat/completions'] }],
@@ -148,7 +178,6 @@ describe('createGatewayManagementRoutes', () => {
     }));
     const projectRuntimeResolver = vi.fn(async () => ({
       organizationId: TEST_ORGANIZATION_ID,
-      projectId: TEST_PROJECT_ID,
       enabled: true,
       config: { providers: [], autoRouter: { enabled: true } },
       observability: {},
@@ -158,17 +187,13 @@ describe('createGatewayManagementRoutes', () => {
       updatedAt: 123,
     }));
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       capabilityMatrixResolver,
       projectRuntimeResolver,
     });
 
     const res = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/model-selection?endpoint=chat-completions`,
+      `${ORGANIZATION_API_PATH}/gateway/model-selection?endpoint=chat-completions`,
       {
         headers: { authorization: 'Bearer provon' },
       },
@@ -194,6 +219,11 @@ describe('createGatewayManagementRoutes', () => {
         }),
       ]),
     });
+    expect(projectRuntimeResolver).toHaveBeenCalledWith(
+      expect.objectContaining({
+        requestContext: { organizationId: TEST_ORGANIZATION_ID },
+      }),
+    );
   });
 
   it('serves a single Provider key capability view', async () => {
@@ -234,16 +264,12 @@ describe('createGatewayManagementRoutes', () => {
       ],
     }));
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       capabilityMatrixResolver,
     });
 
     const res = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/capabilities`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/capabilities`,
       {
         headers: { authorization: 'Bearer provon' },
       },
@@ -258,13 +284,13 @@ describe('createGatewayManagementRoutes', () => {
     });
   });
 
-  it('allows public API keys with gateway management capability to create Provider keys', async () => {
+  it('allows public organization API keys with gateway management capability to create Provider keys', async () => {
     const key = gatewayProviderKeyRecord();
     const providerKeyManager = {
       createKey: vi.fn(async () => key),
       list: vi.fn(async () => [key]),
     } as unknown as GatewayProviderKeyManagementStore;
-    const authResolver = new ProjectApiKeyAuthResolver(['gateway:manage']);
+    const authResolver = new OrganizationApiKeyAuthResolver(['gateway:manage']);
     const app = createGatewayTestApp({
       authResolver,
       upstreamResolver: () => null,
@@ -278,14 +304,16 @@ describe('createGatewayManagementRoutes', () => {
     });
 
     expect(res.status).toBe(201);
-    expect(authResolver.requestedProjectIds).toEqual([undefined]);
+    expect(authResolver.organizationResolveCalls).toBe(1);
     expect(providerKeyManager.createKey).toHaveBeenCalledWith(
       expect.objectContaining({
         organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
         provider: 'openai',
         displayName: 'OpenAI primary',
       }),
+    );
+    expect(providerKeyManager.createKey).not.toHaveBeenCalledWith(
+      expect.objectContaining({ projectId: expect.anything() }),
     );
     await expect(res.json()).resolves.toMatchObject({
       key: { id: 'target_1', provider: 'openai', displayName: 'OpenAI primary' },
@@ -304,15 +332,11 @@ describe('createGatewayManagementRoutes', () => {
       list: vi.fn().mockResolvedValueOnce([]).mockResolvedValue([key]),
     } as unknown as GatewayProviderKeyManagementStore;
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       providerKeyManager,
     });
 
-    const res = await app.request(`${DEFAULT_PROJECT_API_PATH}/gateway/providers`, {
+    const res = await app.request(`${ORGANIZATION_API_PATH}/gateway/providers`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -336,6 +360,7 @@ describe('createGatewayManagementRoutes', () => {
     expect(res.status).toBe(201);
     expect(providerKeyManager.createKey).toHaveBeenCalledWith(
       expect.objectContaining({
+        organizationId: TEST_ORGANIZATION_ID,
         provider: 'internal-kimi',
         driverId: 'openai-compatible',
         providerKind: 'custom',
@@ -356,17 +381,13 @@ describe('createGatewayManagementRoutes', () => {
   it('rejects a Responses bridge without a native Chat Completions endpoint', async () => {
     const createKey = vi.fn();
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       providerKeyManager: {
         createKey,
       } as unknown as GatewayProviderKeyManagementStore,
     });
 
-    const res = await app.request(`${DEFAULT_PROJECT_API_PATH}/gateway/providers`, {
+    const res = await app.request(`${ORGANIZATION_API_PATH}/gateway/providers`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -401,15 +422,11 @@ describe('createGatewayManagementRoutes', () => {
       Response.json({ id: 'chatcmpl_test', choices: [] }, { status: 200 }),
     );
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       fetchImpl,
     });
 
-    const res = await app.request(`${DEFAULT_PROJECT_API_PATH}/gateway/providers/test-connection`, {
+    const res = await app.request(`${ORGANIZATION_API_PATH}/gateway/providers/test-connection`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -449,10 +466,6 @@ describe('createGatewayManagementRoutes', () => {
 
   it('reports an upstream config-view model miss separately from invalid credentials', async () => {
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       fetchImpl: async () =>
         Response.json(
@@ -467,7 +480,7 @@ describe('createGatewayManagementRoutes', () => {
         ),
     });
 
-    const res = await app.request(`${DEFAULT_PROJECT_API_PATH}/gateway/providers/test-connection`, {
+    const res = await app.request(`${ORGANIZATION_API_PATH}/gateway/providers/test-connection`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -494,7 +507,7 @@ describe('createGatewayManagementRoutes', () => {
     });
   });
 
-  it('updates Provider key enabled state and routing order through project routes', async () => {
+  it('updates Provider key enabled state and routing order through organization routes', async () => {
     const key = gatewayProviderKeyRecord();
     const updateKey = vi.fn(async () => key);
     const providerKeyManager = {
@@ -502,16 +515,12 @@ describe('createGatewayManagementRoutes', () => {
       list: vi.fn(async () => [key]),
     } as unknown as GatewayProviderKeyManagementStore;
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       providerKeyManager,
     });
 
     const enabledResponse = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/enabled`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/enabled`,
       {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -519,7 +528,7 @@ describe('createGatewayManagementRoutes', () => {
       },
     );
     const reorderResponse = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/reorder`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/reorder`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json' },
@@ -531,19 +540,16 @@ describe('createGatewayManagementRoutes', () => {
     expect(reorderResponse.status).toBe(200);
     expect(updateKey).toHaveBeenCalledWith({
       organizationId: TEST_ORGANIZATION_ID,
-      projectId: TEST_PROJECT_ID,
       keyId: 'target_1',
       enabled: false,
     });
     expect(updateKey).toHaveBeenCalledWith({
       organizationId: TEST_ORGANIZATION_ID,
-      projectId: TEST_PROJECT_ID,
       keyId: 'target_2',
       priority: 0,
     });
     expect(updateKey).toHaveBeenCalledWith({
       organizationId: TEST_ORGANIZATION_ID,
-      projectId: TEST_PROJECT_ID,
       keyId: 'target_1',
       priority: 1,
     });
@@ -556,16 +562,12 @@ describe('createGatewayManagementRoutes', () => {
       list: vi.fn(async () => [gatewayProviderKeyRecord()]),
     } as unknown as GatewayProviderKeyManagementStore;
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       upstreamResolver: () => null,
       providerKeyManager,
     });
 
     const response = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/enabled`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/enabled`,
       {
         method: 'PATCH',
         headers: { 'content-type': 'application/json' },
@@ -589,15 +591,11 @@ describe('createGatewayManagementRoutes', () => {
       errorCategory: null,
     }));
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       discoverModels,
     });
 
     const res = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/discover-models`,
       { method: 'POST', headers: { authorization: 'Bearer provon' }, body: '{}' },
     );
 
@@ -607,7 +605,7 @@ describe('createGatewayManagementRoutes', () => {
       models: [{ id: 'gpt-new' }],
     });
     expect(discoverModels).toHaveBeenCalledWith(
-      expect.objectContaining({ projectId: TEST_PROJECT_ID, keyId: 'target_1' }),
+      expect.objectContaining({ organizationId: TEST_ORGANIZATION_ID, keyId: 'target_1' }),
     );
   });
 
@@ -618,15 +616,11 @@ describe('createGatewayManagementRoutes', () => {
       materialized: false,
     }));
     const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
       enableDiscoveredModels,
     });
 
     const ok = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models/enable`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/discover-models/enable`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer provon' },
@@ -635,11 +629,16 @@ describe('createGatewayManagementRoutes', () => {
     );
     expect(ok.status).toBe(200);
     expect(enableDiscoveredModels).toHaveBeenCalledWith(
-      expect.objectContaining({ keyId: 'target_1', models: ['gpt-new'], family: 'chat' }),
+      expect.objectContaining({
+        organizationId: TEST_ORGANIZATION_ID,
+        keyId: 'target_1',
+        models: ['gpt-new'],
+        family: 'chat',
+      }),
     );
 
     const empty = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models/enable`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/discover-models/enable`,
       {
         method: 'POST',
         headers: { 'content-type': 'application/json', authorization: 'Bearer provon' },
@@ -653,15 +652,10 @@ describe('createGatewayManagementRoutes', () => {
   });
 
   it('returns 501 for discovery when the deployment did not wire the service', async () => {
-    const app = createGatewayTestApp({
-      authResolver: new SingleTenantAuthResolver({
-        organizationId: TEST_ORGANIZATION_ID,
-        projectId: TEST_PROJECT_ID,
-      }),
-    });
+    const app = createGatewayTestApp({});
 
     const res = await app.request(
-      `${DEFAULT_PROJECT_API_PATH}/gateway/provider-keys/target_1/discover-models`,
+      `${ORGANIZATION_API_PATH}/gateway/provider-keys/target_1/discover-models`,
       { method: 'POST', headers: { authorization: 'Bearer provon' }, body: '{}' },
     );
     expect(res.status).toBe(501);
@@ -675,7 +669,6 @@ function gatewayProviderKeyRecord() {
   return {
     id: 'target_1',
     organizationId: TEST_ORGANIZATION_ID,
-    projectId: TEST_PROJECT_ID,
     provider: 'openai',
     driverId: 'openai',
     providerKind: 'preset' as const,
@@ -699,25 +692,28 @@ function gatewayProviderKeyRecord() {
   };
 }
 
-class ProjectApiKeyAuthResolver implements AuthResolver {
-  readonly requestedProjectIds: Array<string | undefined> = [];
+class OrganizationApiKeyAuthResolver implements AuthResolver {
+  organizationResolveCalls = 0;
 
   constructor(private readonly capabilities: readonly ApiKeyCapability[]) {}
 
-  async resolve(_request: Request, requestedProjectId?: string): Promise<RequestContext> {
-    this.requestedProjectIds.push(requestedProjectId);
+  async resolve(): Promise<RequestContext> {
+    throw new Error('project-scoped resolution is not expected for public API routes');
+  }
+
+  async resolveOrganization(): Promise<OrganizationRequestContext> {
+    this.organizationResolveCalls += 1;
     return {
       organizationId: TEST_ORGANIZATION_ID,
-      projectId: TEST_PROJECT_ID,
       actor: {
         type: 'api_key',
         apiKeyId: 'api_key_test',
         apiKeyCapabilities: this.capabilities,
         apiKeyScope: {
-          type: 'project',
+          type: 'organization',
           orgId: TEST_ORGANIZATION_ID,
-          projectId: TEST_PROJECT_ID,
         },
+        accessState: 'active',
       },
     };
   }

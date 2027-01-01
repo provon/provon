@@ -3,7 +3,7 @@ import { eq } from 'drizzle-orm';
 import { type GatewaySettingsRecord } from '@provon/gateway/settings/schema';
 import type { GatewaySettingsStore } from '@provon/gateway/settings/store';
 
-import { projectGatewaySettings } from '../schema/project-gateway-settings.js';
+import { organizationGatewaySettings } from '../schema/organization-gateway-settings.js';
 
 /**
  * Raw persisted gateway settings document. The column stores the composite
@@ -31,15 +31,15 @@ export function createDrizzleGatewaySettingsStore({
 
 export async function getGatewaySettings(
   db: GatewayDb,
-  input: { projectId: string },
+  input: { organizationId: string },
 ): Promise<GatewaySettingsRecord<RawGatewaySettingsConfig> | null> {
-  const row = await selectGatewayRow(db, input.projectId);
+  const row = await selectGatewayRow(db, input.organizationId);
   return row ? rowToGatewaySettings(row) : null;
 }
 
 export async function getCachedGatewaySettings(
   db: GatewayDb,
-  input: { projectId: string },
+  input: { organizationId: string },
   _options: {
     nowMs?: number;
     ttlMs?: number;
@@ -52,12 +52,12 @@ export async function getCachedGatewaySettings(
 
 export async function getGatewayEncryptedSecret(
   db: GatewayDb,
-  input: { projectId: string },
+  input: { organizationId: string },
 ): Promise<string | null> {
   const row = await db
-    .select({ encryptedSecret: projectGatewaySettings.encryptedSecret })
-    .from(projectGatewaySettings)
-    .where(eq(projectGatewaySettings.projectId, input.projectId))
+    .select({ encryptedSecret: organizationGatewaySettings.encryptedSecret })
+    .from(organizationGatewaySettings)
+    .where(eq(organizationGatewaySettings.orgId, input.organizationId))
     .limit(1)
     .then((rows) => rows[0]);
   return row?.encryptedSecret ?? null;
@@ -66,7 +66,7 @@ export async function getGatewayEncryptedSecret(
 export async function upsertGatewaySettings(
   db: GatewayDb,
   input: {
-    projectId: string;
+    organizationId: string;
     enabled: boolean;
     config: RawGatewaySettingsConfig;
     encryptedSecret: string | null | undefined;
@@ -75,16 +75,16 @@ export async function upsertGatewaySettings(
   const now = Date.now();
   const existing = await db
     .select({
-      encryptedSecret: projectGatewaySettings.encryptedSecret,
-      createdAt: projectGatewaySettings.createdAt,
+      encryptedSecret: organizationGatewaySettings.encryptedSecret,
+      createdAt: organizationGatewaySettings.createdAt,
     })
-    .from(projectGatewaySettings)
-    .where(eq(projectGatewaySettings.projectId, input.projectId))
+    .from(organizationGatewaySettings)
+    .where(eq(organizationGatewaySettings.orgId, input.organizationId))
     .limit(1)
     .then((rows) => rows[0]);
 
   const values = {
-    projectId: input.projectId,
+    orgId: input.organizationId,
     enabled: input.enabled,
     configJson: input.config,
     encryptedSecret:
@@ -97,37 +97,37 @@ export async function upsertGatewaySettings(
 
   if (existing) {
     await db
-      .update(projectGatewaySettings)
+      .update(organizationGatewaySettings)
       .set({
         enabled: values.enabled,
         configJson: values.configJson,
         encryptedSecret: values.encryptedSecret,
         updatedAt: now,
       })
-      .where(eq(projectGatewaySettings.projectId, input.projectId));
+      .where(eq(organizationGatewaySettings.orgId, input.organizationId));
   } else {
-    await db.insert(projectGatewaySettings).values(values);
+    await db.insert(organizationGatewaySettings).values(values);
   }
 
-  const row = await selectGatewayRow(db, input.projectId);
+  const row = await selectGatewayRow(db, input.organizationId);
   if (!row) throw new Error('Gateway settings were not saved');
   return rowToGatewaySettings(row);
 }
 
 export async function deleteGatewaySettings(
   db: GatewayDb,
-  input: { projectId: string },
+  input: { organizationId: string },
 ): Promise<void> {
   await db
-    .delete(projectGatewaySettings)
-    .where(eq(projectGatewaySettings.projectId, input.projectId));
+    .delete(organizationGatewaySettings)
+    .where(eq(organizationGatewaySettings.orgId, input.organizationId));
 }
 
-async function selectGatewayRow(db: GatewayDb, projectId: string) {
+async function selectGatewayRow(db: GatewayDb, organizationId: string) {
   return db
     .select()
-    .from(projectGatewaySettings)
-    .where(eq(projectGatewaySettings.projectId, projectId))
+    .from(organizationGatewaySettings)
+    .where(eq(organizationGatewaySettings.orgId, organizationId))
     .limit(1)
     .then((rows) => rows[0]);
 }
@@ -136,7 +136,7 @@ function rowToGatewaySettings(
   row: NonNullable<Awaited<ReturnType<typeof selectGatewayRow>>>,
 ): GatewaySettingsRecord<RawGatewaySettingsConfig> {
   return {
-    projectId: row.projectId,
+    organizationId: row.orgId,
     enabled: row.enabled,
     config: row.configJson,
     hasSecret: Boolean(row.encryptedSecret),

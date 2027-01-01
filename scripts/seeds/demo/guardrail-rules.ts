@@ -10,7 +10,7 @@ import { DrizzleRuleStore } from '@provon/meta-store/rules/rule-store';
 import type { MetaDb } from '@provon/meta-store/db/meta-db';
 
 /**
- * The operator-tuned enforcement set the demo project ships with. Most rules
+ * The operator-tuned enforcement set the demo organization ships with. Most rules
  * are active; the model-backed semantic/audit rules stay in audit so the
  * project can review the p_deny distribution before they change decisions.
  */
@@ -157,7 +157,7 @@ export const demoGuardrailPlugins: GuardrailRule[] = [
  * then applies the operator-tuned demo set on top. The unified rule store is
  * the runtime source; the gateway config_json no longer carries guardrails.
  */
-export async function seedGuardrailRules(db: MetaDb, projectId: string): Promise<number> {
+export async function seedGuardrailRules(db: MetaDb, organizationId: string): Promise<number> {
   const store = new DrizzleRuleStore(db);
   const now = Date.now();
 
@@ -173,13 +173,13 @@ export async function seedGuardrailRules(db: MetaDb, projectId: string): Promise
     createdAt: now,
     updatedAt: now,
   }));
-  await store.ensureRules(projectId, defaults);
-  await store.ensureFamilySettings(projectId, {
+  await store.ensureRules(organizationId, defaults);
+  await store.ensureFamilySettings(organizationId, {
     [ENFORCE_OWNER]: {},
   });
 
   for (const plugin of demoGuardrailPlugins) {
-    await store.updateRule(projectId, plugin.id, guardrailRuleToCanonical(plugin));
+    await store.updateRule(organizationId, plugin.id, guardrailRuleToCanonical(plugin));
   }
 
   return GUARDRAIL_CATALOG.length;

@@ -169,7 +169,7 @@ function buildHookConfigOptions(
   options: HookInstallOptions,
 ): HookConfigOptions {
   return {
-    projectId: resolved.projectId,
+    organizationId: resolved.organizationId,
     apiKey: resolved.apiKey,
     apiUrl: resolved.apiUrl,
     otelUrl: resolved.otelUrl,
@@ -197,17 +197,10 @@ export async function installHooks(
   const global = command.optsWithGlobals<GlobalOptions>();
   const { targets, explicit } = resolveHookTargets(options);
   const resolved = await resolveReportingConfig(runtime, global);
-  if (!resolved.projectId) {
-    throw new CliCommandInputError(
-      'MISSING_PROJECT_ID',
-      'Missing project. Run `provon auth login` or pass global --project <id>.',
-    );
-  }
   if (!resolved.apiKey) {
     throw new CliCommandInputError(
       'hook.install.missing_project_api_key',
-      'The Agent Hook needs a project API key. Run `provon auth token set --api-key <key> --project <id>` first; a browser login alone cannot be baked into hooks.',
-      { details: { projectId: resolved.projectId } },
+      'The Agent Hook needs a Provon API key. Pass --api-key <key>, set PROVON_API_KEY, or configure an API key profile.',
     );
   }
 
@@ -282,7 +275,7 @@ export async function installHooks(
     {
       installed,
       skipped,
-      projectId: resolved.projectId,
+      organizationId: resolved.organizationId ?? null,
       apiKeyBaked: Boolean(resolved.apiKey),
       integration: 'agent-hook',
       failMode: options.failMode ?? 'open',

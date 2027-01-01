@@ -7,7 +7,8 @@ import { optionalString } from '../parsing.js';
 import type { CliRuntime, GlobalOptions } from '../cli-runtime.js';
 
 export interface ReportingConfig {
-  projectId: string;
+  /** Installation metadata used by the local connection manager. */
+  organizationId?: string;
   apiKey?: string;
   apiUrl?: string;
   otelUrl?: string;
@@ -22,12 +23,12 @@ export async function resolveReportingConfig(
     env: runtime.env,
     profile: global.profile,
   });
+  const organizationId =
+    optionalString(global.org) ??
+    optionalString(runtime.env['PROVON_ORG_ID']) ??
+    profile?.organizationId;
   return {
-    projectId:
-      optionalString(global.project) ??
-      optionalString(runtime.env['PROVON_PROJECT_ID']) ??
-      profile?.projectId ??
-      '',
+    organizationId,
     apiKey:
       optionalString(global.apiKey) ??
       optionalString(runtime.env['PROVON_API_KEY']) ??

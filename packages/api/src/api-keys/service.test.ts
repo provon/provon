@@ -6,6 +6,8 @@ import type {
 import type { GatewayUsageLimitStore, GatewayUsagePolicy } from '@provon/gateway/usage/limits';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import { ProjectApiKeyService } from './service.js';
+import { createProjectApiKeyRoutes } from './routes.js';
+import { UnauthorizedError, type AuthResolver } from '@provon/auth/resolver';
 
 describe('ProjectApiKeyService read model', () => {
   it('loads all keys and policies once, then resolves usage from the loaded policies', async () => {
@@ -18,7 +20,7 @@ describe('ProjectApiKeyService read model', () => {
       usageLimitStore: usageStore,
     });
 
-    const view = await service.getViewForUser(sessionUser(), 'project_1');
+    const view = await service.getViewForUser(sessionUser(), 'org_1');
 
     expect(projectApiKeyStore.list).toHaveBeenCalledOnce();
     expect(usageStore.listPolicies).toHaveBeenCalledOnce();
@@ -27,10 +29,9 @@ describe('ProjectApiKeyService read model', () => {
       policies,
       nowMs: expect.any(Number),
     });
-    expect(view.project).toMatchObject({
-      id: 'project_1',
-      organizationId: 'org_1',
-      name: 'Project',
+    expect(view.organization).toEqual({
+      id: 'org_1',
+      name: 'Organization',
       role: 'OWNER',
     });
     expect(view.apiKeys.map((key) => key.usagePolicies.map((limit) => limit.policy.id))).toEqual([
@@ -47,12 +48,117 @@ describe('ProjectApiKeyService read model', () => {
       usageLimitStore: usageStore,
     });
 
-    const view = await service.getViewForUser(sessionUser(), 'project_1');
+    const view = await service.getViewForUser(sessionUser(), 'org_1');
 
     expect(usageStore.listPolicyUsage).not.toHaveBeenCalled();
     expect(view.apiKeys[0]?.usagePolicies).toEqual([]);
   });
 });
+
+describe('organization agent connections', () => {
+  it('lists reported agents for organization members and rejects other organizations', async () => {
+    const { app, store } = agentConnectionRoutes();
+    const devices = [
+      {
+        id: 'key_1',
+        deviceId: 'studio',
+        deviceName: 'Studio',
+        agents: ['codex'],
+        lastUsedAt: 1_000,
+      },
+    ];
+    vi.mocked(store.listDeviceAgentConnections).mockResolvedValue(devices);
+
+    const response = await app.request('/v1/organizations/org_1/agent-devices');
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({ devices });
+    expect((await app.request('/v1/organizations/org_2/agent-devices')).status).toBe(403);
+    expect(store.listDeviceAgentConnections).toHaveBeenCalledExactlyOnceWith('org_1');
+  });
+
+  it('revokes the desktop connection and runner credentials for one device', async () => {
+    const store = projectApiKeyStoreWith([]);
+    const service = new ProjectApiKeyService({ apiKeyStore: store });
+    vi.mocked(store.revokeAgentDevice).mockResolvedValue({ revokedKeyIds: ['desktop', 'runner'] });
+
+    await expect(service.revokeAgentDevice('org_1', 'studio', ['runner'])).resolves.toEqual({
+      revokedKeyIds: ['desktop', 'runner'],
+    });
+    expect(store.revokeAgentDevice).toHaveBeenCalledExactlyOnceWith({
+      organizationId: 'org_1',
+      deviceId: 'studio',
+      runnerCredentialKeyIds: ['runner'],
+    });
+  });
+
+  it('replaces only the authenticating key inventory and clears it with an empty list', async () => {
+    const { app, store } = agentConnectionRoutes();
+    vi.mocked(store.replaceDeviceAgentConnections).mockResolvedValue(true);
+    const report = (token: string, agents: string[]) =>
+      app.request('/v1/agent-connections', {
+        method: 'PUT',
+        headers: { authorization: token, 'content-type': 'application/json' },
+        body: JSON.stringify({
+          device_id: 'studio',
+          deviceName: ' Studio ',
+          agents,
+          organizationId: 'org_2',
+          keyId: 'other',
+        }),
+      });
+
+    expect((await report('', ['codex'])).status).toBe(401);
+    expect((await report('Bearer project', ['codex'])).status).toBe(403);
+    expect((await report('Bearer device', ['unknown-agent'])).status).toBe(400);
+    expect((await report('Bearer device', ['codex', 'codex'])).status).toBe(204);
+    expect((await report('Bearer device', [])).status).toBe(204);
+    expect(store.replaceDeviceAgentConnections).toHaveBeenCalledTimes(2);
+    expect(store.replaceDeviceAgentConnections).toHaveBeenNthCalledWith(
+      1,
+      { organizationId: 'org_1', keyId: 'key_1' },
+      { deviceId: 'studio', deviceName: 'Studio', agents: ['codex'] },
+    );
+    expect(store.replaceDeviceAgentConnections).toHaveBeenNthCalledWith(
+      2,
+      { organizationId: 'org_1', keyId: 'key_1' },
+      null,
+    );
+  });
+});
+
+function agentConnectionRoutes(role: SessionUser['organizations'][number]['role'] = 'OWNER') {
+  const store = projectApiKeyStoreWith([]);
+  const auth: AuthResolver = {
+    async resolve() {
+      throw new UnauthorizedError();
+    },
+    async resolveOrganization(request) {
+      const token = request.headers.get('authorization');
+      if (token !== 'Bearer project' && token !== 'Bearer device') throw new UnauthorizedError();
+      return {
+        organizationId: 'org_1',
+        actor: {
+          type: 'api_key',
+          apiKeyId: 'key_1',
+          apiKeyCapabilities: ['tasks:run'],
+          accessState: 'active',
+          apiKeyScope:
+            token === 'Bearer project'
+              ? { type: 'project', orgId: 'org_1', projectId: 'project_1' }
+              : { type: 'organization', orgId: 'org_1' },
+        },
+      };
+    },
+  };
+  const app = createProjectApiKeyRoutes(
+    {
+      sessionUserResolver: { resolve: async () => sessionUser(role) },
+      projectApiKeys: new ProjectApiKeyService({ apiKeyStore: store }),
+    },
+    auth,
+  );
+  return { app, store };
+}
 
 function projectApiKeyStoreWith(keys: ProjectApiKeyWithCreator[]): ProjectApiKeyStore {
   return {
@@ -60,6 +166,9 @@ function projectApiKeyStoreWith(keys: ProjectApiKeyWithCreator[]): ProjectApiKey
     create: vi.fn(),
     rename: vi.fn(),
     revoke: vi.fn(),
+    listDeviceAgentConnections: vi.fn(),
+    revokeAgentDevice: vi.fn(),
+    replaceDeviceAgentConnections: vi.fn(),
   };
 }
 
@@ -93,7 +202,8 @@ function apiKey(id: string): ProjectApiKeyWithCreator {
   return {
     id,
     organizationId: 'org_1',
-    projectId: 'project_1',
+    scope: 'org',
+    projectId: null,
     capabilities: ['workspace:read'],
     maskedSecretKey: 'sk_provon_...test',
     name: null,
@@ -131,7 +241,7 @@ function policy(id: string, apiKeyId: string): GatewayUsagePolicy {
   };
 }
 
-function sessionUser(): SessionUser {
+function sessionUser(role: SessionUser['organizations'][number]['role'] = 'OWNER'): SessionUser {
   return {
     id: 'user_1',
     email: 'user@example.com',
@@ -141,8 +251,8 @@ function sessionUser(): SessionUser {
         id: 'org_1',
         name: 'Organization',
         kind: 'standard',
-        role: 'OWNER',
-        projects: [{ id: 'project_1', name: 'Project', role: 'OWNER', activatedAt: null }],
+        role,
+        projects: [{ id: 'project_1', name: 'Project', role, activatedAt: null }],
       },
     ],
   } as SessionUser;

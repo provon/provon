@@ -16,7 +16,6 @@ export function mapKey(row: typeof gatewayProviderKeys.$inferSelect): GatewayPro
   return {
     id: row.id,
     organizationId: row.orgId,
-    projectId: row.projectId,
     provider: row.provider,
     driverId: row.driverId,
     providerKind: row.providerKind,
@@ -44,7 +43,6 @@ export function mapCredential(
   return {
     id: row.id,
     organizationId: row.orgId,
-    projectId: row.projectId,
     keyId: row.keyId,
     label: row.label,
     encryptedSecret: row.encryptedSecret,
@@ -62,7 +60,6 @@ export function mapModelBinding(
   return {
     id: row.id,
     organizationId: row.orgId,
-    projectId: row.projectId,
     keyId: row.keyId,
     gatewayModelId: row.gatewayModelId,
     normalizedGatewayModelId: row.normalizedGatewayModelId,

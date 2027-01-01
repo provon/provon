@@ -9,7 +9,7 @@
   /**
    * Body of the single Learn rule RuleCard. Fully controlled: the learn
    * controller owns the draft, debounced persistence and save state, mirroring
-   * GuideRuleEditor. The card chrome (title, switch, save foot) is provided by
+   * GuideEditor. The card chrome (title, switch, save foot) is provided by
    * the shared RuleCard in RulesPanel.
    */
   let {

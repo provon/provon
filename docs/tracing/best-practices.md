@@ -7,7 +7,7 @@ updated: 2026-12-30
 
 A valid OTel trace can still be too weak to investigate. Provon needs enough structured evidence
 to reconstruct goal, path, failure, recovery, and outcome without guessing from raw logs. Traces
-explain how work unfolded and feed memory extraction; check rules are delivered to agents as
+explain how work unfolded and feed memory extraction; guides are delivered to agents as
 context, not read from conversation content.
 
 ```mermaid
@@ -26,8 +26,8 @@ fields: [Attribute reference](../api/tracing-attributes.md).
 - A trace records what happened; it is not a pass/fail judgment.
 - Guardrail outcomes exist only on real calls through a connected boundary; local traces cannot show them.
 - Guardrail hits remain trace evidence only.
-- [Check rules](../checks/index.md) are delivered to agents as context and skill; the agent decides
-  which rules fit its current task.
+- [Guides](../guides/index.md) are delivered to agents as context and skill; the agent decides
+  which guides fit its current task.
 
 ## Instrument one run first
 

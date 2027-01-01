@@ -1,9 +1,7 @@
 <script lang="ts">
-  import type { WidgetDefinition } from '@provon/observability/dashboards/definition';
   import { mergeProps } from 'bits-ui';
   import Check from '@lucide/svelte/icons/check';
   import CheckCircle2 from '@lucide/svelte/icons/check-circle-2';
-  import ChartColumn from '@lucide/svelte/icons/chart-column';
   import Copy from '@lucide/svelte/icons/copy';
   import Edit3 from '@lucide/svelte/icons/edit-3';
   import Filter from '@lucide/svelte/icons/filter';
@@ -14,7 +12,6 @@
   import Search from '@lucide/svelte/icons/search';
   import Star from '@lucide/svelte/icons/star';
   import Trash from '@lucide/svelte/icons/trash';
-  import Waypoints from '@lucide/svelte/icons/waypoints';
   import X from '@lucide/svelte/icons/x';
   import { retentionWindowLimitMs } from '$lib/workspace/retention-window';
 import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefreshIntervalMenu.svelte';
@@ -35,7 +32,6 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
   import * as Select from '$lib/components/ui/select';
   import * as Tooltip from '$lib/components/ui/tooltip';
   import type { DashboardSummary, MetricFilter } from '@provon/observability/dashboards/definition';
-  import { defaultTimeRange } from '@provon/observability/time-range';
   import {
     filterColumnOptions,
     filterColumnSuggestedValues,
@@ -56,7 +52,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
   } from './dashboard-default-time-range';
 
   let {
-    range = $bindable(defaultTimeRange),
+    range = $bindable(configuredDashboardDefaultTimeRange()),
     pageFilters = $bindable(),
     projectId,
     urlHasExplicitRange = false,
@@ -104,7 +100,7 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
     onSetDefaultDashboard: (dashboardId: string) => void | Promise<void>;
     onSave: () => void | Promise<void>;
     onDiscardChanges: () => void;
-    onAddWidget: (kind?: WidgetDefinition['kind']) => void;
+    onAddWidget: () => void;
     onRefresh: () => void;
     onToggleFullscreen: () => void;
   } = $props();
@@ -793,47 +789,18 @@ import AutoRefreshIntervalMenu from '$lib/components/ui/auto-refresh/AutoRefresh
 
   {#snippet primary()}
     {#if editingEnabled}
-      <DropdownMenu.Root>
-        <DropdownMenu.Trigger>
-          {#snippet child({ props })}
-            <ToolbarChip
-              {...props}
-              variant="outline"
-              label="Add Widget"
-              priority="high"
-              class="h-8 shrink-0 text-foreground shadow-none"
-              aria-label="Add widget"
-            >
-              {#snippet icon()}
-                <Plus class="size-3.5" />
-              {/snippet}
-            </ToolbarChip>
-          {/snippet}
-        </DropdownMenu.Trigger>
-        <DropdownMenu.Content align="end" class="w-72">
-          <DropdownMenu.Item class="items-start gap-2.5 py-2" onclick={() => onAddWidget('query')}>
-            <ChartColumn class="mt-0.5 size-4 text-muted-foreground" />
-            <span class="flex min-w-0 flex-col gap-0.5">
-              <span class="whitespace-nowrap font-medium text-foreground">Chart or table</span>
-              <span class="text-caption text-muted-foreground">Summarize spans.</span>
-            </span>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item class="items-start gap-2.5 py-2" onclick={() => onAddWidget('search')}>
-            <Search class="mt-0.5 size-4 text-muted-foreground" />
-            <span class="flex min-w-0 flex-col gap-0.5">
-              <span class="whitespace-nowrap font-medium text-foreground">Session search</span>
-              <span class="text-caption text-muted-foreground">Jump to matching sessions and spans.</span>
-            </span>
-          </DropdownMenu.Item>
-          <DropdownMenu.Item class="items-start gap-2.5 py-2" onclick={() => onAddWidget('system-topology')}>
-            <Waypoints class="mt-0.5 size-4 text-muted-foreground" />
-            <span class="flex min-w-0 flex-col gap-0.5">
-              <span class="whitespace-nowrap font-medium text-foreground">System map</span>
-              <span class="text-caption text-muted-foreground">Live view of your gateway, guardrails, and trace capture.</span>
-            </span>
-          </DropdownMenu.Item>
-        </DropdownMenu.Content>
-      </DropdownMenu.Root>
+      <ToolbarChip
+        variant="outline"
+        label="Add Widget"
+        priority="high"
+        class="h-8 shrink-0 text-foreground shadow-none"
+        aria-label="Add widget"
+        onclick={onAddWidget}
+      >
+        {#snippet icon()}
+          <Plus class="size-3.5" />
+        {/snippet}
+      </ToolbarChip>
     {/if}
   {/snippet}
 </PageToolbar>

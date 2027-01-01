@@ -1,67 +1,26 @@
 import { describe, expect, it } from 'vitest';
-import { DEFAULT_DASHBOARD_WIDGETS, DEFAULT_DASHBOARD } from './template.js';
-import { isQueryWidget } from './definition.js';
+import { DEFAULT_DASHBOARD } from './template.js';
 import { normalizeDashboardDefinition } from './normalizer.js';
 
-const queryWidgets = DEFAULT_DASHBOARD_WIDGETS.filter(isQueryWidget);
 describe('default dashboard template', () => {
-  it('normalizes topology, attention cards, mixed attention widgets, and trends', () => {
-    expect(normalizeDashboardDefinition(DEFAULT_DASHBOARD).widgets).toHaveLength(8);
-    expect(DEFAULT_DASHBOARD_WIDGETS.map((w) => w.id)).toEqual([
-      'system-topology',
-      'failed-sessions-kpi',
-      'sessions',
-      'cost',
-      'failing-agents',
-      'tool-calls',
-      'traffic-failures',
-      'p95-latency',
+  it('uses the two full-width spend and token widgets', () => {
+    const { widgets } = normalizeDashboardDefinition(DEFAULT_DASHBOARD);
+    expect(widgets.map((widget) => widget.kind)).toEqual(['query', 'query']);
+    expect(widgets.map((widget) => widget.config.presentation.display)).toEqual([
+      'distribution_trend',
+      'bar',
     ]);
-  });
-  it('keeps three compact summary cards in a complete first row', () => {
-    for (const w of queryWidgets.slice(0, 3)) {
-      expect(w.layout).toEqual({ columnSpan: 4, rowSpan: 1 });
-    }
-  });
-  it('pairs agent ranking with tool-call share in one attention row', () => {
-    const attention = queryWidgets.slice(3, 5);
-    expect(attention.map((w) => w.config.presentation.display)).toEqual([
-      'horizontal_bar',
-      'donut',
+    expect(widgets.map((widget) => widget.layout)).toEqual([
+      { columnSpan: 12, rowSpan: 2 },
+      { columnSpan: 12, rowSpan: 2 },
     ]);
-    expect(attention.map((w) => w.layout)).toEqual([
-      { columnSpan: 6, rowSpan: 2 },
-      { columnSpan: 6, rowSpan: 2 },
-    ]);
-    expect(attention[0]?.config.query.dimensions).toEqual(['agent']);
-    expect(attention[1]?.config.query).toMatchObject({
-      metric: 'tool_span_count',
-      dimensions: ['tool'],
-      limit: 6,
+    expect(widgets[0]?.config.query).toMatchObject({
+      metric: 'total_cost',
+      dimensions: ['service'],
     });
-  });
-  it('keeps latency distinct from the trace volume axis', () => {
-    const trends = queryWidgets.slice(5);
-    expect(trends[0]?.config.query).toMatchObject({
-      metric: 'total_traces',
-      dimensions: ['status'],
+    expect(widgets[1]?.config).toMatchObject({
+      query: { metric: 'model_input_tokens', additionalMetrics: ['model_output_tokens'] },
+      presentation: { seriesLayout: 'stacked' },
     });
-    expect(trends[1]?.config.query).toMatchObject({ metric: 'p95_latency', shape: 'timeseries' });
-    expect(trends[1]?.title).toBe('P95 latency');
-  });
-  it('does not seed a search widget into the default overview', () => {
-    expect(DEFAULT_DASHBOARD_WIDGETS.some((w) => w.kind === 'search')).toBe(false);
-  });
-  it('removes detailed spend analysis from Overview', () => {
-    expect(
-      DEFAULT_DASHBOARD_WIDGETS.some((w) => ['cost-trend', 'model-spend'].includes(w.id)),
-    ).toBe(false);
-  });
-  it('tiles complete rows without dense placement or reordering', () => {
-    expect(queryWidgets.slice(0, 3).reduce((sum, w) => sum + w.layout.columnSpan, 0)).toBe(12);
-    for (const row of [queryWidgets.slice(3, 5), queryWidgets.slice(5)]) {
-      expect(row.reduce((sum, w) => sum + w.layout.columnSpan, 0)).toBe(12);
-      expect(new Set(row.map((w) => w.layout.rowSpan)).size).toBe(1);
-    }
   });
 });

@@ -69,7 +69,7 @@ describe('project tool checks', () => {
     await checks.scanInput(tool, {});
     await checks.scanOutput({ content: 'normal', isError: false }, tool);
     expect(get).toHaveBeenCalledOnce();
-    expect(get).toHaveBeenCalledWith({ projectId: 'p' });
+    expect(get).toHaveBeenCalledWith({ organizationId: 'o' });
   });
   it('applies configured deny conditions after existing payload checks', async () => {
     const get = async () =>

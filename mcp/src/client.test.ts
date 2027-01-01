@@ -277,39 +277,17 @@ describe('createProvonClient', () => {
     ]);
   });
 
-  it('reads the check rule catalog and check context', async () => {
+  it('reads the guides context', async () => {
     const { fetchImpl, calls } = fakeFetch((url) =>
-      url.pathname.endsWith('/checks/context')
-        ? jsonResponse({ rules: [], context: null, skill: null })
-        : jsonResponse({
-            guide: {
-              rules: [
-                {
-                  id: 'ckrl_1',
-                  key: 'file-naming',
-                  name: 'Code file naming',
-                  description: 'Check that source file names follow the naming convention.',
-                  status: 'enabled',
-                  configuration: {
-                    key: 'file-naming',
-                    include: [],
-                    exclude: [],
-                    convention: 'kebab-case',
-                    regex: null,
-                  },
-                },
-              ],
-            },
-          }),
+      url.pathname.endsWith('/guides/context')
+        ? jsonResponse({ guides: [], context: null, skill: null })
+        : jsonResponse({}),
     );
     const client = createProvonClient(config, fetchImpl);
 
-    const rules = await client.listCheckRules();
-    await client.getCheckContext();
+    await client.getGuidesContext();
 
-    expect(rules.map((rule) => rule.key)).toEqual(['file-naming']);
-    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/rules');
-    expect(calls[1]!.url.pathname).toBe('/v1/projects/prj_1/checks/context');
+    expect(calls[0]!.url.pathname).toBe('/v1/projects/prj_1/guides/context');
   });
 
   it('returns null when a trace or span is missing', async () => {

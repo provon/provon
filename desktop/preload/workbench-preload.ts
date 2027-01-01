@@ -36,12 +36,22 @@ if (isLocalShellPath('/browser-sign-in')) {
   contextBridge.exposeInMainWorld('provonShellAuth', bridge);
 } else if (hostedWorkbench) {
   const agentManager: AgentConnectionsBridge = {
-    getState: (projectRef) =>
-      ipcRenderer.invoke('provon:agents:get', { projectRef: projectRef ?? null }),
-    connect: (agents, projectRef, profiles, editions) =>
-      ipcRenderer.invoke('provon:agents:connect', { agents, projectRef, profiles, editions }),
-    disconnect: (agents, projectRef, profiles, editions) =>
-      ipcRenderer.invoke('provon:agents:disconnect', { agents, projectRef, profiles, editions }),
+    getState: (organizationRef) =>
+      ipcRenderer.invoke('provon:agents:get', { organizationRef: organizationRef ?? null }),
+    connect: (agents, organizationRef, profiles, editions) =>
+      ipcRenderer.invoke('provon:agents:connect', {
+        agents,
+        organizationRef,
+        profiles,
+        editions,
+      }),
+    disconnect: (agents, organizationRef, profiles, editions) =>
+      ipcRenderer.invoke('provon:agents:disconnect', {
+        agents,
+        organizationRef,
+        profiles,
+        editions,
+      }),
     onRefresh: (callback) => {
       const listener = (): void => callback();
       ipcRenderer.on('provon:agents:refresh', listener);
@@ -50,7 +60,13 @@ if (isLocalShellPath('/browser-sign-in')) {
   };
   contextBridge.exposeInMainWorld('provonDesktop', {
     platform: process.platform,
-    openAgentManager: () => ipcRenderer.invoke('provon:agents:open'),
+    openAgentManager: (organizationId?: string) =>
+      ipcRenderer.invoke(
+        'provon:agents:open',
+        typeof organizationId === 'string' && organizationId.trim()
+          ? { organizationRef: organizationId.trim() }
+          : undefined,
+      ),
     agentConnections: async () => {
       const result = await ipcRenderer.invoke('provon:agents:connections');
       if (!result || result.ok !== true) {
@@ -65,10 +81,28 @@ if (isLocalShellPath('/browser-sign-in')) {
     },
     agentManager,
     taskRunner: {
+      device: async () => {
+        const result = await ipcRenderer.invoke('provon:runner:device');
+        if (!result || result.ok !== true) {
+          throw new Error(
+            (result && result.error) || 'Unable to read the local task runner device.',
+          );
+        }
+        return {
+          deviceId: typeof result.deviceId === 'string' ? result.deviceId : null,
+          deviceName: typeof result.deviceName === 'string' ? result.deviceName : null,
+        };
+      },
       start: async () => {
         const result = await ipcRenderer.invoke('provon:runner:start');
         if (!result || result.ok !== true) {
           throw new Error((result && result.error) || 'Unable to start the local task runner.');
+        }
+      },
+      stop: async () => {
+        const result = await ipcRenderer.invoke('provon:runner:stop');
+        if (!result || result.ok !== true) {
+          throw new Error((result && result.error) || 'Unable to stop the local task runner.');
         }
       },
     },

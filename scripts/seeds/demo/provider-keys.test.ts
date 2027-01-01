@@ -27,7 +27,6 @@ describe('seedGatewayProviderKeys', () => {
         const result = await seedGatewayProviderKeys(
           db,
           organizationId,
-          projectId,
           anchorMs,
           CREDENTIAL_SECRET_KEY,
         );
@@ -49,7 +48,7 @@ describe('seedGatewayProviderKeys', () => {
           expect(credential.encryptedSecret).not.toContain('sk-proj');
           const plaintext = await decryptGatewayCredential({
             authSecret: CREDENTIAL_SECRET_KEY,
-            projectId,
+            organizationId,
             credentialId: credential.id,
             encryptedSecret: credential.encryptedSecret,
           });

@@ -9,7 +9,7 @@
   import { Segmented } from '$lib/components/ui/segmented';
   import RoutingControl from './RoutingControl.svelte';
   import ProvidersViewSwitch from './ProvidersViewSwitch.svelte';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
   import ChevronRight from '@lucide/svelte/icons/chevron-right';
   import MoreHorizontal from '@lucide/svelte/icons/more-horizontal';
   import Trash2 from '@lucide/svelte/icons/trash-2';
@@ -100,7 +100,7 @@
   let removeDialogOpen = $state(false);
   let removeSubmitting = $state(false);
 
-  // The remove-all action deletes the project-wide settings record, so its
+  // The remove-all action deletes the organization-wide settings record, so its
   // confirmation count spans both families rather than the active filter.
   const allConfiguredProviderCount = $derived(
     providerOptions.filter(
@@ -121,13 +121,13 @@
   async function handleDeleteGateway(): Promise<void> {
     removeSubmitting = true;
     try {
-      await deleteGatewaySettings(apiClient.withProject(data.project.id));
+      await deleteGatewaySettings(apiClient.withOrganization(data.organization.id));
       removeDialogOpen = false;
       toast.success('API settings removed');
       await goto(
         family === 'decision'
-          ? workspaceProjectRoutes.modelsDecision(data.projectSlug)
-          : workspaceProjectRoutes.models(data.projectSlug),
+          ? workspaceOrganizationRoutes.modelsDecision(data.organizationSlug)
+          : workspaceOrganizationRoutes.models(data.organizationSlug),
         { invalidateAll: true },
       );
     } catch (error) {
@@ -146,8 +146,10 @@
     return `${option.value}/`;
   }
 
-  function providerHref(provider: string): string {
-    return workspaceProjectRoutes.providerDetail(data.projectSlug, provider);
+  function providerHref(): string {
+    return family === 'decision'
+      ? workspaceOrganizationRoutes.modelsDecision(data.organizationSlug)
+      : workspaceOrganizationRoutes.models(data.organizationSlug);
   }
 
   function handleProviderOpen(provider: GatewayProviderOption, event: MouseEvent): void {
@@ -282,7 +284,7 @@
         <ToolbarScrollTrack>
           <div class="flex h-9 min-w-max items-center gap-2">
             <ProvidersViewSwitch
-              projectSlug={data.projectSlug}
+              organizationSlug={data.organizationSlug}
               {family}
               {chatModelCount}
               {decisionModelCount}
@@ -293,11 +295,11 @@
       {/snippet}
 
       {#snippet actionsStart()}
-        <!-- One persistent instance for both families: routing is one project-wide
+        <!-- One persistent instance for both families: routing is one organization-wide
              policy tree, so the bar must not remount or change when family flips. -->
         <RoutingControl
           bind:open={routingPopoverOpen}
-          projectId={data.project.id}
+          organizationId={data.organization.id}
           gatewaySettings={data.gatewaySettings}
           providerCatalog={data.providerCatalog}
           providerKeys={{ keys: data.providerKeys.keys, error: data.providerKeys.error }}
@@ -357,7 +359,7 @@
             <div class="mt-2 divide-y overflow-hidden rounded-2xl border border-border/60">
               {#each orderedFamilyKeys as key (key.id)}
                 <a
-                  href={providerHref(key.provider)}
+                  href={providerHref()}
                   class="group flex min-w-0 items-center gap-3 px-3 py-2.5 transition-colors hover:bg-card"
                   onclick={(event) => {
                     const option = providerOptionsByValue.get(key.provider);
@@ -398,7 +400,7 @@
                 {@const providerKeys = matrixKeysForProvider(provider.value)}
                 {@const readyKeys = matrixReadyKeyCount(provider.value)}
                 <a
-                  href={providerHref(provider.value)}
+                  href={providerHref()}
                   class="group flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 p-2.5 pl-3 text-left transition-colors hover:bg-card"
                   onclick={(event) => handleProviderOpen(provider, event)}
                 >
@@ -443,7 +445,7 @@
           <div class="mt-2 grid gap-2 xl:grid-cols-2">
             {#each unconfiguredGroup as provider (provider.value)}
               <a
-                href={providerHref(provider.value)}
+                href={providerHref()}
                 class="group flex w-full min-w-0 items-center gap-3 rounded-2xl border border-border/60 p-2.5 pl-3 text-left transition-colors hover:bg-card"
                 onclick={(event) => handleProviderOpen(provider, event)}
               >
@@ -467,14 +469,14 @@
 
     </div>
 
-  <!-- Remove all settings confirmation (project-wide, shared by both families) -->
+  <!-- Remove all settings confirmation (organization-wide, shared by both families) -->
   <AlertDialog.Root bind:open={removeDialogOpen}>
     <AlertDialog.Content class="z-(--z-popover) rounded-md border-border">
       <AlertDialog.Header>
         <AlertDialog.Title>Remove all API settings?</AlertDialog.Title>
         <AlertDialog.Description>
           This permanently deletes every provider connection, encrypted API key, and routing tree for
-          this project. Requests through the API will fail until you reconnect a provider. This
+          this organization. Requests through the API will fail until you reconnect a provider. This
           action cannot be undone.
         </AlertDialog.Description>
       </AlertDialog.Header>

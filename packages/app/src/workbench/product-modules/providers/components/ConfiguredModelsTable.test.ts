@@ -7,7 +7,7 @@ import { buildModelInventory } from './models-inventory-view';
 
 vi.mock('$app/navigation', () => ({ goto: vi.fn(), replaceState: vi.fn(), pushState: vi.fn() }));
 vi.mock('$lib/api/browser-client', () => ({
-  apiClient: { withProject: () => ({}) },
+  apiClient: { withOrganization: () => ({}) },
 }));
 
 const models: GatewayModelOption[] = [
@@ -44,7 +44,13 @@ const models: GatewayModelOption[] = [
 describe('ConfiguredModelsTable', () => {
   it('links each ready model to the chat Playground with the model preselected', () => {
     const html = render(ConfiguredModelsTable, {
-      props: { projectSlug: 'demo', family: 'chat', options: models },
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        playgroundProjectSlug: 'demo',
+        family: 'chat',
+        options: models,
+      },
     }).body;
 
     expect(html).toContain('/projects/demo/playground?model=deepseek%2Fdeepseek-flash');
@@ -56,15 +62,42 @@ describe('ConfiguredModelsTable', () => {
 
   it('links decision models to the decision Playground', () => {
     const html = render(ConfiguredModelsTable, {
-      props: { projectSlug: 'demo', family: 'decision', options: models },
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        playgroundProjectSlug: 'demo',
+        family: 'decision',
+        options: models,
+      },
     }).body;
 
     expect(html).toContain('/projects/demo/playground/decisions?model=liquid%2Fd1.2');
   });
 
+  it('hides Playground links when no Playground project is available', () => {
+    const html = render(ConfiguredModelsTable, {
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        family: 'chat',
+        options: models,
+      },
+    }).body;
+
+    expect(html).toContain('DeepSeek Flash');
+    expect(html).not.toContain('/playground?model=');
+    expect(html).not.toContain('Try DeepSeek Flash in Playground');
+  });
+
   it('shows the connect-provider empty state when nothing is ready', () => {
     const html = render(ConfiguredModelsTable, {
-      props: { projectSlug: 'demo', family: 'chat', options: [models[2]!] },
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        playgroundProjectSlug: 'demo',
+        family: 'chat',
+        options: [models[2]!],
+      },
     }).body;
 
     expect(html).toContain('No available models yet');
@@ -100,7 +133,14 @@ describe('ConfiguredModelsTable', () => {
     });
 
     const html = render(ConfiguredModelsTable, {
-      props: { projectSlug: 'demo', family: 'chat', options: models, inventoryRows },
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        playgroundProjectSlug: 'demo',
+        family: 'chat',
+        options: models,
+        inventoryRows,
+      },
     }).body;
 
     expect(html).toContain('$1.00 / $2.00');
@@ -108,7 +148,13 @@ describe('ConfiguredModelsTable', () => {
 
   it('renders a compact sticky filter/sort band and lets the page own scrolling', () => {
     const html = render(ConfiguredModelsTable, {
-      props: { projectSlug: 'demo', family: 'decision', options: models },
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        playgroundProjectSlug: 'demo',
+        family: 'decision',
+        options: models,
+      },
     }).body;
 
     expect(html).toContain('aria-label="Filter available models"');
@@ -148,7 +194,14 @@ describe('ConfiguredModelsTable', () => {
     ] as unknown as Parameters<typeof ConfiguredModelsTable>[0]['props']['providerKeys'];
 
     const html = render(ConfiguredModelsTable, {
-      props: { projectSlug: 'demo', family: 'chat', options: models, providerKeys },
+      props: {
+        organizationId: 'org_1',
+        organizationSlug: 'acme',
+        playgroundProjectSlug: 'demo',
+        family: 'chat',
+        options: models,
+        providerKeys,
+      },
     }).body;
 
     expect(html).toContain('aria-label="Edit DeepSeek Flash"');

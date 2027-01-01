@@ -46,14 +46,14 @@
   } from '../guardrail-test-view';
 
   let {
-    projectId,
+    organizationId,
     draft,
     focusRuleId = null,
     onClearFocus,
     onConfigureModels,
     onClose,
   }: {
-    projectId: string;
+    organizationId: string;
     draft: GuardrailDraftSlice;
     focusRuleId?: GuardrailRuleId | null;
     onClearFocus?: () => void;
@@ -484,7 +484,7 @@
       } else if (target === 'input') {
         parsedSample = { messages: [{ role: 'user', content: sample }] };
       }
-      const response = await dryRunGatewayGuardrails(apiClient.withProject(projectId), {
+      const response = await dryRunGatewayGuardrails(apiClient.withOrganization(organizationId), {
         direction,
         target,
         toolName,

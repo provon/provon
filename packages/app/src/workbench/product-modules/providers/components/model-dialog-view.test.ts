@@ -18,7 +18,6 @@ function key(
   return {
     id: 'key-1',
     organizationId: 'org',
-    projectId: 'proj',
     provider: 'openai',
     driverId: 'openai',
     providerKind: 'preset',

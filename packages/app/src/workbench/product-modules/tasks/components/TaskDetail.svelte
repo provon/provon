@@ -2,6 +2,7 @@
   import { onMount, untrack } from 'svelte';
   import { invalidate, replaceState } from '$app/navigation';
   import { page } from '$app/state';
+  import ArrowRightLeft from '@lucide/svelte/icons/arrow-right-left';
   import Check from '@lucide/svelte/icons/check';
   import ChevronDown from '@lucide/svelte/icons/chevron-down';
   import CircleAlert from '@lucide/svelte/icons/circle-alert';
@@ -17,6 +18,7 @@
     primaryTaskSourceFolder,
     taskSourceFolderLabel,
     type TaskRunnerView,
+    type TaskRunSelection,
     type AgentTaskView,
     type AgentTaskRun,
     type AgentTaskMessage,
@@ -33,15 +35,20 @@
   import {
     acceptAgentTask,
     addAgentTaskComment,
+    agentTaskEventsUrl,
     answerAgentTaskQuestion,
     cancelAgentTask,
     continueAgentTask,
     getAgentTask,
     getAgentTaskThread,
-    loadAgentTaskMessages,
+    loadAgentTaskTimeline,
     listAgentTaskRuns,
     listTaskRunners,
+    queueAgentTaskFollowUp,
+    removeAgentTaskQueuedFollowUp,
     requestAgentTaskChanges,
+    runAgentTaskQueuedFollowUp,
+    updateAgentTaskQueuedFollowUp,
   } from '$lib/api/tasks';
   import { apiClient } from '$lib/api/browser-client';
   import { Button } from '$lib/components/ui/button';
@@ -56,12 +63,15 @@
   import TaskColumnResizeHandle from './TaskColumnResizeHandle.svelte';
   import TaskCommentComposer from './TaskCommentComposer.svelte';
   import TaskCopyButton from './TaskCopyButton.svelte';
-  import TaskFollowUpComposer from './TaskFollowUpComposer.svelte';
+  import TaskPromptComposer from './TaskPromptComposer.svelte';
+  import TaskRunPicker from './TaskRunPicker.svelte';
   import TaskMarkdown from './TaskMarkdown.svelte';
   import TaskMentionText from './TaskMentionText.svelte';
+  import TaskQueuedFollowUps from './TaskQueuedFollowUps.svelte';
   import TaskReasoningRow from './TaskReasoningRow.svelte';
   import TaskRunTracePanel from './TaskRunTracePanel.svelte';
   import TaskRunningStatus from './TaskRunningStatus.svelte';
+  import TaskStatusBadge from './TaskStatusBadge.svelte';
   import TaskTodoDock from './TaskTodoDock.svelte';
   import TaskToolRow from './TaskToolRow.svelte';
   import TaskTurnActions from './TaskTurnActions.svelte';
@@ -74,7 +84,7 @@
     taskDetailMaxWidthFor,
   } from './task-column-widths';
   import { taskThreadAuthor } from './task-thread';
-  import { buildTaskTranscript, visibleTranscriptItems } from './task-transcript';
+  import { buildTaskTimeline, visibleTranscriptItems } from './task-transcript';
   import {
     AGENT_TASK_RUN_STATUS_LABELS,
     agentTaskFailureLabel,
@@ -89,14 +99,13 @@
   } from './task-view';
 
   type TaskDetailView = 'chat' | 'trajectory' | 'tree';
+  type ComposerMode = 'answer' | 'continue' | 'changes' | 'queue' | 'reopen';
 
   const TASK_DETAIL_VIEWS: readonly { id: TaskDetailView; label: string }[] = [
     { id: 'chat', label: 'Chat' },
     { id: 'trajectory', label: 'Trajectory' },
     { id: 'tree', label: 'Tree' },
   ];
-
-  type FollowUpMode = 'answer' | 'continue' | 'changes' | 'running' | 'closed';
 
   function parseTaskDetailView(value: string | null): TaskDetailView {
     return value === 'trajectory' || value === 'tree' ? value : 'chat';
@@ -124,8 +133,6 @@
     initialInboxEntry?: InboxEntry | null;
   } = $props();
 
-  const POLL_INTERVAL_MS = 1_500;
-
   let task = $state<AgentTaskView>(untrack(() => initialTask));
   let runs = $state<AgentTaskRun[]>(
     untrack(() =>
@@ -136,17 +143,11 @@
           : [],
     ),
   );
-  let refreshedRunners = $state<TaskRunnerView[] | null>(null);
-  let selectedRunId = $state<string | null>(null);
   let messages = $state<AgentTaskMessage[]>(untrack(() => initialMessages));
   let comments = $state<AgentTaskComment[]>(untrack(() => initialComments));
   let questions = $state<AgentTaskQuestion[]>(untrack(() => initialQuestions));
-  let lastSeq = untrack(() =>
-    initialMessages.reduce((max, message) => Math.max(max, message.seq), 0),
-  );
   let error = $state<string | null>(null);
-  let processExpanded = $state(false);
-  let loadingRun = $state(false);
+  let expandedRunIds = $state<Record<string, boolean>>({});
   let canceling = $state(false);
   let accepting = $state(false);
   let rejecting = $state(false);
@@ -157,7 +158,10 @@
   let overrideDraft = $state('');
   let overrideBusy = $state(false);
   let continuing = $state(false);
+  let queueing = $state(false);
   let followUpDraft = $state('');
+  let nextRunSelection = $state<TaskRunSelection>();
+  let composerFocusNonce = $state(0);
   let commentOpen = $state(false);
   let replyTarget = $state<{ id: string; label: string } | null>(null);
   let composerNonce = $state(0);
@@ -175,20 +179,99 @@
     sidePanelWidth = loadTaskDetailWidth();
   });
 
+  let refreshedRunners = $state<TaskRunnerView[] | null>(null);
+  const currentRunners = $derived(refreshedRunners ?? runners);
+  const taskId = $derived(task.id);
   const latestRun = $derived(task.latest_run);
+  const activeRun = $derived(
+    latestRun !== null && !isTerminalAgentTaskRunStatus(latestRun.status),
+  );
   const sourceFolders = $derived(task.source_folders);
   const primarySourceFolder = $derived(primaryTaskSourceFolder(sourceFolders));
   const sourceFolderTitle = $derived(sourceFolders.map((folder) => folder.path).join('\n'));
-  const selectedRun = $derived.by(() => {
-    if (selectedRunId) return runs.find((run) => run.id === selectedRunId) ?? latestRun;
-    return latestRun;
-  });
-  const currentRunners = $derived(refreshedRunners ?? runners);
-  const runner = $derived(currentRunners.find((candidate) => candidate.id === selectedRun?.runner_id) ?? null);
+  const attention = $derived(task.attention);
   const latestRunner = $derived(
     currentRunners.find((candidate) => candidate.id === latestRun?.runner_id) ?? null,
   );
-  const attention = $derived(task.attention);
+  const agentId = $derived(latestRun?.agent ?? '');
+  const agentLabel = $derived(agentId ? desktopAgentDefinition(agentId).label : 'Task');
+  const modelLabel = $derived(agentTaskModelLabel(latestRun, latestRunner));
+  const replyRunners = $derived(
+    latestRunner
+      ? currentRunners.filter((runner) => runner.device_id === latestRunner.device_id)
+      : [],
+  );
+  const replySelection = $derived(
+    nextRunSelection ??
+      (latestRun
+        ? {
+            runner_id: latestRun.runner_id,
+            model: latestRun.model,
+            reasoning_effort: latestRun.reasoning_effort,
+          }
+        : undefined),
+  );
+  async function refreshReplyRunners(): Promise<void> {
+    const result = await listTaskRunners(apiClient.withProject(projectId)).catch(() => null);
+    if (result) refreshedRunners = result.runners;
+  }
+  const timeline = $derived(buildTaskTimeline(runs, messages));
+  const latestTranscript = $derived(timeline.at(-1)?.transcript ?? null);
+  const baseCommit = $derived(
+    latestTranscript?.baseCommit ??
+      (typeof latestRun?.result?.['base_commit'] === 'string'
+        ? latestRun.result['base_commit']
+        : null),
+  );
+  const selectedAgentSessionId = $derived(
+    latestRun ? (latestRun.agent_session_id ?? latestTranscript?.agentSessionId ?? null) : null,
+  );
+  const closed = $derived(isClosedAgentTaskStage(task.stage));
+  const canCancel = $derived(!closed);
+  const followUpBusy = $derived(answering || continuing || rejecting || queueing);
+  const composerMode = $derived.by((): ComposerMode => {
+    if (task.open_question) return 'answer';
+    if (task.stage === 'needs_input') return 'continue';
+    if (task.stage === 'review') return 'changes';
+    if (task.stage === 'accepted' || task.stage === 'canceled') return 'reopen';
+    return 'queue';
+  });
+  const composerAllowEmpty = $derived(
+    composerMode === 'continue' || composerMode === 'reopen',
+  );
+  const composerPlaceholder = $derived.by(() => {
+    switch (composerMode) {
+      case 'answer':
+        return 'Answer the question so the task can continue…';
+      case 'continue':
+        return 'Add an optional note, or continue the task…';
+      case 'changes':
+        return 'Describe what should change…';
+      case 'queue':
+        return 'Add a follow-up — it runs after the current run finishes…';
+      case 'reopen':
+        return 'Add a follow-up to start this task again…';
+    }
+  });
+  const composerActionLabel = $derived.by(() => {
+    switch (composerMode) {
+      case 'answer':
+        return 'Answer and continue';
+      case 'continue':
+      case 'reopen':
+        return 'Continue task';
+      case 'changes':
+        return 'Request changes';
+      case 'queue':
+        return 'Queue follow-up';
+    }
+  });
+  const streamActive = $derived(!closed);
+  const queueCanRunNow = $derived(
+    !activeRun &&
+      (task.stage === 'review' || task.stage === 'needs_input') &&
+      !task.open_question,
+  );
 
   let lastMarkedReadItemId: string | null = null;
   $effect(() => {
@@ -200,216 +283,181 @@
       () => undefined,
     );
   });
-  const agentId = $derived(selectedRun?.agent ?? latestRun?.agent ?? '');
-  const agentLabel = $derived(agentId ? desktopAgentDefinition(agentId).label : 'Task');
-  const modelLabel = $derived(agentTaskModelLabel(selectedRun, runner));
-  const composerAgent = $derived(latestRun?.agent ?? agentId);
-  const composerModelLabel = $derived(agentTaskModelLabel(latestRun, latestRunner));
-  const active = $derived(selectedRun !== null && !isTerminalAgentTaskRunStatus(selectedRun.status));
-  const selectedRunMessages = $derived(
-    selectedRun ? messages.filter((message) => message.run_id === selectedRun.id) : messages,
-  );
-  const transcript = $derived(buildTaskTranscript(selectedRun, selectedRunMessages));
-  const selectedAgentSessionId = $derived(
-    selectedRun ? (selectedRun.agent_session_id ?? transcript.agentSessionId ?? null) : null,
-  );
-  const baseCommit = $derived(
-    transcript.baseCommit ??
-      (typeof selectedRun?.result?.['base_commit'] === 'string'
-        ? selectedRun.result['base_commit']
-        : null),
-  );
-  const failureMessage = $derived(
-    typeof selectedRun?.result?.['error'] === 'string' && selectedRun.result['error']
-      ? selectedRun.result['error']
-      : null,
-  );
-  const processFoldable = $derived(selectedRun?.status === 'completed' && transcript.hasProcess);
-  const processFolded = $derived(processFoldable && !processExpanded);
-  const visibleItems = $derived(visibleTranscriptItems(transcript, { folded: processFolded }));
-  const lastItemId = $derived(transcript.items.at(-1)?.id ?? null);
-  const showProcessHeader = $derived(
-    selectedRun !== null &&
-      (selectedRun.status === 'completed' ||
-        selectedRun.status === 'failed' ||
-        selectedRun.status === 'cancelled'),
-  );
-  const processHeaderLabel = $derived.by(() => {
-    if (!selectedRun) return '';
-    if (selectedRun.status === 'failed') return 'Failed';
-    if (selectedRun.status === 'cancelled') return 'Canceled';
-    return transcript.durationMs !== null
-      ? `Completed in ${formatRunDuration(transcript.durationMs)}`
-      : 'Completed';
-  });
-  const noMessages = $derived(
-    selectedRun !== null &&
-      !active &&
-      visibleItems.length === 0 &&
-      transcript.finalText.trim() === '' &&
-      !(transcript.changes && transcript.changes.files.length > 0),
-  );
-  const closed = $derived(isClosedAgentTaskStage(task.stage));
-  const canCancel = $derived(!closed);
-  const followUpBusy = $derived(answering || continuing || rejecting);
-  const followUpMode = $derived.by((): FollowUpMode => {
-    if (task.open_question) return 'answer';
-    if (task.stage === 'needs_input') return 'continue';
-    if (task.stage === 'review') return 'changes';
-    if (task.stage === 'queued' || task.stage === 'working') return 'running';
-    return 'closed';
-  });
-  const showFollowUp = $derived(
-    followUpMode === 'answer' || followUpMode === 'continue' || followUpMode === 'changes',
-  );
-  const followUpPlaceholder = $derived.by(() => {
-    switch (followUpMode) {
-      case 'answer':
-        return 'Answer the question so the task can continue…';
-      case 'continue':
-        return 'Add an optional note, or continue the task…';
-      case 'changes':
-        return 'Describe what should change, or accept the run above…';
-      default:
-        return '';
-    }
-  });
-  const footerVisible = $derived(Boolean(error || attention || showFollowUp));
-  const failureCoveredByInboxItem = $derived(
-    selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && attention !== null,
-  );
-  const followUpActionLabel = $derived.by(() => {
-    switch (followUpMode) {
-      case 'answer':
-        return 'Answer and continue';
-      case 'continue':
-        return 'Continue task';
-      case 'changes':
-        return 'Request changes';
-      default:
-        return 'Send';
-    }
-  });
-  const threadItems = $derived.by(() => {
-    type Entry =
-      | {
-          id: string;
-          at: number;
-          kind: 'comment' | 'rejection';
-          body: string;
-          attachments: AgentTaskAttachment[];
-          authorType: string;
-          authorId: string;
-          replyToLabel: string | null;
-        }
-      | {
-          id: string;
-          at: number;
-          kind: 'question';
-          body: string;
-          answer: string | null;
-          answerAttachments: AgentTaskAttachment[];
-          answerStatus: AgentTaskQuestion['status'];
-          answeredByType: string | null;
-          answeredById: string | null;
-        };
-    const commentById = new Map(comments.map((comment) => [comment.id, comment]));
-    const entries: Entry[] = [
-      ...comments.map((comment): Entry => {
-        const parent = comment.reply_to_comment_id
-          ? (commentById.get(comment.reply_to_comment_id) ?? null)
-          : null;
-        return {
-          id: comment.id,
-          at: comment.created_at,
-          kind: comment.kind,
-          body: comment.body,
-          attachments: comment.attachments,
-          authorType: comment.author_type,
-          authorId: comment.author_id,
-          replyToLabel: parent
-            ? taskThreadAuthor(parent.author_type, parent.author_id, members).label
-            : null,
-        };
-      }),
-      ...questions
-        .filter((question) => question.id !== task.open_question?.id)
-        .map(
-          (question): Entry => ({
-            id: question.id,
-            at: question.asked_at,
-            kind: 'question',
-            body: question.text,
-            answer: question.answer,
-            answerAttachments: question.answer_attachments,
-            answerStatus: question.status,
-            answeredByType: question.answered_by_type,
-            answeredById: question.answered_by_id,
-          }),
-        ),
-    ];
-    return entries.sort((left, right) => left.at - right.at || left.id.localeCompare(right.id));
-  });
-  const sidePanelOpen = $derived(sidePanelPreference ?? threadItems.length > 0);
 
-  function selectView(next: TaskDetailView): void {
-    if (activeView === next) return;
-    activeView = next;
-    const url = new URL(page.url);
-    if (next === 'chat') url.searchParams.delete('view');
-    else url.searchParams.set('view', next);
-    replaceState(url, page.state);
+  function runFailureMessage(run: AgentTaskRun): string | null {
+    const value = run.result?.['error'];
+    return typeof value === 'string' && value ? value : null;
   }
 
-  /** The run the detail view currently renders; a null selection follows the latest run. */
-  function viewedRunId(): string | null {
-    return selectedRunId ?? task.latest_run?.id ?? null;
+  function failureCoveredByAttention(run: AgentTaskRun): boolean {
+    return run.status === 'failed' && run.id === latestRun?.id && attention !== null;
   }
 
-  async function applyTaskView(next: AgentTaskView): Promise<void> {
+  function processHeaderLabel(run: AgentTaskRun, transcript: ReturnType<typeof buildTaskTimeline>[number]['transcript']): string {
+    if (run.status === 'failed') return 'Failed';
+    if (run.status === 'cancelled') return 'Canceled';
+    if (transcript.durationMs !== null) {
+      return `Completed in ${formatRunDuration(transcript.durationMs)}`;
+    }
+    return 'Completed';
+  }
+
+  function toggleProcess(runId: string): void {
+    expandedRunIds = { ...expandedRunIds, [runId]: !expandedRunIds[runId] };
+  }
+
+  function runModelLabel(run: AgentTaskRun): string | null {
+    return agentTaskModelLabel(
+      run,
+      currentRunners.find((runner) => runner.id === run.runner_id) ?? null,
+    );
+  }
+
+  async function refreshRunsAndTimeline(): Promise<void> {
+    const client = apiClient.withProject(projectId);
+    const taskId = task.id;
+    const [runsResult, timelineMessages] = await Promise.all([
+      listAgentTaskRuns(client, taskId).catch(() => null),
+      loadAgentTaskTimeline(client, taskId).catch(() => null),
+    ]);
+    if (runsResult) {
+      runs =
+        runsResult.runs.length > 0
+          ? runsResult.runs
+          : task.latest_run
+            ? [task.latest_run]
+            : [];
+    }
+    if (timelineMessages) messages = timelineMessages;
+  }
+
+  async function applyTaskView(
+    next: AgentTaskView,
+    options: { refresh?: boolean } = {},
+  ): Promise<void> {
     const previousStage = task.stage;
     const previousLatestId = task.latest_run?.id ?? null;
     const previousLatestStatus = task.latest_run?.status ?? null;
+    const previousCancelRequestedAt = task.latest_run?.cancel_requested_at ?? null;
+    const previousUpdatedAt = task.updated_at;
     const nextLatestId = next.latest_run?.id ?? null;
     const nextLatestStatus = next.latest_run?.status ?? null;
+    const nextCancelRequestedAt = next.latest_run?.cancel_requested_at ?? null;
     const latestChanged = nextLatestId !== previousLatestId;
+    const latestStatusChanged = nextLatestStatus !== previousLatestStatus;
     const listChanged =
       next.stage !== previousStage ||
       latestChanged ||
-      nextLatestStatus !== previousLatestStatus;
+      latestStatusChanged ||
+      nextCancelRequestedAt !== previousCancelRequestedAt ||
+      next.updated_at !== previousUpdatedAt;
     task = next;
+    if (
+      latestChanged &&
+      nextRunSelection?.runner_id === next.latest_run?.runner_id &&
+      nextRunSelection?.model === next.latest_run?.model &&
+      nextRunSelection?.reasoning_effort === next.latest_run?.reasoning_effort
+    ) {
+      nextRunSelection = undefined;
+    }
     if (listChanged) {
       void invalidate('provon:tasks');
       void refreshInboxEntry();
     }
-    if (!latestChanged) return;
-    const client = apiClient.withProject(projectId);
-    const selection = selectedRunId;
-    const loadedRuns = await listAgentTaskRuns(client, task.id).catch(
-      () => ({ runs: [] as AgentTaskRun[] }),
-    );
-    if (task.latest_run?.id !== nextLatestId) return;
-    if (loadedRuns.runs.length > 0) {
-      runs = loadedRuns.runs;
-    } else if (next.latest_run) {
-      runs = [...untrack(() => runs), next.latest_run];
-    }
-    // A run selected while loading keeps the view; only an untouched view
-    // follows the new latest run.
-    if (selectedRunId !== selection) return;
-    selectedRunId = null;
-    messages = [];
-    lastSeq = 0;
-    processExpanded = false;
-    if (nextLatestId) {
-      const loadedMessages = await loadAgentTaskMessages(client, task.id, {
-        run_id: nextLatestId,
-      }).catch(() => [] as AgentTaskMessage[]);
-      if (task.latest_run?.id !== nextLatestId || selectedRunId !== null) return;
-      messages = loadedMessages;
-      lastSeq = messages.reduce((max, message) => Math.max(max, message.seq), 0);
+    if ((latestChanged || latestStatusChanged) && options.refresh !== false) {
+      await refreshRunsAndTimeline();
     }
   }
+
+  async function refreshFromServer(): Promise<void> {
+    const client = apiClient.withProject(projectId);
+    const taskId = task.id;
+    const [taskResult, runsResult, timelineMessages, thread] = await Promise.all([
+      getAgentTask(client, taskId).catch(() => null),
+      listAgentTaskRuns(client, taskId).catch(() => null),
+      loadAgentTaskTimeline(client, taskId).catch(() => null),
+      getAgentTaskThread(client, taskId).catch(() => null),
+    ]);
+    if (taskResult) await applyTaskView(taskResult.task, { refresh: false });
+    if (runsResult) {
+      runs =
+        runsResult.runs.length > 0
+          ? runsResult.runs
+          : taskResult?.task.latest_run
+            ? [taskResult.task.latest_run]
+            : [];
+    }
+    if (timelineMessages) messages = timelineMessages;
+    if (thread) {
+      comments = thread.comments;
+      questions = thread.questions;
+    }
+  }
+
+  $effect(() => {
+    if (!streamActive) return;
+    const source = new EventSource(agentTaskEventsUrl(projectId, taskId), {
+      withCredentials: true,
+    });
+    let disposed = false;
+    const parse = (event: Event): unknown => {
+      try {
+        return JSON.parse(String((event as MessageEvent).data));
+      } catch {
+        return null;
+      }
+    };
+    const onSnapshot = (event: Event) => {
+      const data = parse(event) as { task?: AgentTaskView; messages?: AgentTaskMessage[] } | null;
+      if (!data?.task || disposed) return;
+      const incoming = data.messages ?? [];
+      const seen = new Set(messages.map((message) => message.id));
+      const missing = incoming.filter((message) => !seen.has(message.id));
+      if (missing.length > 0) messages = [...messages, ...missing];
+      void applyTaskView(data.task);
+    };
+    const onTask = (event: Event) => {
+      const next = parse(event) as AgentTaskView | null;
+      if (!next || disposed) return;
+      const updatedAtChanged = next.updated_at !== task.updated_at;
+      void applyTaskView(next);
+      if (updatedAtChanged) void refreshThread();
+    };
+    const onMessage = (event: Event) => {
+      const message = parse(event) as AgentTaskMessage | null;
+      if (!message || disposed) return;
+      if (messages.some((existing) => existing.id === message.id)) return;
+      messages = [...messages, message];
+    };
+    const onDone = () => {
+      if (disposed) return;
+      void (async () => {
+        await refreshFromServer();
+        // A queued follow-up auto-starts in the same completion request; if the
+        // stream observed the brief review transition first, catch up once.
+        if (
+          !isClosedAgentTaskStage(task.stage) &&
+          task.stage === 'review' &&
+          task.queued_follow_ups.length > 0
+        ) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          if (!disposed) await refreshFromServer();
+        }
+      })();
+    };
+    source.addEventListener('snapshot', onSnapshot);
+    source.addEventListener('task', onTask);
+    source.addEventListener('message', onMessage);
+    source.addEventListener('done', onDone);
+    return () => {
+      disposed = true;
+      source.removeEventListener('snapshot', onSnapshot);
+      source.removeEventListener('task', onTask);
+      source.removeEventListener('message', onMessage);
+      source.removeEventListener('done', onDone);
+      source.close();
+    };
+  });
 
   async function refreshThread(): Promise<void> {
     const thread = await getAgentTaskThread(apiClient.withProject(projectId), task.id);
@@ -424,107 +472,13 @@
     if (result) inboxEntry = result.entry;
   }
 
-  $effect(() => {
-    if (task.stage !== 'working') return;
-    const client = apiClient.withProject(projectId);
-    let stopped = false;
-    async function refreshRunner() {
-      const result = await listTaskRunners(client).catch(() => null);
-      if (result && !stopped) refreshedRunners = result.runners;
-    }
-    void refreshRunner();
-    const timer = setInterval(() => void refreshRunner(), 15_000);
-    return () => {
-      stopped = true;
-      clearInterval(timer);
-    };
-  });
-
-  $effect(() => {
-    if (closed) return;
-    const client = apiClient.withProject(projectId);
-    let cancelled = false;
-    const timer = setInterval(async () => {
-      try {
-        const [taskResult, thread] = await Promise.all([
-          getAgentTask(client, task.id),
-          getAgentTaskThread(client, task.id),
-        ]);
-        if (cancelled) return;
-        const previousCommentCount = untrack(() => comments.length);
-        const previousCommentId = untrack(() => comments.at(-1)?.id ?? null);
-        comments = thread.comments;
-        questions = thread.questions;
-        if (
-          thread.comments.length !== previousCommentCount ||
-          (thread.comments.at(-1)?.id ?? null) !== previousCommentId
-        ) {
-          void refreshInboxEntry();
-        }
-        const previousLatestId = untrack(() => task.latest_run?.id ?? null);
-        const next = taskResult.task;
-        const latestChanged = (next.latest_run?.id ?? null) !== previousLatestId;
-        await applyTaskView(next);
-        if (cancelled || latestChanged) return;
-        const selectedId = untrack(() => selectedRunId);
-        const viewingLatestRun = selectedId === null || selectedId === next.latest_run?.id;
-        if (
-          viewingLatestRun &&
-          next.latest_run &&
-          !isTerminalAgentTaskRunStatus(next.latest_run.status)
-        ) {
-          const incoming = await loadAgentTaskMessages(client, task.id, {
-            run_id: next.latest_run.id,
-            after_seq: untrack(() => lastSeq),
-          });
-          if (cancelled) return;
-          // The view may have switched to an older run while the request was
-          // in flight; never append this run's messages to another run's list.
-          if (viewedRunId() !== next.latest_run.id) return;
-          const fresh = incoming.filter((message) => message.seq > untrack(() => lastSeq));
-          if (fresh.length > 0) {
-            lastSeq = Math.max(
-              untrack(() => lastSeq),
-              ...fresh.map((message) => message.seq),
-            );
-            messages = [...untrack(() => messages), ...fresh];
-          }
-        }
-      } catch {
-        // Transient polling failures keep the last rendered state.
-      }
-    }, POLL_INTERVAL_MS);
-    return () => {
-      cancelled = true;
-      clearInterval(timer);
-    };
-  });
-
-  async function selectRun(runId: string | null): Promise<void> {
-    if (loadingRun) return;
-    const client = apiClient.withProject(projectId);
-    const targetId = runId ?? task.latest_run?.id ?? null;
-    loadingRun = true;
-    error = null;
-    try {
-      selectedRunId = runId;
-      processExpanded = false;
-      if (!targetId) {
-        messages = [];
-        lastSeq = 0;
-        return;
-      }
-      const loaded = await loadAgentTaskMessages(client, task.id, { run_id: targetId });
-      if (viewedRunId() !== targetId) return;
-      messages = loaded;
-      lastSeq = loaded.reduce((max, message) => Math.max(max, message.seq), 0);
-    } catch (cause) {
-      if (viewedRunId() === targetId) {
-        error = cause instanceof Error ? cause.message : 'Could not load this run.';
-      }
-    } finally {
-      loadingRun = false;
-    }
+  function selectView(next: TaskDetailView): void {
+    if (activeView === next) return;
+    activeView = next;
+    const url = new URL(page.url);
+    if (next === 'chat') url.searchParams.delete('view');
+    else url.searchParams.set('view', next);
+    replaceState(url, page.state);
   }
 
   async function cancel(): Promise<void> {
@@ -554,8 +508,8 @@
         question.id,
         trimmed,
         images,
+        nextRunSelection,
       );
-      followUpDraft = '';
       await applyTaskView(result.task);
       await refreshThread();
     } catch (cause) {
@@ -633,14 +587,23 @@
         task.id,
         note.trim() || null,
         images,
+        nextRunSelection,
       );
-      followUpDraft = '';
       await applyTaskView(result.task);
       await refreshThread();
     } catch (cause) {
       throw cause instanceof Error ? cause : new Error('Could not continue the task.');
     } finally {
       continuing = false;
+    }
+  }
+
+  async function retryFromFailure(): Promise<void> {
+    if (continuing) return;
+    try {
+      await submitContinueText('', []);
+    } catch (cause) {
+      error = cause instanceof Error ? cause.message : 'Could not continue the task.';
     }
   }
 
@@ -658,8 +621,8 @@
         task.id,
         trimmed,
         images,
+        nextRunSelection,
       );
-      followUpDraft = '';
       await applyTaskView(result.task);
       await refreshThread();
     } catch (cause) {
@@ -669,20 +632,74 @@
     }
   }
 
+  async function submitQueuedFollowUp(
+    text: string,
+    images: readonly File[] = [],
+  ): Promise<void> {
+    if ((!text.trim() && images.length === 0) || queueing) return;
+    queueing = true;
+    error = null;
+    try {
+      const result = await queueAgentTaskFollowUp(
+        apiClient.withProject(projectId),
+        task.id,
+        text.trim(),
+        images,
+        nextRunSelection,
+      );
+      await applyTaskView(result.task);
+    } catch (cause) {
+      throw cause instanceof Error ? cause : new Error('Could not queue the follow-up.');
+    } finally {
+      queueing = false;
+    }
+  }
+
   async function submitFollowUp(text: string, images: readonly File[] = []): Promise<void> {
-    if ((!text.trim() && images.length === 0 && followUpMode !== 'continue') || followUpBusy)
-      return;
-    if (task.open_question) {
-      await submitAnswerText(text, images);
-      return;
+    if ((!text.trim() && images.length === 0 && !composerAllowEmpty) || followUpBusy) return;
+    switch (composerMode) {
+      case 'answer':
+        await submitAnswerText(text, images);
+        return;
+      case 'continue':
+      case 'reopen':
+        await submitContinueText(text, images);
+        return;
+      case 'changes':
+        await requestChangesWithFeedback(text, images);
+        return;
+      case 'queue':
+        await submitQueuedFollowUp(text, images);
     }
-    if (task.stage === 'needs_input') {
-      await submitContinueText(text, images);
-      return;
-    }
-    if (task.stage === 'review') {
-      await requestChangesWithFeedback(text, images);
-    }
+  }
+
+  async function updateQueuedFollowUp(followUpId: string, text: string): Promise<void> {
+    const result = await updateAgentTaskQueuedFollowUp(
+      apiClient.withProject(projectId),
+      task.id,
+      followUpId,
+      text,
+    );
+    await applyTaskView(result.task);
+  }
+
+  async function removeQueuedFollowUp(followUpId: string): Promise<void> {
+    const result = await removeAgentTaskQueuedFollowUp(
+      apiClient.withProject(projectId),
+      task.id,
+      followUpId,
+    );
+    await applyTaskView(result.task);
+  }
+
+  async function runQueuedFollowUpNow(followUpId: string): Promise<void> {
+    const result = await runAgentTaskQueuedFollowUp(
+      apiClient.withProject(projectId),
+      task.id,
+      followUpId,
+    );
+    await applyTaskView(result.task);
+    await refreshThread();
   }
 
   async function accept(): Promise<void> {
@@ -730,6 +747,68 @@
     comments = [...untrack(() => comments), result.comment];
     void invalidate('provon:tasks');
   }
+
+  const threadItems = $derived.by(() => {
+    type Entry =
+      | {
+          id: string;
+          at: number;
+          kind: 'comment' | 'rejection';
+          body: string;
+          attachments: AgentTaskAttachment[];
+          authorType: string;
+          authorId: string;
+          replyToLabel: string | null;
+        }
+      | {
+          id: string;
+          at: number;
+          kind: 'question';
+          body: string;
+          answer: string | null;
+          answerAttachments: AgentTaskAttachment[];
+          answerStatus: AgentTaskQuestion['status'];
+          answeredByType: string | null;
+          answeredById: string | null;
+        };
+    const commentById = new Map(comments.map((comment) => [comment.id, comment]));
+    const entries: Entry[] = [
+      ...comments.map((comment): Entry => {
+        const parent = comment.reply_to_comment_id
+          ? (commentById.get(comment.reply_to_comment_id) ?? null)
+          : null;
+        return {
+          id: comment.id,
+          at: comment.created_at,
+          kind: comment.kind,
+          body: comment.body,
+          attachments: comment.attachments,
+          authorType: comment.author_type,
+          authorId: comment.author_id,
+          replyToLabel: parent
+            ? taskThreadAuthor(parent.author_type, parent.author_id, members).label
+            : null,
+        };
+      }),
+      ...questions
+        .filter((question) => question.id !== task.open_question?.id)
+        .map(
+          (question): Entry => ({
+            id: question.id,
+            at: question.asked_at,
+            kind: 'question',
+            body: question.text,
+            answer: question.answer,
+            answerAttachments: question.answer_attachments,
+            answerStatus: question.status,
+            answeredByType: question.answered_by_type,
+            answeredById: question.answered_by_id,
+          }),
+        ),
+    ];
+    return entries.sort((left, right) => left.at - right.at || left.id.localeCompare(right.id));
+  });
+  const sidePanelOpen = $derived(sidePanelPreference ?? false);
 </script>
 
 {#snippet sidePanel()}
@@ -984,381 +1063,507 @@
   bind:clientWidth={detailContainerWidth}
 >
   <div class="flex min-h-0 min-w-0 flex-1 flex-col">
-  <header class="flex shrink-0 flex-col border-b border-border-subtle">
-    <div
-      class="flex min-w-0 items-center gap-2 px-4 pt-3 pb-1.5 sm:px-5"
-      data-window-chrome-leading
-      data-window-chrome-row
-    >
-      <div class="flex min-w-0 flex-1 items-center gap-2">
-        <h1 class="min-w-0 truncate whitespace-nowrap text-subhead font-medium text-foreground">
-          {promptExcerpt(task.prompt, 120) || 'Task'}
-        </h1>
-        {#if isAgentTaskCanceling(task)}
-          <span class="hidden shrink-0 items-center gap-1.5 text-caption text-muted-foreground sm:inline-flex">
-            <span class="size-1.5 shrink-0 rounded-full bg-warning" aria-hidden="true"></span>
-            Cancelling…
-          </span>
-        {/if}
-      </div>
-      <div class="flex shrink-0 items-center gap-0.5">
-        <DropdownMenu.Root>
-          <DropdownMenu.Trigger>
-            {#snippet child({ props })}
-              <Button
-                {...props}
-                variant="ghost"
-                size="icon-sm"
-                class="text-muted-foreground hover:text-foreground"
-                aria-label="Task actions and details"
-                title="Task actions and details"
-              >
-                <MoreHorizontal class="size-4" />
-              </Button>
-            {/snippet}
-          </DropdownMenu.Trigger>
-          <DropdownMenu.Content align="end" sideOffset={6} class="z-(--z-popover) w-72">
-            {#if runs.length > 1}
-              <DropdownMenu.Label class="text-caption text-muted-foreground">Runs</DropdownMenu.Label>
-              {#each runs as run, index (run.id)}
-                <DropdownMenu.Item
-                  class="cursor-pointer rounded-md text-label"
-                  onclick={() => void selectRun(run.id === task.latest_run?.id ? null : run.id)}
+    <header class="flex shrink-0 flex-col border-b border-border-subtle">
+      <div
+        class="flex min-w-0 items-center gap-2 px-4 pt-3 pb-1.5 sm:px-5"
+        data-window-chrome-leading
+        data-window-chrome-row
+      >
+        <div class="flex min-w-0 flex-1 items-center gap-2">
+          <h1 class="min-w-0 truncate whitespace-nowrap text-subhead font-medium text-foreground">
+            {promptExcerpt(task.prompt, 120) || 'Task'}
+          </h1>
+          <TaskStatusBadge {task} />
+        </div>
+        <div class="flex shrink-0 items-center gap-0.5">
+          {#if activeRun && canCancel}
+            <Button
+              variant="ghost"
+              size="sm"
+              class="gap-1.5 px-2 text-muted-foreground hover:text-foreground"
+              disabled={canceling || Boolean(task.latest_run?.cancel_requested_at)}
+              title={task.latest_run?.cancel_requested_at ? 'Stopping the current run…' : 'Stop this run'}
+              onclick={() => void cancel()}
+            >
+              {#if canceling || task.latest_run?.cancel_requested_at}
+                <Spinner class="size-3.5" />
+              {:else}
+                <CircleStop class="size-3.5" aria-hidden="true" />
+              {/if}
+              <span>{task.latest_run?.cancel_requested_at ? 'Stopping…' : 'Stop'}</span>
+            </Button>
+          {/if}
+          <DropdownMenu.Root>
+            <DropdownMenu.Trigger>
+              {#snippet child({ props })}
+                <Button
+                  {...props}
+                  variant="ghost"
+                  size="icon-sm"
+                  class="text-muted-foreground hover:text-foreground"
+                  aria-label="Task actions and details"
+                  title="Task actions and details"
                 >
-                  <span class="flex w-full min-w-0 items-center justify-between gap-2">
-                    <span class="min-w-0 truncate">
-                      Run {index + 1} · {AGENT_TASK_RUN_STATUS_LABELS[run.status]}
-                      {run.id === task.latest_run?.id ? ' · latest' : ''}
-                      {run.resume_agent_session_id ? ' · resumed' : ''}
+                  <MoreHorizontal class="size-4" />
+                </Button>
+              {/snippet}
+            </DropdownMenu.Trigger>
+            <DropdownMenu.Content align="end" sideOffset={6} class="z-(--z-popover) w-72">
+              {#if canCancel && !activeRun}
+                <DropdownMenu.Item
+                  class="cursor-pointer rounded-md text-label text-destructive"
+                  disabled={canceling || Boolean(task.latest_run?.cancel_requested_at)}
+                  onclick={() => void cancel()}
+                >
+                  {#if canceling}
+                    <Spinner class="size-3.5" />
+                  {:else}
+                    <CircleStop class="size-3.5" />
+                  {/if}
+                  <span>{canceling ? 'Canceling…' : 'Cancel task'}</span>
+                </DropdownMenu.Item>
+                <DropdownMenu.Separator />
+              {/if}
+              <div class="flex flex-col gap-1.5 px-1 py-1.5 text-caption">
+                <div class="flex items-start justify-between gap-3">
+                  <span class="shrink-0 text-muted-foreground">Created</span>
+                  <span class="min-w-0 text-right text-foreground tabular-nums">
+                    {formatTaskTimestamp(task.created_at)}
+                  </span>
+                </div>
+                {#if task.stage === 'accepted' && task.accepted_at}
+                  <div class="flex items-start justify-between gap-3">
+                    <span class="shrink-0 text-muted-foreground">Accepted</span>
+                    <span class="min-w-0 text-right text-foreground tabular-nums">
+                      {formatTaskTimestamp(task.accepted_at)}
                     </span>
-                    {#if run.id === selectedRun?.id}
-                      <Check class="size-3.5 shrink-0 text-foreground" aria-hidden="true" />
+                  </div>
+                {/if}
+                <div class="flex items-start justify-between gap-3">
+                  <span class="shrink-0 text-muted-foreground">Folder</span>
+                  <span class="min-w-0 truncate text-right text-foreground" title={sourceFolderTitle}>
+                    {primarySourceFolder ? taskSourceFolderLabel(primarySourceFolder.path) : 'No folder'}
+                    {#if sourceFolders.length > 1}
+                      <span class="text-muted-foreground"> +{sourceFolders.length - 1}</span>
+                    {/if}
+                    {#if baseCommit}
+                      <span class="font-mono"> · {baseCommit.slice(0, 7)}</span>
                     {/if}
                   </span>
-                </DropdownMenu.Item>
-              {/each}
-              <DropdownMenu.Separator />
-            {/if}
-            {#if canCancel}
-              <DropdownMenu.Item
-                class="cursor-pointer rounded-md text-label text-destructive"
-                disabled={canceling || Boolean(task.latest_run?.cancel_requested_at)}
-                onclick={() => void cancel()}
-              >
-                {#if canceling}
-                  <Spinner class="size-3.5" />
-                {:else}
-                  <CircleStop class="size-3.5" />
-                {/if}
-                <span>{task.latest_run?.cancel_requested_at ? 'Cancelling…' : 'Cancel task'}</span>
-              </DropdownMenu.Item>
-              <DropdownMenu.Separator />
-            {/if}
-            <div class="flex flex-col gap-1.5 px-1 py-1.5 text-caption">
-              <div class="flex items-start justify-between gap-3">
-                <span class="shrink-0 text-muted-foreground">Created</span>
-                <span class="min-w-0 text-right text-foreground tabular-nums">
-                  {formatTaskTimestamp(task.created_at)}
-                </span>
-              </div>
-              {#if task.stage === 'accepted' && task.accepted_at}
-                <div class="flex items-start justify-between gap-3">
-                  <span class="shrink-0 text-muted-foreground">Accepted</span>
-                  <span class="min-w-0 text-right text-foreground tabular-nums">
-                    {formatTaskTimestamp(task.accepted_at)}
-                  </span>
                 </div>
-              {/if}
-              <div class="flex items-start justify-between gap-3">
-                <span class="shrink-0 text-muted-foreground">Folder</span>
-                <span class="min-w-0 truncate text-right text-foreground" title={sourceFolderTitle}>
-                  {primarySourceFolder ? taskSourceFolderLabel(primarySourceFolder.path) : 'No folder'}
-                  {#if sourceFolders.length > 1}
-                    <span class="text-muted-foreground"> +{sourceFolders.length - 1}</span>
-                  {/if}
-                  {#if baseCommit}
-                    <span class="font-mono"> · {baseCommit.slice(0, 7)}</span>
-                  {/if}
-                </span>
-              </div>
-              {#if selectedRun}
-                <div class="flex items-start justify-between gap-3">
-                  <span class="shrink-0 text-muted-foreground">Agent</span>
-                  <span class="flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground">
-                    <AgentIcon agent={selectedRun.agent} class="size-3.5 shrink-0" />
-                    <span class="min-w-0 truncate" title={agentLabel}>
-                      {agentLabel}{#if runner}<span class="text-muted-foreground"> · {runner.device_name}</span>{/if}
-                    </span>
-                  </span>
-                </div>
-                {#if modelLabel}
+                {#if latestRun}
                   <div class="flex items-start justify-between gap-3">
-                    <span class="shrink-0 text-muted-foreground">Model</span>
-                    <span class="min-w-0 truncate text-right text-foreground">
-                      {modelLabel}{selectedRun.reasoning_effort ? ` (${selectedRun.reasoning_effort})` : ''}
+                    <span class="shrink-0 text-muted-foreground">Agent</span>
+                    <span class="flex min-w-0 items-center justify-end gap-1.5 text-right text-foreground">
+                      <AgentIcon agent={latestRun.agent} class="size-3.5 shrink-0" />
+                      <span class="min-w-0 truncate" title={agentLabel}>
+                        {agentLabel}{#if latestRunner}<span class="text-muted-foreground"> · {latestRunner.device_name}</span>{/if}
+                      </span>
                     </span>
                   </div>
-                {/if}
-                {#if selectedAgentSessionId}
-                  <div class="flex items-start justify-between gap-3">
-                    <span class="shrink-0 text-muted-foreground">Agent session ID</span>
-                    <span class="min-w-0 truncate text-right font-mono text-foreground" title={selectedAgentSessionId}>
-                      {selectedAgentSessionId}
-                    </span>
-                  </div>
-                {/if}
-              {/if}
-            </div>
-          </DropdownMenu.Content>
-        </DropdownMenu.Root>
-        <Button
-          variant="ghost"
-          size="icon-sm"
-          class="rounded-md {sidePanelOpen
-            ? 'bg-foreground/[0.06] text-foreground'
-            : 'text-muted-foreground'} hover:text-foreground"
-          aria-label={sidePanelOpen ? 'Hide task details' : 'Show task details'}
-          aria-pressed={sidePanelOpen}
-          title={sidePanelOpen ? 'Hide task details' : 'Show task details'}
-          onclick={() => (sidePanelPreference = !sidePanelOpen)}
-        >
-          <PanelRight class="size-4" />
-        </Button>
-      </div>
-    </div>
-    <div class="flex items-center gap-5 px-4 sm:px-5" role="tablist" aria-label="Task views">
-      {#each TASK_DETAIL_VIEWS as view (view.id)}
-        <button
-          type="button"
-          role="tab"
-          aria-selected={activeView === view.id}
-          class={cn(
-            '-mb-px inline-flex h-9 items-center border-b-2 px-0 text-label font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
-            activeView === view.id
-              ? 'border-foreground text-foreground'
-              : 'border-transparent text-muted-foreground hover:text-foreground',
-          )}
-          onclick={() => selectView(view.id)}
-        >
-          {view.label}
-        </button>
-      {/each}
-    </div>
-  </header>
-
-  <div class="min-h-0 min-w-0 flex-1 overflow-hidden">
-    {#if activeView === 'chat'}
-      <div class="h-full overflow-y-auto overscroll-contain bg-card">
-        <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 pt-6 pb-12 sm:px-6">
-          <TaskUserMessage
-            {projectId}
-            taskId={task.id}
-            prompt={task.prompt}
-            at={task.created_at}
-            attachments={task.attachments}
-          />
-
-          {#if showProcessHeader}
-            <button
-              type="button"
-              class={cn(
-                'inline-flex w-fit items-center gap-1 border-0 bg-transparent p-0 text-left text-label text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
-                processFoldable && 'cursor-pointer hover:text-foreground',
-                !processFoldable && 'cursor-default',
-              )}
-              disabled={!processFoldable}
-              aria-expanded={processFoldable ? !processFolded : undefined}
-              onclick={() => {
-                if (processFoldable) processExpanded = !processExpanded;
-              }}
-            >
-              <span>{processHeaderLabel}</span>
-              {#if processFoldable}
-                <ChevronDown
-                  class={cn('size-3.5 shrink-0 transition-transform', !processFolded && 'rotate-180')}
-                  aria-hidden="true"
-                />
-              {/if}
-            </button>
-          {/if}
-
-          {#if visibleItems.length > 0}
-            <div class="flex flex-col">
-              {#each visibleItems as item (item.id)}
-                {#if item.kind === 'reasoning'}
-                  <div class="mt-1.5 first:mt-0">
-                    <TaskReasoningRow
-                      text={item.text}
-                      running={selectedRun?.status === 'running' && lastItemId === item.id}
-                    />
-                  </div>
-                {:else if item.kind === 'tool'}
-                  <div class="mt-1.5 first:mt-0">
-                    <TaskToolRow {item} />
-                  </div>
-                {:else if item.kind === 'text'}
-                  <div class="mt-4 first:mt-0">
-                    <TaskMarkdown text={item.text} />
-                  </div>
-                {:else if item.kind === 'error'}
-                  {#if !(selectedRun?.status === 'failed' && failureMessage && failureMessage === item.message)}
-                    <div
-                      class="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
-                      role="alert"
-                    >
-                      <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-                      <span class="min-w-0 whitespace-pre-wrap break-words">{item.message}</span>
+                  {#if modelLabel}
+                    <div class="flex items-start justify-between gap-3">
+                      <span class="shrink-0 text-muted-foreground">Model</span>
+                      <span class="min-w-0 truncate text-right text-foreground">
+                        {modelLabel}{latestRun.reasoning_effort ? ` (${latestRun.reasoning_effort})` : ''}
+                      </span>
+                    </div>
+                  {/if}
+                  {#if selectedAgentSessionId}
+                    <div class="flex items-start justify-between gap-3">
+                      <span class="shrink-0 text-muted-foreground">Agent session ID</span>
+                      <span class="min-w-0 truncate text-right font-mono text-foreground" title={selectedAgentSessionId}>
+                        {selectedAgentSessionId}
+                      </span>
                     </div>
                   {/if}
                 {/if}
-              {/each}
-            </div>
-          {/if}
-
-          {#if active && selectedRun}
-            <TaskRunningStatus run={selectedRun} />
-          {/if}
-
-          {#if noMessages}
-            <p class="m-0 text-label text-muted-foreground">This run reported no messages.</p>
-          {/if}
-
-          {#if selectedRun?.status === 'failed' && !failureCoveredByInboxItem}
-            <div
-              class="flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive-muted p-3 text-label text-destructive-muted-foreground"
-              role="alert"
-            >
-              <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-              <div class="min-w-0">
-                <p class="m-0 font-medium">
-                  {agentTaskFailureLabel(selectedRun.failure_reason) ?? 'Run failed'}
-                </p>
-                {#if failureMessage}
-                  <p class="m-0 mt-0.5 break-words text-caption">{failureMessage}</p>
-                {/if}
               </div>
-            </div>
-          {/if}
-
-          {#if transcript.changes && transcript.changes.files.length > 0}
-            <TaskChangesCard changes={transcript.changes} />
-          {/if}
-
-          {#if selectedRun?.status === 'completed'}
-            <TaskTurnActions
-              text={transcript.finalText}
-              usage={transcript.usage}
-              {modelLabel}
-              at={selectedRun.completed_at}
-            />
-          {/if}
-
-          {#if transcript.todos && transcript.todos.length > 0}
-            <TaskTodoDock todos={transcript.todos} />
-          {/if}
-
+            </DropdownMenu.Content>
+          </DropdownMenu.Root>
+          <Button
+            variant="ghost"
+            size="sm"
+            class={cn(
+              'gap-1.5 rounded-md px-2 text-caption',
+              sidePanelOpen
+                ? 'bg-foreground/[0.06] text-foreground'
+                : 'text-muted-foreground',
+            )}
+            aria-label={sidePanelOpen ? 'Hide task details' : 'Show task details'}
+            aria-pressed={sidePanelOpen}
+            title={sidePanelOpen ? 'Hide task details' : 'Show task details'}
+            onclick={() => (sidePanelPreference = !sidePanelOpen)}
+          >
+            <PanelRight class="size-4" aria-hidden="true" />
+            <span>Details</span>
+            {#if threadItems.length > 0}
+              <span class="tabular-nums text-muted-foreground">{threadItems.length}</span>
+            {/if}
+          </Button>
         </div>
       </div>
-    {:else}
-      <TaskRunTracePanel
-        {projectId}
-        run={selectedRun}
-        view={activeView === 'tree' ? 'tree' : 'trajectory'}
-      />
-    {/if}
-  </div>
+      <div class="flex items-center gap-5 px-4 sm:px-5" role="tablist" aria-label="Task views">
+        {#each TASK_DETAIL_VIEWS as view (view.id)}
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeView === view.id}
+            class={cn(
+              '-mb-px inline-flex h-9 items-center border-b-2 px-0 text-label font-medium transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+              activeView === view.id
+                ? 'border-foreground text-foreground'
+                : 'border-transparent text-muted-foreground hover:text-foreground',
+            )}
+            onclick={() => selectView(view.id)}
+          >
+            {view.label}
+          </button>
+        {/each}
+      </div>
+    </header>
 
-  {#if footerVisible}
-  <footer class="shrink-0 bg-card px-4 pt-2 pb-4 sm:px-6">
-    <div class="mx-auto flex w-full max-w-3xl flex-col gap-3">
-      {#if error}
-        <div
-          class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
-          role="alert"
-        >
-          <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
-          <span class="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{error}</span>
-        </div>
-      {/if}
+    <div class="min-h-0 min-w-0 flex-1 overflow-hidden">
+      {#if activeView === 'chat'}
+        <div class="h-full overflow-y-auto overscroll-contain bg-card">
+          <div class="mx-auto flex w-full max-w-3xl flex-col gap-5 px-5 pt-6 pb-12 sm:px-6">
+            <TaskUserMessage
+              {projectId}
+              taskId={task.id}
+              prompt={task.prompt}
+              at={task.created_at}
+              attachments={task.attachments}
+            />
 
-      {#if attention}
-        <section
-          id="task-inbox-item"
-          class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3"
-          aria-labelledby="task-inbox-item-title"
-        >
-          <div class="flex items-start gap-2.5">
-            <CircleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
-            <div class="min-w-0 flex-1" aria-live="polite">
-              <h2 id="task-inbox-item-title" class="m-0 text-label font-semibold text-foreground">{attention.headline}</h2>
-              {#if attention.guidance}
-                <p class="m-0 mt-1 text-label text-foreground">{attention.guidance}</p>
+            {#each timeline as track, index (track.run.id)}
+              {@const run = track.run}
+              {@const previous = timeline[index - 1]?.run}
+              {@const transcript = track.transcript}
+              {@const runActive = !isTerminalAgentTaskRunStatus(run.status)}
+              {@const foldable = run.status === 'completed' && transcript.hasProcess}
+              {@const folded = foldable && !expandedRunIds[run.id]}
+              {@const visibleItems = visibleTranscriptItems(transcript, { folded })}
+              {@const failureMessage = runFailureMessage(run)}
+              {#if previous && previous.runner_id !== run.runner_id}
+                <div class="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+                  <ArrowRightLeft class="size-3.5 shrink-0" aria-hidden="true" />
+                  <span>Context handoff</span>
+                  <AgentIcon agent={previous.agent} class="size-3.5 shrink-0" />
+                  <span>{desktopAgentDefinition(previous.agent).label}</span>
+                  <span aria-label="to">→</span>
+                  <AgentIcon agent={run.agent} class="size-3.5 shrink-0" />
+                  <span>{desktopAgentDefinition(run.agent).label}</span>
+                </div>
               {/if}
-              {#if attention.kind !== 'review'}
-                {#if attention.progress.length > 0}
+              <section class="flex flex-col" aria-label={`Run ${index + 1}`}>
+                {#if timeline.length > 1}
+                  <div class="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
+                    <span class="font-medium text-foreground">Run {index + 1}</span>
+                    <span>· {AGENT_TASK_RUN_STATUS_LABELS[run.status]}</span>
+                    {#if run.completed_at !== null}
+                      <span>· {formatMessageClock(run.completed_at)}</span>
+                    {/if}
+                  </div>
+                {/if}
+
+                {#if run.status === 'completed' || run.status === 'failed' || run.status === 'cancelled'}
+                  <button
+                    type="button"
+                    class={cn(
+                      'mt-1 inline-flex w-fit items-center gap-1 border-0 bg-transparent p-0 text-left text-label text-muted-foreground transition-colors focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none',
+                      foldable && 'cursor-pointer hover:text-foreground',
+                      !foldable && 'cursor-default',
+                    )}
+                    disabled={!foldable}
+                    aria-expanded={foldable ? !folded : undefined}
+                    onclick={() => {
+                      if (foldable) toggleProcess(run.id);
+                    }}
+                  >
+                    <span>{processHeaderLabel(run, transcript)}</span>
+                    {#if foldable}
+                      <ChevronDown
+                        class={cn('size-3.5 shrink-0 transition-transform', !folded && 'rotate-180')}
+                        aria-hidden="true"
+                      />
+                    {/if}
+                  </button>
+                {/if}
+
+                {#if visibleItems.length > 0}
+                  <div class="mt-2 flex flex-col">
+                    {#each visibleItems as item (item.id)}
+                      {#if item.kind === 'reasoning'}
+                        <div class="mt-1.5 first:mt-0">
+                          <TaskReasoningRow
+                            text={item.text}
+                            running={run.status === 'running' && transcript.items.at(-1)?.id === item.id}
+                          />
+                        </div>
+                      {:else if item.kind === 'tool'}
+                        <div class="mt-1.5 first:mt-0">
+                          <TaskToolRow {item} />
+                        </div>
+                      {:else if item.kind === 'text'}
+                        <div class="mt-4 first:mt-0">
+                          <TaskMarkdown text={item.text} />
+                        </div>
+                      {:else if item.kind === 'error'}
+                        {#if !(run.status === 'failed' && failureMessage && failureMessage === item.message)}
+                          <div
+                            class="mt-3 flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
+                            role="alert"
+                          >
+                            <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                            <span class="min-w-0 whitespace-pre-wrap break-words">{item.message}</span>
+                          </div>
+                        {/if}
+                      {/if}
+                    {/each}
+                  </div>
+                {/if}
+
+                {#if runActive}
+                  <div class="mt-3">
+                    <TaskRunningStatus run={run} />
+                  </div>
+                {/if}
+
+                {#if !runActive && visibleItems.length === 0 && transcript.finalText.trim() === '' && !(transcript.changes && transcript.changes.files.length > 0)}
+                  <p class="m-0 mt-2 text-label text-muted-foreground">This run reported no messages.</p>
+                {/if}
+
+                {#if run.status === 'failed' && !failureCoveredByAttention(run)}
+                  <div
+                    class="mt-2 flex items-start gap-2.5 rounded-lg border border-destructive/30 bg-destructive-muted p-3 text-label text-destructive-muted-foreground"
+                    role="alert"
+                  >
+                    <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+                    <div class="min-w-0 flex-1">
+                      <p class="m-0 font-medium">
+                        {agentTaskFailureLabel(run.failure_reason) ?? 'Run failed'}
+                      </p>
+                      {#if failureMessage}
+                        <p class="m-0 mt-0.5 break-words text-caption">{failureMessage}</p>
+                      {/if}
+                      {#if run.id === latestRun?.id && task.stage === 'needs_input' && !task.open_question}
+                        <Button
+                          variant="outline"
+                          size="sm"
+                          class="mt-2"
+                          disabled={continuing}
+                          onclick={() => void retryFromFailure()}
+                        >
+                          {#if continuing}<Spinner class="size-3.5" />{/if}
+                          Continue task
+                        </Button>
+                      {/if}
+                    </div>
+                  </div>
+                {/if}
+
+                {#if transcript.changes && transcript.changes.files.length > 0}
+                  <div class="mt-3">
+                    <TaskChangesCard changes={transcript.changes} />
+                  </div>
+                {/if}
+
+                {#if run.status === 'completed'}
+                  <div class="mt-3">
+                    <TaskTurnActions
+                      text={transcript.finalText}
+                      usage={transcript.usage}
+                      modelLabel={runModelLabel(run)}
+                      at={run.completed_at}
+                    />
+                  </div>
+                {/if}
+              </section>
+            {/each}
+
+            {#if latestTranscript?.todos && latestTranscript.todos.length > 0}
+              <TaskTodoDock todos={latestTranscript.todos} />
+            {/if}
+          </div>
+        </div>
+      {:else}
+        <TaskRunTracePanel
+          {projectId}
+          run={latestRun}
+          view={activeView === 'tree' ? 'tree' : 'trajectory'}
+        />
+      {/if}
+    </div>
+
+    <footer class="shrink-0 bg-card px-4 pt-2 pb-4 sm:px-6">
+      <div class="mx-auto flex w-full max-w-3xl flex-col gap-3">
+        {#if error}
+          <div
+            class="flex items-start gap-2 rounded-lg border border-destructive/30 bg-destructive-muted px-3 py-2 text-label text-destructive-muted-foreground"
+            role="alert"
+          >
+            <CircleAlert class="mt-0.5 size-4 shrink-0" aria-hidden="true" />
+            <span class="min-w-0 flex-1 whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{error}</span>
+          </div>
+        {/if}
+
+        {#if task.queued_follow_ups.length > 0}
+          <TaskQueuedFollowUps
+            items={task.queued_follow_ups}
+            runners={currentRunners}
+            canRunNow={queueCanRunNow}
+            disabled={canceling}
+            onUpdate={updateQueuedFollowUp}
+            onRemove={removeQueuedFollowUp}
+            onRunNow={runQueuedFollowUpNow}
+          />
+        {/if}
+
+        {#if composerMode === 'answer' && task.open_question}
+          <section
+            id="task-inbox-item"
+            class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3"
+            aria-label="Agent question"
+          >
+            <div class="flex items-start gap-2.5">
+              <Sparkles class="mt-0.5 size-4 shrink-0 text-info" aria-hidden="true" />
+              <div class="min-w-0 flex-1" aria-live="polite">
+                <h2 class="m-0 text-label font-semibold text-foreground">Agent question</h2>
+                <p class="m-0 mt-1 whitespace-pre-wrap break-words text-body leading-body text-foreground [overflow-wrap:anywhere]">
+                  {task.open_question.text}
+                </p>
+                {#if attention?.progress.length}
                   <p class="m-0 mt-1 text-caption text-muted-foreground">
                     Last confirmed: {attention.progress
                       .map((item) => `${item.label} ${item.value}`)
                       .join(' · ')}{#if attention.continuesContext} · Continuing keeps the recorded context.{/if}
                   </p>
-                {:else if attention.kind === 'unblock' || attention.kind === 'reconnect' || attention.kind === 'decide'}
-                  <p class="m-0 mt-1 text-caption text-muted-foreground">
-                    No confirmed progress reported.{#if attention.continuesContext} Continuing keeps the recorded context.{/if}
-                  </p>
-                {:else if attention.continuesContext}
-                  <p class="m-0 mt-1 text-caption text-muted-foreground">
-                    Continuing keeps the recorded context.
-                  </p>
                 {/if}
-              {/if}
-              {#if selectedRun?.status === 'failed' && selectedRun.id === latestRun?.id && failureMessage}
-                <details class="mt-2 text-caption text-muted-foreground">
-                  <summary class="cursor-pointer select-none hover:text-foreground">Error details</summary>
-                  <p class="m-0 mt-1 whitespace-pre-wrap break-words font-mono text-caption text-destructive-muted-foreground">{failureMessage}</p>
-                </details>
-              {/if}
+              </div>
             </div>
-            {#if attention.kind === 'review'}
-              <Button
-                size="sm"
-                class="shrink-0 gap-1.5"
-                disabled={accepting || rejecting}
-                onclick={() => void accept()}
-              >
-                {#if accepting}
-                  <Spinner class="size-3.5" />
-                {:else}
-                  <Check class="size-3.5" />
-                {/if}
-                Accept
-              </Button>
-            {/if}
-          </div>
-          {#if task.open_question}
-            <div class="min-w-0 rounded-lg bg-muted px-3 py-2 text-label text-foreground">
-              <span class="font-medium text-muted-foreground">Agent question: </span>
-              <span class="whitespace-pre-wrap break-words [overflow-wrap:anywhere]">{task.open_question.text}</span>
-            </div>
+          </section>
+        {:else if attention}
+          {#if attention.kind === 'review'}
+            <section
+              id="task-inbox-item"
+              class="flex flex-wrap items-center gap-3 rounded-xl border border-border bg-card px-3.5 py-3"
+              aria-labelledby="task-inbox-item-title"
+            >
+              <div class="flex min-w-0 flex-1 items-start gap-2.5">
+                <CircleAlert class="mt-0.5 size-4 shrink-0 text-warning" aria-hidden="true" />
+                <div class="min-w-0">
+                  <h2 id="task-inbox-item-title" class="m-0 text-label font-semibold text-foreground">
+                    {attention.headline}
+                  </h2>
+                  {#if attention.guidance}
+                    <p class="m-0 mt-0.5 text-caption text-muted-foreground">{attention.guidance}</p>
+                  {/if}
+                </div>
+              </div>
+              <div class="flex shrink-0 items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={accepting || rejecting}
+                  onclick={() => (composerFocusNonce += 1)}
+                >
+                  Request changes
+                </Button>
+                <Button
+                  size="sm"
+                  class="gap-1.5"
+                  disabled={accepting || rejecting}
+                  onclick={() => void accept()}
+                >
+                  {#if accepting}
+                    <Spinner class="size-3.5" />
+                  {:else}
+                    <Check class="size-3.5" />
+                  {/if}
+                  Accept
+                </Button>
+              </div>
+            </section>
+          {:else}
+            <section
+              id="task-inbox-item"
+              class="flex flex-col gap-2 rounded-xl border border-border bg-card px-3.5 py-3"
+              aria-labelledby="task-inbox-item-title"
+            >
+              <div class="flex items-start gap-2.5">
+                <CircleAlert class="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden="true" />
+                <div class="min-w-0 flex-1" aria-live="polite">
+                  <h2 id="task-inbox-item-title" class="m-0 text-label font-semibold text-foreground">
+                    {attention.headline}
+                  </h2>
+                  {#if attention.guidance}
+                    <p class="m-0 mt-1 text-label text-foreground">{attention.guidance}</p>
+                  {/if}
+                  {#if attention.progress.length > 0}
+                    <p class="m-0 mt-1 text-caption text-muted-foreground">
+                      Last confirmed: {attention.progress
+                        .map((item) => `${item.label} ${item.value}`)
+                        .join(' · ')}{#if attention.continuesContext} · Continuing keeps the recorded context.{/if}
+                    </p>
+                  {:else if attention.kind === 'unblock' || attention.kind === 'reconnect' || attention.kind === 'decide'}
+                    <p class="m-0 mt-1 text-caption text-muted-foreground">
+                      No confirmed progress reported.{#if attention.continuesContext} Continuing keeps the recorded context.{/if}
+                    </p>
+                  {:else if attention.continuesContext}
+                    <p class="m-0 mt-1 text-caption text-muted-foreground">
+                      Continuing keeps the recorded context.
+                    </p>
+                  {/if}
+                  {#if latestRun?.status === 'failed' && typeof latestRun.result?.['error'] === 'string' && latestRun.result['error']}
+                    <details class="mt-2 text-caption text-muted-foreground">
+                      <summary class="cursor-pointer select-none hover:text-foreground">Error details</summary>
+                      <p class="m-0 mt-1 whitespace-pre-wrap break-words font-mono text-caption text-destructive-muted-foreground">{latestRun.result['error']}</p>
+                    </details>
+                  {/if}
+                </div>
+              </div>
+            </section>
           {/if}
-        </section>
-      {/if}
+        {/if}
 
-      {#if showFollowUp}
-        <TaskFollowUpComposer
+        <TaskPromptComposer
           bind:value={followUpDraft}
-          placeholder={followUpPlaceholder}
+          placeholder={composerPlaceholder}
           busy={followUpBusy}
-          actionLabel={followUpActionLabel}
-          allowEmpty={followUpMode === 'continue'}
-          agent={composerAgent}
-          runnerName={latestRunner?.device_name ?? ''}
-          modelLabel={composerModelLabel ?? ''}
+          actionLabel={composerActionLabel}
+          allowEmpty={composerAllowEmpty}
+          autoFocus={composerMode === 'answer'}
+          focusNonce={composerFocusNonce}
           onSubmit={submitFollowUp}
-        />
-      {/if}
-    </div>
-  </footer>
-  {/if}
+        >
+          {#snippet actions()}
+            {#if replySelection && replyRunners.length > 0}
+              <TaskRunPicker
+                runners={replyRunners}
+                selection={replySelection}
+                disabled={followUpBusy}
+                allowDefaults
+                onSelect={(selection) => (nextRunSelection = selection)}
+                onOpen={refreshReplyRunners}
+              />
+            {:else if agentId}
+              <div
+                class="inline-flex h-7 min-w-0 items-center gap-1.5 px-2.5 text-label font-medium text-foreground"
+                title={[agentLabel, modelLabel].filter(Boolean).join(' · ')}
+              >
+                <AgentIcon agent={agentId} class="size-3.5 shrink-0" />
+                <span class="min-w-0 truncate">
+                  {agentLabel}
+                  {#if modelLabel}
+                    <span class="text-muted-foreground"> · {modelLabel}</span>
+                  {/if}
+                </span>
+              </div>
+            {/if}
+          {/snippet}
+        </TaskPromptComposer>
+      </div>
+    </footer>
   </div>
 
   {#if sidePanelOpen}

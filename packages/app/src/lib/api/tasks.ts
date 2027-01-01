@@ -7,10 +7,12 @@ import type {
   AgentTaskQuestion,
   AgentTaskRun,
   AgentTaskStatusGroup,
+  TaskRunSelection,
   TaskSourceFolder,
   TaskSourceFolders,
 } from '@provon/tasks/tasks';
 import type { ApiClient } from './client';
+import { apiUrl } from './origin';
 import type { TraceDetailSubjectWire } from './traces';
 
 export function getTaskSourceFolders(
@@ -42,11 +44,18 @@ export function listTaskRunners(client: ApiClient): Promise<{ runners: TaskRunne
 
 export function listAgentTasks(
   client: ApiClient,
-  options: { status?: AgentTaskStatusGroup; limit?: number } = {},
-): Promise<{ tasks: AgentTaskView[] }> {
-  return client.get<{ tasks: AgentTaskView[] }>('/tasks', {
+  options: {
+    status?: AgentTaskStatusGroup;
+    limit?: number;
+    query?: string;
+    cursor?: string;
+  } = {},
+): Promise<{ tasks: AgentTaskView[]; next_cursor: string | null }> {
+  return client.get<{ tasks: AgentTaskView[]; next_cursor: string | null }>('/tasks', {
     ...(options.status ? { status: options.status } : {}),
     ...(options.limit !== undefined ? { limit: options.limit } : {}),
+    ...(options.query ? { query: options.query } : {}),
+    ...(options.cursor ? { cursor: options.cursor } : {}),
   });
 }
 
@@ -78,39 +87,38 @@ export function getAgentTaskRunTrace(
 export function listAgentTaskMessages(
   client: ApiClient,
   taskId: string,
-  options: { run_id?: string; after_seq?: number; limit?: number } = {},
+  options: {
+    run_id?: string;
+    after_seq?: number;
+    limit?: number;
+    all_runs?: boolean;
+  } = {},
 ): Promise<{ messages: AgentTaskMessage[] }> {
   return client.get<{ messages: AgentTaskMessage[] }>(
     `/tasks/${encodeURIComponent(taskId)}/messages`,
     {
       ...(options.run_id ? { run_id: options.run_id } : {}),
+      ...(options.all_runs ? { all_runs: 'true' } : {}),
       ...(options.after_seq !== undefined ? { after_seq: options.after_seq } : {}),
       ...(options.limit !== undefined ? { limit: options.limit } : {}),
     },
   );
 }
 
-/** Read every stored message of a run (or the newest run), paging past the server limit. */
-export async function loadAgentTaskMessages(
+/** Read the latest stored messages across every run of a task, oldest first. */
+export async function loadAgentTaskTimeline(
   client: ApiClient,
   taskId: string,
-  options: { run_id?: string; after_seq?: number } = {},
 ): Promise<AgentTaskMessage[]> {
-  const pageSize = 1_000;
-  const messages: AgentTaskMessage[] = [];
-  let afterSeq = options.after_seq ?? 0;
-  for (let page = 0; page < 20; page += 1) {
-    const result = await listAgentTaskMessages(client, taskId, {
-      ...(options.run_id ? { run_id: options.run_id } : {}),
-      after_seq: afterSeq,
-      limit: pageSize,
-    });
-    if (result.messages.length === 0) break;
-    messages.push(...result.messages);
-    afterSeq = Math.max(afterSeq, ...result.messages.map((message) => message.seq));
-    if (result.messages.length < pageSize) break;
-  }
-  return messages;
+  const result = await listAgentTaskMessages(client, taskId, { all_runs: true, limit: 2_000 });
+  return result.messages;
+}
+
+/** SSE stream URL for one task's live updates. */
+export function agentTaskEventsUrl(projectId: string, taskId: string): string {
+  return apiUrl(
+    `/v1/projects/${encodeURIComponent(projectId)}/tasks/${encodeURIComponent(taskId)}/events`,
+  );
 }
 
 export function getAgentTaskThread(
@@ -157,17 +165,70 @@ export function cancelAgentTask(
   return client.post<{ task: AgentTaskView }>(`/tasks/${encodeURIComponent(taskId)}/cancel`);
 }
 
+export function queueAgentTaskFollowUp(
+  client: ApiClient,
+  taskId: string,
+  text: string,
+  images: readonly File[] = [],
+  selection?: TaskRunSelection,
+): Promise<{ task: AgentTaskView }> {
+  return postTaskMessage<{ task: AgentTaskView }>(
+    client,
+    `/tasks/${encodeURIComponent(taskId)}/queued-follow-ups`,
+    { text },
+    { text },
+    images,
+    selection,
+  );
+}
+
+export function updateAgentTaskQueuedFollowUp(
+  client: ApiClient,
+  taskId: string,
+  followUpId: string,
+  text: string,
+): Promise<{ task: AgentTaskView }> {
+  return client.patch<{ task: AgentTaskView }>(
+    `/tasks/${encodeURIComponent(taskId)}/queued-follow-ups/${encodeURIComponent(followUpId)}`,
+    { text },
+  );
+}
+
+export function removeAgentTaskQueuedFollowUp(
+  client: ApiClient,
+  taskId: string,
+  followUpId: string,
+): Promise<{ task: AgentTaskView }> {
+  return client.delete<{ task: AgentTaskView }>(
+    `/tasks/${encodeURIComponent(taskId)}/queued-follow-ups/${encodeURIComponent(followUpId)}`,
+  );
+}
+
+export function runAgentTaskQueuedFollowUp(
+  client: ApiClient,
+  taskId: string,
+  followUpId: string,
+): Promise<{ task: AgentTaskView }> {
+  return client.post<{ task: AgentTaskView }>(
+    `/tasks/${encodeURIComponent(taskId)}/queued-follow-ups/${encodeURIComponent(followUpId)}/run`,
+  );
+}
+
 async function postTaskMessage<T>(
   client: ApiClient,
   path: string,
   jsonBody: Record<string, unknown>,
   textFields: Record<string, string>,
   images: readonly File[],
+  selection?: TaskRunSelection,
 ): Promise<T> {
-  if (images.length === 0) return client.post<T>(path, jsonBody);
+  if (images.length === 0) return client.post<T>(path, { ...jsonBody, ...selection });
   const form = new FormData();
   for (const [key, value] of Object.entries(textFields)) {
     form.append(key, value);
+  }
+  for (const [key, value] of Object.entries(selection ?? {})) {
+    if (value !== null) form.append(key, value);
   }
   for (const image of images) {
     form.append('images', image, image.name);
@@ -213,6 +274,7 @@ export function requestAgentTaskChanges(
   taskId: string,
   feedback: string,
   images: readonly File[] = [],
+  selection?: TaskRunSelection,
 ): Promise<{ task: AgentTaskView }> {
   return postTaskMessage<{ task: AgentTaskView }>(
     client,
@@ -220,6 +282,7 @@ export function requestAgentTaskChanges(
     { feedback },
     { feedback },
     images,
+    selection,
   );
 }
 
@@ -228,6 +291,7 @@ export function continueAgentTask(
   taskId: string,
   note: string | null = null,
   images: readonly File[] = [],
+  selection?: TaskRunSelection,
 ): Promise<{ task: AgentTaskView }> {
   return postTaskMessage<{ task: AgentTaskView }>(
     client,
@@ -235,6 +299,7 @@ export function continueAgentTask(
     { ...(note ? { note } : {}) },
     { note: note ?? '' },
     images,
+    selection,
   );
 }
 
@@ -244,6 +309,7 @@ export function answerAgentTaskQuestion(
   questionId: string,
   answer: string,
   images: readonly File[] = [],
+  selection?: TaskRunSelection,
 ): Promise<{ task: AgentTaskView }> {
   return postTaskMessage<{ task: AgentTaskView }>(
     client,
@@ -251,5 +317,6 @@ export function answerAgentTaskQuestion(
     { answer },
     { answer },
     images,
+    selection,
   );
 }

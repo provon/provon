@@ -93,6 +93,12 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
           code: result.code,
           codeVerifier,
         });
+        const organizationId = await resolveDefaultOrganizationId(
+          runtime,
+          apiUrl,
+          tokens.credential.accessToken,
+          tokens.defaultProjectId,
+        );
         const saved = await updateAuthProfile({
           store: runtime.authStore,
           env: runtime.env,
@@ -101,6 +107,7 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
             apiUrl,
             credential: tokens.credential,
             projectId: tokens.defaultProjectId,
+            ...(organizationId ? { organizationId } : {}),
           },
         });
         writeSuccess(runtime, {
@@ -108,6 +115,7 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
           configPath: saved.configPath,
           apiUrl,
           projectId: tokens.defaultProjectId,
+          organizationId: saved.profile.organizationId ?? null,
           credentialType: 'user_access',
           accessToken: maskApiKey(tokens.credential.accessToken),
           accessTokenExpiresAt: tokens.credential.accessTokenExpiresAt,
@@ -155,6 +163,8 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
         optionalString(options.project) ??
         optionalString(global.project) ??
         optionalString(runtime.env['PROVON_PROJECT_ID']);
+      const organizationId =
+        optionalString(global.org) ?? optionalString(runtime.env['PROVON_ORG_ID']);
       const saved = await updateAuthProfile({
         store: runtime.authStore,
         env: runtime.env,
@@ -163,6 +173,7 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
           apiUrl,
           credential: { type: 'project_api_key', apiKey },
           ...(projectId ? { projectId } : {}),
+          ...(organizationId ? { organizationId } : {}),
         },
       });
 
@@ -171,6 +182,7 @@ export function registerAuthCommands(program: Command, runtime: CliRuntime): voi
         configPath: saved.configPath,
         apiUrl: saved.profile.apiUrl,
         projectId: saved.profile.projectId ?? null,
+        organizationId: saved.profile.organizationId ?? null,
         credentialType: 'project_api_key',
         apiKey: maskApiKey(apiKey),
       });
@@ -511,6 +523,36 @@ async function exchangeAuthorizationCode(
     credential: token.credential,
     defaultProjectId: token.defaultProjectId,
   };
+}
+
+async function resolveDefaultOrganizationId(
+  runtime: CliRuntime,
+  apiUrl: string,
+  accessToken: string,
+  defaultProjectId: string,
+): Promise<string | undefined> {
+  try {
+    const response = await runtime.fetchImpl(
+      new URL('/v1/projects', `${apiUrl.replace(/\/+$/, '')}/`),
+      {
+        method: 'GET',
+        headers: { authorization: `Bearer ${accessToken}`, accept: 'application/json' },
+      },
+    );
+    if (!response.ok) return undefined;
+    const body = await response.json().catch(() => null);
+    if (!Array.isArray(body)) return undefined;
+    const match = body.find((entry): entry is { id?: unknown; organizationId?: unknown } =>
+      Boolean(
+        entry && typeof entry === 'object' && (entry as { id?: unknown }).id === defaultProjectId,
+      ),
+    );
+    return typeof match?.organizationId === 'string' && match.organizationId
+      ? match.organizationId
+      : undefined;
+  } catch {
+    return undefined;
+  }
 }
 
 async function revokeUserAccessCredential(

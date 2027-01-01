@@ -57,6 +57,7 @@ export function apiKeyRows(apiKeys: readonly ProjectApiKey[]): ApiKeyConsoleRow[
           apiKey.maskedSecretKey,
           createdBy,
           apiKey.createdBy?.email,
+          apiKey.scope === 'org' ? 'organization' : 'project',
         ]),
       };
     });

@@ -103,7 +103,7 @@
       "checkConstraints": {
         "usage_fact_daily_meter_check": {
           "name": "usage_fact_daily_meter_check",
-          "value": "meter in ('gateway_requests', 'telemetry_records', 'check_runs', 'model_tokens', 'storage_byte_days')"
+          "value": "meter in ('gateway_requests', 'telemetry_records', 'model_tokens', 'storage_byte_days')"
         },
         "usage_fact_daily_units_check": {
           "name": "usage_fact_daily_units_check",
@@ -214,7 +214,7 @@
       "checkConstraints": {
         "usage_fact_period_meter_check": {
           "name": "usage_fact_period_meter_check",
-          "value": "meter in ('gateway_requests', 'telemetry_records', 'check_runs', 'model_tokens', 'storage_byte_days')"
+          "value": "meter in ('gateway_requests', 'telemetry_records', 'model_tokens', 'storage_byte_days')"
         },
         "usage_fact_period_units_check": {
           "name": "usage_fact_period_units_check",

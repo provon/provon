@@ -10,8 +10,8 @@
   import ModelDetailsForm from './ModelDetailsForm.svelte';
 
   let {
-    projectId,
-    projectSlug,
+    organizationId,
+    organizationSlug,
     option,
     targets,
     keys,
@@ -22,8 +22,8 @@
     onClose,
     onSaved,
   }: {
-    projectId: string;
-    projectSlug: string;
+    organizationId: string;
+    organizationSlug: string;
     option: GatewayModelOption;
     targets: readonly ModelBindingTarget[];
     keys: readonly GatewayProviderKeyManagementRecord[];
@@ -56,8 +56,8 @@
 
     <ModelDetailsForm
       mode="edit"
-      {projectId}
-      {projectSlug}
+      {organizationId}
+      {organizationSlug}
       {providers}
       {models}
       {keys}

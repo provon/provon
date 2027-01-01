@@ -4,6 +4,7 @@ import {
   agentCatalogEntry,
   agentCatalogEntryByTarget,
   agentDisplayLabel,
+  validateTaskRunnerLaunchArguments,
   type AgentCatalogEntry,
   type DispatchableAgentId,
 } from './catalog.js';
@@ -157,35 +158,56 @@ describe('AGENT_CATALOG', () => {
     );
     expect(ids).toEqual(['claude-code', 'codex', 'pi', 'deepseek-harness']);
     const profiles = AGENT_CATALOG.flatMap((entry) => (entry.launch ? [entry.launch] : []));
+    const discoveries = new Set(['claude-control-request', 'codex-app-server', 'none']);
     for (const profile of profiles) {
-      expect(profile.models.length).toBeGreaterThan(0);
-      const modelIds = profile.models.map((model) => model.id);
+      expect(profile.fallbackModels.length).toBeGreaterThan(0);
+      expect(discoveries.has(profile.modelDiscovery)).toBe(true);
+      expect(profile.reservedArguments.length).toBeGreaterThan(0);
+      const modelIds = profile.fallbackModels.map((model) => model.id);
       expect(new Set(modelIds).size).toBe(modelIds.length);
-      for (const model of profile.models) {
+      for (const model of profile.fallbackModels) {
         expect(model.id.length).toBeGreaterThan(0);
         expect(model.label.length).toBeGreaterThan(0);
         expect(new Set(model.reasoningEfforts).size).toBe(model.reasoningEfforts.length);
       }
     }
     expect(agentCatalogEntry('claude-code')?.launch).toMatchObject({
+      modelDiscovery: 'claude-control-request',
       resume: true,
       permission: 'accept-edits',
       stream: 'claude-stream-json',
     });
     expect(agentCatalogEntry('codex')?.launch).toMatchObject({
+      modelDiscovery: 'codex-app-server',
       resume: false,
       permission: 'workspace-write',
       stream: 'codex-exec-json',
     });
     expect(agentCatalogEntry('deepseek-harness')?.launch).toMatchObject({
+      modelDiscovery: 'none',
       resume: true,
       permission: 'workspace-write',
       stream: 'dsh-headless-json',
     });
     expect(agentCatalogEntry('pi')?.launch).toMatchObject({
+      modelDiscovery: 'none',
       resume: false,
       permission: 'none',
       stream: 'pi-json',
     });
+  });
+
+  it('rejects reserved launch flags and attached values but keeps unrelated extra arguments', () => {
+    expect(validateTaskRunnerLaunchArguments('codex', ['--model', 'gpt-5'])).toMatch(/managed/u);
+    expect(validateTaskRunnerLaunchArguments('codex', ['-mgpt-5'])).toMatch(/-m/u);
+    expect(validateTaskRunnerLaunchArguments('codex', ['-c', 'model=x'])).toMatch(/-c/u);
+    expect(validateTaskRunnerLaunchArguments('claude-code', ['--resume=id'])).toMatch(/managed/u);
+    expect(validateTaskRunnerLaunchArguments('deepseek-harness', ['--patch', 'x'])).toMatch(
+      /managed/u,
+    );
+    expect(
+      validateTaskRunnerLaunchArguments('codex', ['--verbose', '--config', 'theme=dark']),
+    ).toBeNull();
+    expect(validateTaskRunnerLaunchArguments('cursor', [])).toMatch(/does not support/u);
   });
 });

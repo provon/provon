@@ -3,6 +3,7 @@ import type {
   QueryWidgetDefinition,
   WidgetSeriesLayout,
 } from '@provon/observability/dashboards/definition';
+import { formatMetricLabel } from './widget-config';
 
 export interface DashboardChartSeries {
   key: string;
@@ -31,6 +32,7 @@ const chartColors = [
   'var(--color-chart-3)',
   'var(--color-chart-4)',
   'var(--color-chart-5)',
+  'var(--color-muted-foreground)',
 ];
 
 export function createTimeSeriesModel(
@@ -41,17 +43,14 @@ export function createTimeSeriesModel(
   series: DashboardChartSeries[];
   config: ChartConfig;
 } {
-  const labels = Array.from(
-    new Set(
-      rows.map((row) =>
-        row.group_key === undefined || row.group_key === null
-          ? widget.title
-          : String(row.group_key),
-      ),
-    ),
-  );
-  const series = labels.map((label, index): DashboardChartSeries => {
+  const { metric, additionalMetrics } = widget.config.query;
+  const multiMetric = Boolean(additionalMetrics?.length);
+  const seriesId = (row: Record<string, unknown>) =>
+    multiMetric ? String(row.metric_key) : String(row.group_key ?? widget.title);
+  const ids = multiMetric ? [metric, ...additionalMetrics!] : [...new Set(rows.map(seriesId))];
+  const series = ids.map((id, index): DashboardChartSeries => {
     const key = `series_${index}`;
+    const label = multiMetric ? formatMetricLabel(id) : id;
     return {
       key,
       label,
@@ -59,15 +58,13 @@ export function createTimeSeriesModel(
       color: chartColor(label, index),
     };
   });
-  const seriesByLabel = new Map(series.map((item) => [item.label, item]));
+  const seriesById = new Map(ids.map((id, index) => [id, series[index]!]));
   const pointsByTime = new Map<number, DashboardTimePoint>();
 
   for (const row of rows) {
     const time = Number(row.time_key);
     if (!Number.isFinite(time)) continue;
-    const label =
-      row.group_key === undefined || row.group_key === null ? widget.title : String(row.group_key);
-    const item = seriesByLabel.get(label);
+    const item = seriesById.get(seriesId(row));
     if (!item) continue;
     const point = pointsByTime.get(time) ?? { time_key: time };
     point[item.key] = finiteNumber(row.metric_value);

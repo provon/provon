@@ -2,15 +2,14 @@ import { apiClient } from '$lib/api/browser-client';
 import { streamDashboard } from '$lib/api/dashboard';
 import { maxDashboardWidgets } from '@provon/observability/dashboards/constants';
 import type {
-  DashboardWidgetTrend,
+  DashboardWidgetQueryResult,
   QueryWidgetDefinition,
 } from '@provon/observability/dashboards/definition';
+import { serializeWidgetQueries } from './widget-config';
 
-export interface WidgetDataCache {
+export interface WidgetDataCache extends DashboardWidgetQueryResult {
   status: 'loading' | 'success' | 'error';
   error?: string;
-  rows: Record<string, unknown>[];
-  trend?: DashboardWidgetTrend | null;
 }
 
 export function createDashboardStream() {
@@ -41,7 +40,7 @@ export function createDashboardStream() {
     projectId: string,
     range: string,
     widgets: QueryWidgetDefinition[],
-    options: { enabled?: boolean; force?: boolean } = {},
+    options: { enabled?: boolean; force?: boolean; clearPrevious?: boolean } = {},
   ) {
     if (!projectId || widgets.length === 0) {
       close();
@@ -80,11 +79,15 @@ export function createDashboardStream() {
     activeRequestKey = requestKey;
 
     for (const widget of widgets) {
-      if (!widgetData[widget.id]) widgetData[widget.id] = { status: 'loading', rows: [] };
+      if (options.clearPrevious || !widgetData[widget.id]) {
+        widgetData[widget.id] = { status: 'loading', rows: [] };
+      }
     }
 
     streamStatus.active = true;
 
+    const receivedWidgets = new Set<string>();
+    let completed = false;
     try {
       const response = await streamDashboard(
         apiClient.withProject(projectId),
@@ -94,10 +97,20 @@ export function createDashboardStream() {
       if (!response.ok || !response.body)
         throw new Error(`Dashboard stream failed: ${response.status}`);
       await consumeEventStream(response.body, (event, data) => {
-        if (requestId === activeRequestId) handleStreamEvent(event, data);
+        if (requestId !== activeRequestId) return;
+        if (event === 'widget_data') receivedWidgets.add((data as { widgetId: string }).widgetId);
+        if (event === 'complete') completed = true;
+        handleStreamEvent(event, data);
       });
+      if (!completed || receivedWidgets.size < widgets.length) {
+        throw new Error('Dashboard stream ended early');
+      }
     } catch {
       if (controller.signal.aborted || requestId !== activeRequestId) return;
+      for (const widget of widgets) {
+        if (!receivedWidgets.has(widget.id)) widgetData[widget.id] = { status: 'error', rows: [] };
+      }
+      lastCompletedRequestKey = '';
       streamStatus.active = false;
       activeRequestKey = '';
       if (abortController === controller) {
@@ -121,6 +134,8 @@ export function createDashboardStream() {
         status: payload.status,
         error: payload.error,
         rows: payload.rows,
+        secondaryRows: payload.secondaryRows,
+        timeBucket: payload.timeBucket,
         trend: payload.trend,
       };
       return;
@@ -157,16 +172,7 @@ export function createDashboardStream() {
     range: string,
     widgets: QueryWidgetDefinition[],
   ): string {
-    return JSON.stringify({
-      projectId,
-      range,
-      widgets: widgets
-        .map((widget) => ({
-          id: widget.id,
-          query: widget.config.query,
-        }))
-        .sort((a, b) => a.id.localeCompare(b.id)),
-    });
+    return JSON.stringify([projectId, range, serializeWidgetQueries(widgets)]);
   }
 
   function dispatchEventChunk(chunk: string, onEvent: (event: string, data: unknown) => void) {

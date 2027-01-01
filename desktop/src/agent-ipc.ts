@@ -13,7 +13,7 @@ export type AgentConnectionsResult =
 export interface AgentConnectionsActions {
   view(input: {
     requester: AgentConnectionsRequester;
-    projectRef: string | null;
+    organizationRef: string | null;
   }): Promise<AgentConnectionsView>;
   connect(input: ConnectAgentsInput): Promise<AgentConnectionsView>;
   disconnect(input: DisconnectAgentsInput): Promise<AgentConnectionsView>;
@@ -32,8 +32,9 @@ export interface AgentConnectionsIpc {
 
 /**
  * Shared request validation for the Agents window and the hosted Workbench.
- * The window follows the project shown in the main window; the Workbench must
- * name its project explicitly so navigation can never retarget a connection.
+ * Connected agents belong to an organization: the Workbench names its
+ * organization explicitly and the window follows the organization supplied by
+ * the main window so navigation can never retarget a connection.
  */
 export function createAgentConnectionsIpc(actions: AgentConnectionsActions): AgentConnectionsIpc {
   const run = async (
@@ -48,20 +49,22 @@ export function createAgentConnectionsIpc(actions: AgentConnectionsActions): Age
 
   return {
     get: async ({ requester, payload }) => {
-      let projectRef: string | null = null;
+      let organizationRef: string | null = null;
       if (requester === 'workbench') {
-        const parsed = parseProjectRefPayload(payload);
-        if (!parsed) return { ok: false, error: 'Could not read the requested project.' };
-        projectRef = parsed.projectRef;
+        const parsed = parseOrganizationRefPayload(payload);
+        if (!parsed) return { ok: false, error: 'Could not read the requested organization.' };
+        organizationRef = parsed.organizationRef;
       }
-      return run(() => actions.view({ requester, projectRef }));
+      return run(() => actions.view({ requester, organizationRef }));
     },
     connect: async ({ payload }) => {
       const action = parseAgentAction(payload);
       if (!action) return { ok: false, error: 'Select one or more agents first.' };
-      const projectRef = action.projectRef;
-      if (!projectRef) return { ok: false, error: 'Open a project to connect an agent.' };
-      return run(() => actions.connect({ ...action, projectRef }));
+      const organizationRef = action.organizationRef;
+      if (!organizationRef) {
+        return { ok: false, error: 'Choose an organization to connect an agent.' };
+      }
+      return run(() => actions.connect({ ...action, organizationRef }));
     },
     disconnect: async ({ payload }) => {
       const action = parseAgentAction(payload);
@@ -71,33 +74,33 @@ export function createAgentConnectionsIpc(actions: AgentConnectionsActions): Age
   };
 }
 
-function parseProjectRefPayload(payload: unknown): { projectRef: string | null } | null {
-  if (payload === undefined || payload === null) return { projectRef: null };
+function parseOrganizationRefPayload(payload: unknown): { organizationRef: string | null } | null {
+  if (payload === undefined || payload === null) return { organizationRef: null };
   if (typeof payload !== 'object' || Array.isArray(payload)) return null;
-  const raw = (payload as { projectRef?: unknown }).projectRef;
-  if (raw === undefined || raw === null) return { projectRef: null };
+  const raw = (payload as { organizationRef?: unknown }).organizationRef;
+  if (raw === undefined || raw === null) return { organizationRef: null };
   if (typeof raw !== 'string') return null;
-  const projectRef = raw.trim();
-  if (!projectRef || projectRef.length > 200) return null;
-  return { projectRef };
+  const organizationRef = raw.trim();
+  if (!organizationRef || organizationRef.length > 200) return null;
+  return { organizationRef };
 }
 
 function parseAgentAction(payload: unknown): DisconnectAgentsInput | null {
   if (!payload || typeof payload !== 'object') return null;
   const raw = payload as {
     agents?: unknown;
-    projectRef?: unknown;
+    organizationRef?: unknown;
     profiles?: unknown;
     editions?: unknown;
   };
   const agents = parseAgentSelection(raw.agents);
   if (!agents) return null;
-  let projectRef: string | null = null;
-  if (typeof raw.projectRef === 'string') {
-    const trimmed = raw.projectRef.trim();
+  let organizationRef: string | null = null;
+  if (typeof raw.organizationRef === 'string') {
+    const trimmed = raw.organizationRef.trim();
     if (!trimmed || trimmed.length > 200) return null;
-    projectRef = trimmed;
-  } else if (raw.projectRef !== undefined && raw.projectRef !== null) {
+    organizationRef = trimmed;
+  } else if (raw.organizationRef !== undefined && raw.organizationRef !== null) {
     return null;
   }
   const profiles = parseAgentChoices(raw.profiles);
@@ -105,7 +108,7 @@ function parseAgentAction(payload: unknown): DisconnectAgentsInput | null {
   if (profiles === null || editions === null) return null;
   return {
     agents,
-    projectRef,
+    organizationRef,
     ...(profiles ? { profiles } : {}),
     ...(editions ? { editions } : {}),
   };

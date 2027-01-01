@@ -25,7 +25,7 @@ describe('buildAgentSetupPrompt', () => {
       apiKey: 'pk_provon_xxx',
     });
 
-    expect(prompt).toContain('A project API key is already available');
+    expect(prompt).toContain('An organization API key is already available');
     expect(prompt).not.toContain('pk_provon_xxx');
   });
 });

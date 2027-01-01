@@ -5,8 +5,7 @@ import { createAgentConnectionsIpc } from './agent-ipc.js';
 function view(): AgentConnectionsView {
   return {
     agents: [],
-    project: null,
-    projects: [],
+    organization: null,
     workspaceError: null,
     scanError: null,
     signedOut: false,
@@ -22,31 +21,34 @@ function actions() {
 }
 
 describe('agent connections IPC', () => {
-  it('uses the explicit project ref for the hosted Workbench and follows the window for the Agents window', async () => {
+  it('uses the explicit organization ref for the hosted Workbench and follows the window for the Agents window', async () => {
     const service = actions();
     const ipc = createAgentConnectionsIpc(service);
 
     await expect(
-      ipc.get({ requester: 'workbench', payload: { projectRef: '  proj_1  ' } }),
+      ipc.get({ requester: 'workbench', payload: { organizationRef: '  org_1  ' } }),
     ).resolves.toEqual({ ok: true, view: view() });
-    expect(service.view).toHaveBeenCalledWith({ requester: 'workbench', projectRef: 'proj_1' });
+    expect(service.view).toHaveBeenCalledWith({ requester: 'workbench', organizationRef: 'org_1' });
 
-    await ipc.get({ requester: 'agents-window', payload: { projectRef: 'ignored' } });
-    expect(service.view).toHaveBeenLastCalledWith({ requester: 'agents-window', projectRef: null });
+    await ipc.get({ requester: 'agents-window', payload: { organizationRef: 'ignored' } });
+    expect(service.view).toHaveBeenLastCalledWith({
+      requester: 'agents-window',
+      organizationRef: null,
+    });
   });
 
-  it('rejects malformed hosted project refs instead of falling back to navigation', async () => {
+  it('rejects malformed hosted organization refs instead of falling back to navigation', async () => {
     const service = actions();
     const ipc = createAgentConnectionsIpc(service);
     for (const payload of [
-      'proj_1',
-      { projectRef: 7 },
-      { projectRef: '' },
-      { projectRef: 'x'.repeat(201) },
+      'org_1',
+      { organizationRef: 7 },
+      { organizationRef: '' },
+      { organizationRef: 'x'.repeat(201) },
     ]) {
       await expect(ipc.get({ requester: 'workbench', payload })).resolves.toEqual({
         ok: false,
-        error: 'Could not read the requested project.',
+        error: 'Could not read the requested organization.',
       });
     }
     expect(service.view).not.toHaveBeenCalled();
@@ -61,7 +63,7 @@ describe('agent connections IPC', () => {
         requester: 'workbench',
         payload: {
           agents: ['claude-code', ' claude-code '],
-          projectRef: 'proj_1',
+          organizationRef: ' org_1 ',
           profiles: { 'deepseek-harness': ' work ' },
           editions: { workbuddy: ' global ' },
         },
@@ -69,13 +71,13 @@ describe('agent connections IPC', () => {
     ).resolves.toEqual({ ok: true, view: view() });
     expect(service.connect).toHaveBeenCalledWith({
       agents: ['claude-code'],
-      projectRef: 'proj_1',
+      organizationRef: 'org_1',
       profiles: { 'deepseek-harness': 'work' },
       editions: { workbuddy: 'global' },
     });
 
     await ipc.disconnect({ requester: 'agents-window', payload: { agents: ['codex'] } });
-    expect(service.disconnect).toHaveBeenCalledWith({ agents: ['codex'], projectRef: null });
+    expect(service.disconnect).toHaveBeenCalledWith({ agents: ['codex'], organizationRef: null });
   });
 
   it('rejects invalid selections and returns action failures', async () => {
@@ -83,15 +85,18 @@ describe('agent connections IPC', () => {
     const ipc = createAgentConnectionsIpc(service);
 
     await expect(
-      ipc.connect({ requester: 'workbench', payload: { agents: [], projectRef: 'proj_1' } }),
+      ipc.connect({
+        requester: 'workbench',
+        payload: { agents: [], organizationRef: 'org_1' },
+      }),
     ).resolves.toEqual({ ok: false, error: 'Select one or more agents first.' });
     await expect(
       ipc.connect({ requester: 'workbench', payload: { agents: ['codex'] } }),
-    ).resolves.toEqual({ ok: false, error: 'Open a project to connect an agent.' });
+    ).resolves.toEqual({ ok: false, error: 'Choose an organization to connect an agent.' });
     await expect(
       ipc.connect({
         requester: 'workbench',
-        payload: { agents: ['codex'], projectRef: 'proj_1', editions: { codex: 3 } },
+        payload: { agents: ['codex'], organizationRef: 'org_1', editions: { codex: 3 } },
       }),
     ).resolves.toEqual({ ok: false, error: 'Select one or more agents first.' });
     expect(service.connect).not.toHaveBeenCalled();

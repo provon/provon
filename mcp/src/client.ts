@@ -131,8 +131,8 @@ export interface TraceStatsRow {
   };
 }
 
-/** One check rule from `GET /v1/projects/:projectId/rules` (`guide.rules`). */
-export interface CheckRuleRow {
+/** One guide from `GET /v1/projects/:projectId/rules` (`guide.rules`). */
+export interface GuideRow {
   id: string;
   key: string;
   name: string;
@@ -141,9 +141,9 @@ export interface CheckRuleRow {
   configuration: Record<string, unknown>;
 }
 
-/** The agent-facing check context returned by `GET /v1/projects/:projectId/checks/context`. */
-export interface CheckContextRow {
-  rules: CheckRuleRow[];
+/** The agent-facing guides context returned by `GET /v1/projects/:projectId/guides/context`. */
+export interface GuidesContextRow {
+  guides: GuideRow[];
   context: string | null;
   skill: string | null;
 }
@@ -384,8 +384,7 @@ export interface ProvonClient {
   listObservedUsers(input: ListObservedUsersInput): Promise<ObservedUserPage>;
   getObservedUser(userId: string): Promise<ObservedUserSummaryRow | null>;
   getGuardrailStats(input: GuardrailStatsInput): Promise<GuardrailStatsRow>;
-  listCheckRules(): Promise<CheckRuleRow[]>;
-  getCheckContext(): Promise<CheckContextRow>;
+  getGuidesContext(): Promise<GuidesContextRow>;
   getGuardrails(): Promise<GuardrailProfileRow>;
   getProject(): Promise<ProjectSummaryRow>;
 }
@@ -686,15 +685,8 @@ export function createProvonClient(
       });
     },
 
-    async listCheckRules() {
-      const document = await requestProjectBody<{
-        guide?: { rules?: CheckRuleRow[] };
-      }>('/rules');
-      return document.guide?.rules ?? [];
-    },
-
-    async getCheckContext() {
-      return requestProjectBody<CheckContextRow>('/checks/context');
+    async getGuidesContext() {
+      return requestProjectBody<GuidesContextRow>('/guides/context');
     },
 
     async getGuardrails() {

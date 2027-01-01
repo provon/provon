@@ -26,8 +26,8 @@ import type { GatewaySettingsStore } from '@provon/gateway/settings/store';
 import { normalizeGatewaySettingsDocument, type GatewaySettingsDocument } from './document.js';
 import type { SessionUser } from '@provon/tenancy/session-user';
 import {
+  assertOrganizationPermission,
   assertProjectOrganizationId,
-  assertProjectPermission,
 } from '../../auth/session-authorization.js';
 
 export interface GatewaySettingsServiceOptions {
@@ -38,6 +38,11 @@ export interface GatewaySettingsServiceOptions {
   providerRegistry?: GatewayProviderManifestRegistry;
 }
 
+/**
+ * Gateway settings are organization configuration: one settings document
+ * (providers, routing policies, observability) applies to every project in the
+ * organization.
+ */
 export class GatewaySettingsService {
   private readonly store: GatewaySettingsStore<GatewaySettingsDocument>;
   private readonly credentialSecretKey: string;
@@ -53,22 +58,28 @@ export class GatewaySettingsService {
     this.providerRegistry = options.providerRegistry ?? defaultGatewayProviderManifestRegistry;
   }
 
-  async getForUser(user: SessionUser, projectId: string) {
-    assertProjectPermission(user, projectId, 'project:read');
-    const record = await this.store.get({ projectId });
-    return record ? this.withConfiguredProviders(record, user, projectId) : null;
+  async getForUser(user: SessionUser, organizationId: string) {
+    assertOrganizationPermission(user, organizationId, 'organization:read');
+    const record = await this.store.get({ organizationId });
+    return record ? this.withConfiguredProviders(record, organizationId) : null;
   }
 
-  /** Project-scoped read for API-key callers; the route owns authorization. */
-  getSettingsForProject(
-    projectId: string,
+  /** Project-qualified read for routes that already carry a project id. */
+  getForProjectUser(user: SessionUser, projectId: string) {
+    const organizationId = assertProjectOrganizationId(user, projectId);
+    return this.getForUser(user, organizationId);
+  }
+
+  /** Organization-scoped read for API-key callers; the route owns authorization. */
+  getSettingsForOrganization(
+    organizationId: string,
   ): Promise<GatewaySettingsRecord<GatewaySettingsDocument> | null> {
-    return this.store.get({ projectId });
+    return this.store.get({ organizationId });
   }
 
   async updateForUser(
     user: SessionUser,
-    projectId: string,
+    organizationId: string,
     input: {
       enabled: boolean;
       config: unknown;
@@ -76,13 +87,13 @@ export class GatewaySettingsService {
       removeProviders?: string[];
     },
   ) {
-    assertProjectPermission(user, projectId, 'project:update');
+    assertOrganizationPermission(user, organizationId, 'organization:update');
     const config = normalizeGatewaySettingsDocument(input.config, this.providerRegistry);
     await this.assertAllowedProviderBaseUrls(config);
 
     const secret =
       typeof input.secret === 'string' && input.secret.trim() ? input.secret.trim() : null;
-    const nextSecret = await this.secretPatch(projectId, {
+    const nextSecret = await this.secretPatch(organizationId, {
       secret,
       removeProviders: input.removeProviders ?? [],
     });
@@ -92,32 +103,32 @@ export class GatewaySettingsService {
         : nextSecret
           ? await encryptGatewaySettingsSecret({
               authSecret: this.credentialSecretKey,
-              projectId,
+              organizationId,
               secret: nextSecret,
             })
           : null;
 
     const record = await this.store.upsert({
-      projectId,
+      organizationId,
       enabled: input.enabled,
       config,
       encryptedSecret,
     });
-    return this.withConfiguredProviders(record, user, projectId);
+    return this.withConfiguredProviders(record, organizationId);
   }
 
-  deleteForUser(user: SessionUser, projectId: string) {
-    assertProjectPermission(user, projectId, 'project:update');
-    return this.store.delete({ projectId });
+  deleteForUser(user: SessionUser, organizationId: string) {
+    assertOrganizationPermission(user, organizationId, 'organization:update');
+    return this.store.delete({ organizationId });
   }
 
   private async secretPatch(
-    projectId: string,
+    organizationId: string,
     input: { secret: string | null; removeProviders: readonly string[] },
   ): Promise<string | null | undefined> {
     if (!input.secret && input.removeProviders.length === 0) return undefined;
 
-    const existing = await this.getExistingSecret(projectId);
+    const existing = await this.getExistingSecret(organizationId);
     const withoutRemoved = removeGatewaySecrets(existing, input.removeProviders);
     const next = input.secret
       ? mergeGatewaySecrets(withoutRemoved, parseGatewaySecretText(input.secret))
@@ -126,32 +137,28 @@ export class GatewaySettingsService {
     return Object.keys(next.providers).length > 0 ? serializeGatewaySecret(next) : null;
   }
 
-  private async getExistingSecret(projectId: string) {
-    const existingEncrypted = await this.store.getEncryptedSecret({ projectId });
+  private async getExistingSecret(organizationId: string) {
+    const existingEncrypted = await this.store.getEncryptedSecret({ organizationId });
     if (!existingEncrypted) return { providers: {} };
     return parseGatewaySecretText(
       await decryptGatewaySettingsSecret({
         authSecret: this.credentialSecretKey,
-        projectId,
+        organizationId,
         encryptedSecret: existingEncrypted,
       }),
     );
   }
 
-  private async withConfiguredProviders(
-    record: GatewaySettingsRecord,
-    user: SessionUser,
-    projectId: string,
-  ) {
-    const providerKeyProviders = await this.configuredProvidersFromProviderKeys(user, projectId);
+  private async withConfiguredProviders(record: GatewaySettingsRecord, organizationId: string) {
+    const providerKeyProviders = await this.configuredProvidersFromProviderKeys(organizationId);
     if (providerKeyProviders) return { ...record, configuredProviders: providerKeyProviders };
 
-    const encryptedSecret = await this.store.getEncryptedSecret({ projectId: record.projectId });
+    const encryptedSecret = await this.store.getEncryptedSecret({ organizationId });
     if (!encryptedSecret) return { ...record, configuredProviders: [] };
 
     const secretText = await decryptGatewaySettingsSecret({
       authSecret: this.credentialSecretKey,
-      projectId: record.projectId,
+      organizationId,
       encryptedSecret,
     });
     const secret = parseGatewaySecretText(secretText);
@@ -162,14 +169,11 @@ export class GatewaySettingsService {
   }
 
   private async configuredProvidersFromProviderKeys(
-    user: SessionUser,
-    projectId: string,
+    organizationId: string,
   ): Promise<string[] | null> {
     if (!this.providerKeyManager) return null;
-    const organizationId = assertProjectOrganizationId(user, projectId);
     const keys = await this.providerKeyManager.list({
       organizationId,
-      projectId,
       includeDisabled: false,
     });
     return keys

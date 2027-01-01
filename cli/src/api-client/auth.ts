@@ -4,6 +4,7 @@ import {
   PROVON_REFRESH_TOKEN_PREFIX,
 } from '@provon/auth/oauth/grant-store';
 import { USER_ACCESS_TOKEN_PATH } from '@provon/auth/paths';
+import { taskTraceConfigFromEnv } from '@provon/observability/trace/task-telemetry';
 import { optionalString } from '../parsing.js';
 import { CliApiError, CliConfigError, errorMessage } from '../cli-errors.js';
 import {
@@ -17,16 +18,13 @@ import {
 } from '../auth-store.js';
 import type { CliApiClientOptions } from './base-client.js';
 
-interface TaskTraceTarget {
+interface HookConnection {
   apiUrl?: string;
-  apiKey?: string;
-  projectId?: string;
+  apiKey: string;
 }
 
-/** Reads project credentials the task runner or hooks put in the process env. */
-function taskTraceTarget(env: Record<string, string | undefined>): TaskTraceTarget | null {
-  const raw =
-    optionalString(env['PROVON_TASK_TRACE_CONFIG']) ?? optionalString(env['PROVON_TRACE_CONFIG']);
+function hookConnection(env: Record<string, string | undefined>): HookConnection | null {
+  const raw = optionalString(env['PROVON_TRACE_CONFIG']);
   if (!raw) return null;
   try {
     const parsed = JSON.parse(raw) as unknown;
@@ -36,12 +34,10 @@ function taskTraceTarget(env: Record<string, string | undefined>): TaskTraceTarg
       const record = element as Record<string, unknown>;
       const apiUrl = optionalString(record['api_url'] ?? record['apiUrl']);
       const apiKey = optionalString(record['api_key'] ?? record['apiKey']);
-      const projectId = optionalString(record['project_id'] ?? record['projectId']);
-      if (apiKey && projectId) {
+      if (apiKey) {
         return {
           ...(apiUrl ? { apiUrl } : {}),
           apiKey,
-          projectId,
         };
       }
     }
@@ -54,6 +50,7 @@ function taskTraceTarget(env: Record<string, string | undefined>): TaskTraceTarg
 export async function resolveApiClientOptions(input: {
   apiKey?: string;
   projectId?: string;
+  organizationId?: string;
   profile?: string;
   env: Record<string, string | undefined>;
   fetchImpl: typeof fetch;
@@ -64,14 +61,19 @@ export async function resolveApiClientOptions(input: {
     env: input.env,
     profile: input.profile,
   });
-  const taskTarget = taskTraceTarget(input.env);
+  const task = taskTraceConfigFromEnv(input.env);
+  const hook = task ? null : hookConnection(input.env);
   const apiUrl =
-    optionalString(input.env['PROVON_API_URL']) ?? auth.profile?.apiUrl ?? taskTarget?.apiUrl;
+    optionalString(task?.api_url) ??
+    optionalString(input.env['PROVON_API_URL']) ??
+    hook?.apiUrl ??
+    auth.profile?.apiUrl;
   const resolvedApiUrl = stripTrailingSlash(apiUrl ?? DEFAULT_API_URL);
   const apiKeyOverride =
+    optionalString(task?.api_key) ??
     optionalString(input.apiKey) ??
     optionalString(input.env['PROVON_API_KEY']) ??
-    taskTarget?.apiKey;
+    hook?.apiKey;
   let credential: AuthCredential | undefined = apiKeyOverride
     ? { type: 'project_api_key', apiKey: apiKeyOverride }
     : auth.profile?.credential;
@@ -92,10 +94,14 @@ export async function resolveApiClientOptions(input: {
     });
   }
   const projectId =
+    task?.project_id ??
     optionalString(input.projectId) ??
     optionalString(input.env['PROVON_PROJECT_ID']) ??
-    auth.profile?.projectId ??
-    taskTarget?.projectId;
+    (hook ? undefined : auth.profile?.projectId);
+  const organizationId =
+    optionalString(input.organizationId) ??
+    optionalString(input.env['PROVON_ORG_ID']) ??
+    auth.profile?.organizationId;
   if (!credential) {
     throw new CliConfigError(
       'auth.missing_credential',
@@ -111,6 +117,7 @@ export async function resolveApiClientOptions(input: {
     accessToken: credential.type === 'project_api_key' ? credential.apiKey : credential.accessToken,
     credentialType: credential.type,
     ...(projectId ? { projectId } : {}),
+    ...(organizationId ? { organizationId } : {}),
     fetchImpl: input.fetchImpl,
   };
 }

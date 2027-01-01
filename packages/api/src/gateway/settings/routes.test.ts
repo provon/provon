@@ -8,6 +8,7 @@ import type { RulesDocument, RulesService } from '../../rules/rules-service.js';
 import { createGatewaySettingsRoutes } from './routes.js';
 import type { GatewaySettingsService } from './service.js';
 
+const ORGANIZATION_PATH = '/v1/organizations/org_1/gateway';
 const PROJECT_PATH = '/v1/projects/project_1/gateway';
 
 function emptyRulesDocument(): RulesDocument {
@@ -60,6 +61,26 @@ function userContext(): RequestContext {
   };
 }
 
+function sessionUser(): SessionUser {
+  return {
+    id: 'user_1',
+    email: 'user@example.com',
+    canCreateOrganizations: false,
+    organizations: [
+      {
+        id: 'org_1',
+        slug: 'acme',
+        name: 'Acme',
+        kind: 'standard',
+        role: 'OWNER',
+        projects: [
+          { id: 'project_1', slug: 'project', name: 'Project', role: 'OWNER', activatedAt: null },
+        ],
+      },
+    ],
+  };
+}
+
 function apiKeyContext(capabilities: readonly string[]): RequestContext {
   return {
     organizationId: 'org_1',
@@ -76,7 +97,7 @@ function apiKeyContext(capabilities: readonly string[]): RequestContext {
 
 function record(): GatewaySettingsRecord {
   return {
-    projectId: 'project_1',
+    organizationId: 'org_1',
     enabled: true,
     config: { providers: [] },
     hasSecret: false,
@@ -100,7 +121,6 @@ function createApp(
   const service = {
     getForUser: async () => record(),
     updateForUser,
-    getSettingsForProject: async () => record(),
     ...overrides,
   } as unknown as GatewaySettingsService;
   const app = new Hono();
@@ -108,7 +128,7 @@ function createApp(
     '/',
     createGatewaySettingsRoutes(
       {
-        sessionUserResolver: { resolve: async () => ({ id: 'user_1' }) as SessionUser },
+        sessionUserResolver: { resolve: async () => sessionUser() },
         gateway: service,
         rulesService: rules.service,
       },
@@ -121,7 +141,7 @@ function createApp(
 describe('gateway settings model policies', () => {
   it('previews an unsaved denylist without persisting the profile or executing a tool', async () => {
     const { app, rulesService } = createApp();
-    const response = await app.request(`${PROJECT_PATH}/guardrails/dry-run`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails/dry-run`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -158,7 +178,7 @@ describe('gateway settings model policies', () => {
     { target: 'input', expected: 'invalid', sample: {} },
   ])('rejects invalid preview input %#', async (sample) => {
     const { app } = createApp();
-    const response = await app.request(`${PROJECT_PATH}/guardrails/dry-run`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails/dry-run`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ direction: 'input', ...sample }),
@@ -167,7 +187,7 @@ describe('gateway settings model policies', () => {
   });
   it('rejects an unknown rule at configuration write time', async () => {
     const { app, rulesService } = createApp();
-    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -181,7 +201,7 @@ describe('gateway settings model policies', () => {
   it('rejects a retired policy field on the settings write with a 400', async () => {
     const { app, updateForUser } = createApp();
 
-    const response = await app.request(`${PROJECT_PATH}/settings`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/settings`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -213,7 +233,7 @@ describe('gateway settings model policies', () => {
   it('rejects a fallback that names a model on the policy write with a 400', async () => {
     const { app, updateForUser } = createApp();
 
-    const response = await app.request(`${PROJECT_PATH}/model-policies`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/model-policies`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -242,7 +262,7 @@ describe('gateway settings model policies', () => {
   it('rejects an unsupported guardrail action on dry-run with a 400', async () => {
     const { app, updateForUser } = createApp();
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails/dry-run`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails/dry-run`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -274,7 +294,7 @@ describe('gateway settings model policies', () => {
   it('writes a normalized policy block through to the service', async () => {
     const { app, updateForUser } = createApp();
 
-    const response = await app.request(`${PROJECT_PATH}/model-policies`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/model-policies`, {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -291,7 +311,7 @@ describe('gateway settings model policies', () => {
     expect(response.status).toBe(200);
     expect(updateForUser).toHaveBeenCalledWith(
       expect.anything(),
-      'project_1',
+      'org_1',
       expect.objectContaining({
         config: expect.objectContaining({
           modelPolicies: [
@@ -330,7 +350,7 @@ describe('gateway guardrail profile', () => {
     });
     const { app } = createApp({}, userContext(), rules);
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails`);
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`);
     expect(response.status).toBe(200);
     expect(await response.json()).toEqual({
       schema: 'provon.guardrails/v1',
@@ -350,19 +370,19 @@ describe('gateway guardrail profile', () => {
         },
       ],
     });
-    expect(rules.getDocument).toHaveBeenCalledWith('project_1');
+    expect(rules.getDocument).toHaveBeenCalledWith('org_1');
   });
 
   it('replaces the whole profile through RulesService', async () => {
     const rules = rulesServiceStub();
     const { app } = createApp({}, userContext(), rules);
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
         schema: 'provon.guardrails/v1',
-        // Legacy project-wide mode is ignored.
+        // Legacy mode is ignored.
         mode: 'audit',
         rules: [
           {
@@ -376,7 +396,7 @@ describe('gateway guardrail profile', () => {
     });
 
     expect(response.status).toBe(200);
-    expect(rules.replaceEnforceProfile).toHaveBeenCalledWith('project_1', {
+    expect(rules.replaceEnforceProfile).toHaveBeenCalledWith('org_1', {
       settings: {},
       rules: [
         {
@@ -392,7 +412,7 @@ describe('gateway guardrail profile', () => {
     const rules = rulesServiceStub();
     const { app } = createApp({}, userContext(), rules);
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -431,7 +451,7 @@ describe('gateway guardrail profile', () => {
     });
     const { app } = createApp({}, userContext(), rules);
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails`);
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`);
     expect(response.status).toBe(200);
     expect(await response.json()).toMatchObject({
       evidenceCapture: {
@@ -445,7 +465,7 @@ describe('gateway guardrail profile', () => {
     const rules = rulesServiceStub();
     const { app } = createApp({}, userContext(), rules);
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ mode: 'audit' }),
@@ -465,7 +485,7 @@ describe('gateway guardrail profile', () => {
     const rules = rulesServiceStub();
     const { app } = createApp({}, userContext(), rules);
 
-    const response = await app.request(`${PROJECT_PATH}/guardrails`, {
+    const response = await app.request(`${ORGANIZATION_PATH}/guardrails`, {
       method: 'PUT',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({
@@ -563,7 +583,7 @@ describe('gateway guardrail profile', () => {
 
     expect(response.status).toBe(200);
     expect(rules.replaceEnforceProfile).toHaveBeenCalledWith(
-      'project_1',
+      'org_1',
       expect.objectContaining({ settings: {} }),
     );
   });

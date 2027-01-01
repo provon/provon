@@ -18,9 +18,8 @@ import { isManagedModelReference } from './managed-project.js';
 function scopeToCaller(
   project: ManagedProviderProject,
   organizationId: string,
-  projectId: string,
 ): GatewayProjectRuntimeSnapshot {
-  return { ...project.snapshot, organizationId, projectId };
+  return { ...project.snapshot, organizationId };
 }
 
 /**
@@ -39,11 +38,7 @@ export function createManagedProviderRoutingResolver(
     return (
       snapshotRouting({
         ...input,
-        runtimeSnapshot: scopeToCaller(
-          project,
-          input.requestContext.organizationId,
-          input.requestContext.projectId,
-        ),
+        runtimeSnapshot: scopeToCaller(project, input.requestContext.organizationId),
       }) ?? []
     );
   };
@@ -69,11 +64,7 @@ export function createManagedProviderUpstreamResolver(
     if (!project.snapshot.enabled) return [];
     return snapshotUpstream({
       ...input,
-      runtimeSnapshot: scopeToCaller(
-        project,
-        input.requestContext.organizationId,
-        input.requestContext.projectId,
-      ),
+      runtimeSnapshot: scopeToCaller(project, input.requestContext.organizationId),
     });
   };
 }

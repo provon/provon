@@ -82,9 +82,6 @@ export function validateRule(rule: Rule, capabilities: readonly RuleCapability[]
   const errors: string[] = [];
   const warnings: string[] = [];
 
-  if (rule.actions.length === 0) {
-    errors.push('rule requires at least one action');
-  }
   if (rule.evaluators.length === 0) {
     warnings.push('rule has no evaluators and will only match by selector');
   }
@@ -96,6 +93,15 @@ export function validateRule(rule: Rule, capabilities: readonly RuleCapability[]
     errors.push(
       `no capability binding supports the rule${reasons.length ? `: ${reasons.join('; ')}` : ''}`,
     );
+  }
+  if (
+    rule.actions.length === 0 &&
+    !(
+      compatible.length > 0 &&
+      compatible.every((resolution) => resolution.capability.actions.length === 0)
+    )
+  ) {
+    errors.push('rule requires at least one action');
   }
 
   for (const action of rule.actions) {

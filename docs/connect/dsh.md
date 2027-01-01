@@ -1,6 +1,6 @@
 ---
 description: Install and configure the @provon/dsh cordis plugin for DeepSeek Harness — in-process tool guard decisions, one trace per turn, modes, memory, and troubleshooting.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # DeepSeek Harness plugin
@@ -36,20 +36,20 @@ Only the bundle can deny with full conversation context and record complete turn
 
 ## Prerequisites
 
-- Project key with `telemetry:ingest`, `guard:invoke`, and `memory:read` (default key includes them; `/provon remember` also needs `memory:write`).
+- Organization or project-scoped API key with `telemetry:ingest`, `guard:invoke`, `memory:read`, and `guides:read` (the default key includes them; `/provon remember` also needs `memory:write`).
 - DeepSeek Harness `0.3.x` or `0.4.x`; the bundle declares `engines.dsh` (`>=0.3.0 <0.4.0 || >=0.4.0-rc.2 <0.5.0`) and is rejected by incompatible hosts.
 - Install into the profile you actually run (`web`, `desktop`, `headless`, …).
-- Project discovery uses `GET /v1/projects` and needs `workspace:read`. A key without it still guards and traces; set `projectId` for trace links or use a default key.
+- The API key determines the organization. A dispatched task supplies its project through the run's process environment. Interactive sessions use organization Guard and Guides rules.
 
 ## Install
 
 ```bash
 provon plugin install dsh
-# Multiple profiles? choose explicitly and pass the key:
-provon plugin install dsh --dsh-profile web --api-key <project-key>
+# Multiple profiles? choose explicitly and connect to the organization:
+provon plugin install dsh --dsh-profile web --api-key <org-key> --org <org-id>
 ```
 
-Install flags: `--dsh-profile <name>`, `--api-key <key>`, `--api-origin <url>`, `--mode <protect|observe>` (default `protect`), `--fail-mode <open|closed>`, `--memory-mode <off|inject>` (default `inject`). The resolved project (`--project`, `PROVON_PROJECT_ID`, or the active profile) is written as `projectId` so trace links and the desktop connection binding do not depend on discovery. Restart dsh, verify with `/provon`, and inspect state with `provon plugin status dsh`, which reports detection plus per-profile bundle, key, project, and config paths.
+Install flags: `--dsh-profile <name>`, `--api-key <key>`, `--api-origin <url>`, `--mode <protect|observe>` (default `protect`), `--fail-mode <open|closed>` (default `open`), `--memory-mode <off|inject>` (default `inject`). For desktop and runner connection management, `--org`, `PROVON_ORG_ID`, or the active profile supplies the organization label. Restart dsh and verify with `/provon` or `provon plugin status dsh`.
 
 Manual / checkout installs:
 
@@ -66,24 +66,23 @@ The dump should contain a `# == @provon/dsh` section with a `provon` row. Restar
 
 Open **Settings → Plugins → Provon**; the form is generated from the plugin Config schema. Changes apply on plugin reload when live patch reload is enabled, otherwise restart dsh. A key from `apiKeyEnv` is never written to the patch.
 
-| Setting           | Default                  | Purpose                                                                                                                                                                    |
-| ----------------- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `apiOrigin`       | `https://api.provon.dev` | Provon API and Workbench origin.                                                                                                                                           |
-| `otelOrigin`      | derived from `apiOrigin` | OTLP/HTTP origin; set when API and OTLP hosts differ.                                                                                                                      |
-| `apiKey`          | empty                    | Project key; prefer `apiKeyEnv` to keep it out of the patch.                                                                                                               |
-| `apiKeyEnv`       | `PROVON_API_KEY`         | Env var read when `apiKey` is empty.                                                                                                                                       |
-| `projectId`       | discovered               | Override when discovery is unavailable.                                                                                                                                    |
-| `mode`            | `protect`                | `protect` enforces deny; `observe` records without blocking.                                                                                                               |
-| `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                                                                                                                        |
-| `traceEnabled`    | `true`                   | Project dsh session events into traces.                                                                                                                                    |
-| `traceContent`    | `full`                   | `full` includes message text and tool I/O; `summary` omits it.                                                                                                             |
-| `guardFailMode`   | `open`                   | API unreachable in `protect` mode: `open` allows, `closed` denies.                                                                                                         |
-| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.                                                                                                            |
-| `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                                                                                                                            |
-| `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                                                                                                                                     |
-| `memoryMode`      | `inject`                 | `off` · `inject`. `inject` fetches the shared project memory context on the first `agent/pre-step` and injects it into the system prompt; `off` disables memory injection. |
+| Setting           | Default                  | Purpose                                                                                                                                                                                                      |
+| ----------------- | ------------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `apiOrigin`       | `https://api.provon.dev` | Provon API and Workbench origin.                                                                                                                                                                             |
+| `otelOrigin`      | derived from `apiOrigin` | OTLP/HTTP origin; set when API and OTLP hosts differ.                                                                                                                                                        |
+| `apiKey`          | empty                    | Organization or project-scoped key; prefer `apiKeyEnv` to keep it out of the patch.                                                                                                                          |
+| `apiKeyEnv`       | `PROVON_API_KEY`         | Env var read when `apiKey` is empty.                                                                                                                                                                         |
+| `mode`            | `protect`                | `protect` enforces deny; `observe` records without blocking.                                                                                                                                                 |
+| `guardEnabled`    | `true`                   | Evaluate `tools/pre-execute` calls.                                                                                                                                                                          |
+| `traceEnabled`    | `true`                   | Project dsh session events into traces (only when the session has a project).                                                                                                                                |
+| `traceContent`    | `full`                   | `full` includes message text and tool I/O; `summary` omits it.                                                                                                                                               |
+| `guardFailMode`   | `open`                   | API unreachable in `protect` mode: `open` allows, `closed` denies.                                                                                                                                           |
+| `guardTimeoutMs`  | `8000`                   | Decision budget for protect and background observe evaluations.                                                                                                                                              |
+| `flushIntervalMs` | `2000`                   | Batch and spool-drain interval.                                                                                                                                                                              |
+| `spoolDir`        | `$DSH_HOME/provon/spool` | Local queue for undeliverable batches.                                                                                                                                                                       |
+| `memoryMode`      | `inject`                 | `off` · `inject`. `inject` fetches memory context for the project (organization-visible plus project-visible) on the first `agent/pre-step` when the session has a project; `off` disables memory injection. |
 
-Memory comes from the shared project library. On the first `agent/pre-step` the plugin fetches `GET /memories/context` once and freezes the bounded block for the session. Use `/provon remember <statement>` to add a memory to the shared library, `/provon memories` to list numbered active memories, and `/provon forget <n>` to delete one for everyone. Adding and deleting require a project key with `memory:write`. See [Memory injection](../memory/injection.md).
+Memory comes from the shared organization library (organization-visible plus the project's own memories). A task session with a project fetches `GET /memories/context` once and freezes the bounded block; interactive sessions have no project and skip memory context. Organization guides are fetched from `GET /v1/guides/context` once per session and frozen independently of project. In a task session use `/provon remember <statement>` to add a memory, `/provon memories` to list numbered active memories, and `/provon forget <n>` to delete one for everyone. Adding and deleting require a key with `memory:write`. See [Memory injection](../memory/injection.md).
 
 ## Modes and decision budget
 
@@ -92,13 +91,13 @@ Memory comes from the shared project library. On the first `agent/pre-step` the 
 | `observe` | Evaluates in background, never blocks; denies recorded as `would_block`.                     | On    |
 | `protect` | Waits for one decision; `deny` blocks, `ask` opens the host confirmation flow, `allow` runs. | On    |
 
-`protect` denies on the project [guardrail policy](../guardrails/index.md) `deny` and asks on `ask` (for example action authorization that cannot confirm the user requested this exact call). Rules must be **Enforce**; in **Audit** the API returns `allow` with `would_block`. `401`/`403` always deny in `protect`; network failures follow `guardFailMode`.
+`protect` denies on the organization [guardrail policy](../guardrails/index.md) `deny` and asks on `ask` (for example action authorization that cannot confirm the user requested this exact call). Rules must be **Enforce**; in **Audit** the API returns `allow` with `would_block`. `401`/`403` always deny in `protect`; network failures follow `guardFailMode`. Interactive sessions (no project) still evaluate organization rules, but model-backed reviews, trace upload, and project-attributed evidence are skipped; sessions dispatched as tasks carry the task's project.
 
 The budget covers background observe too. Checker-model rules (semantic policy, action authorization) need more than 3s; the decision route allows a 7s review. Keep `guardTimeoutMs` at or above the review time (at least `6000` for semantic rules) or the review aborts and is reported as a guard error.
 
 ## What gets recorded
 
-The conversation id is the dsh session id, so turns group together. Subagent sessions reuse the parent conversation id and carry their own `gen_ai.agent.id` / `gen_ai.agent.name`. Trace ids derive from session + turn, so reprocessing a turn creates no new trace; a tool call with no result is closed as `tool_result_missing` at turn end.
+Traces upload only for sessions with a project (task-dispatched sessions); interactive organization sessions have no project to attribute spans to. The conversation id is the dsh session id, so turns group together. Subagent sessions reuse the parent conversation id and carry their own `gen_ai.agent.id` / `gen_ai.agent.name`. Trace ids derive from session + turn, so reprocessing a turn creates no new trace; a tool call with no result is closed as `tool_result_missing` at turn end.
 
 | Span                    | Built from                                | Evidence                                              |
 | ----------------------- | ----------------------------------------- | ----------------------------------------------------- |
@@ -122,10 +121,13 @@ With the dsh command registry, `/provon` reports state, mode, and latest decisio
 ```text
 Provon · observing
 Endpoint: https://api.provon.dev
-Project: Demo (proj_…)
+Organization: Acme AI · interactive session (no project)
 Trace: on (full) · Guard: on (fail open)
 Last: deny bash · provon.guard.secret-leak (12s ago)
 ```
+
+A task-dispatched session shows its project instead; an interactive organization session reports
+the organization and notes it has no project.
 
 - `/provon` or `/provon status` — connection and protection status.
 
@@ -135,7 +137,8 @@ The command is optional; headless/custom profiles without the command service st
 
 <Steps>
   <Step title="Check connection">
-    Set the key, run `/provon` in dsh; it should report `observing` or `protecting` and the project name.
+    Set the key and organization, run `/provon` in dsh; it should report `observing` or
+    `protecting` plus the organization (or the task project in a dispatched session).
   </Step>
   <Step title="Run a turn">
     Within one flush interval a trace appears with a root span, a `chat` span, and `execute_tool` spans. The root shows `completion_contract=either` and the human prompt as goal.
@@ -168,25 +171,25 @@ Then install the bundle above and restart dsh.
 
 ## Troubleshooting
 
-| Symptom                      | Cause                                                         | Fix                                                                                                      |
-| ---------------------------- | ------------------------------------------------------------- | -------------------------------------------------------------------------------------------------------- |
-| Plugin absent from Settings  | Not in this profile or no restart                             | Check `dsh --profile <name> --dump-config` for `# == @provon/dsh`; reinstall and restart.                |
-| `/provon` says not connected | No `apiKey` and empty `apiKeyEnv`                             | Set the secret or export the env var before starting dsh.                                                |
-| `workspace:read` warning     | Key lacks project discovery                                   | Guard/trace still work; set `projectId` or use a default key.                                            |
-| No trace appears             | `traceEnabled` off, no `telemetry:ingest`, or turn still open | Check `/provon`; traces write at turn end; inspect `spoolDir`.                                           |
-| No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule          | Use a default key; inspect the governed `execute_tool` span.                                             |
-| Trace missing in Workbench   | Discovery failed or wrong project                             | Set `projectId`; confirm the project key matches the project you open.                                   |
-| Traces stay in spool         | Split API/OTLP domains or revoked key                         | Set `otelOrigin`; check `/provon` invalid-key state.                                                     |
-| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                | Review **Settings → Rules → Enforce**; use `observe`/`open` while checking.                              |
-| Duplicate decisions/spans    | Retired generated hooks remain                                | Delete the legacy `provon-*-plugin.mjs` files and patch rows described in Migrate; keep only the bundle. |
-| Guard adds latency           | Round-trip exceeds budget                                     | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`.      |
+| Symptom                      | Cause                                                                                           | Fix                                                                                                         |
+| ---------------------------- | ----------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------- |
+| Plugin absent from Settings  | Not in this profile or no restart                                                               | Check `dsh --profile <name> --dump-config` for `# == @provon/dsh`; reinstall and restart.                   |
+| `/provon` says not connected | No `apiKey` and empty `apiKeyEnv`                                                               | Set the secret or export the env var before starting dsh.                                                   |
+| No trace appears             | Interactive session (no project), `traceEnabled` off, no `telemetry:ingest`, or turn still open | Run as a dispatched task for project traces; check `/provon`; traces write at turn end; inspect `spoolDir`. |
+| No guard decision            | `guardEnabled` off, no `guard:invoke`, or Audit rule                                            | Use a default key; inspect the governed `execute_tool` span.                                                |
+| Model review skipped         | Interactive session with no project                                                             | Model-backed rules need a project-attributed session (task dispatch).                                       |
+| Trace missing in Workbench   | Task project or API key cannot be resolved                                                      | Check `/provon` in the dispatched run and verify the runner can access the task's project.                  |
+| Traces stay in spool         | Split API/OTLP domains or revoked key                                                           | Set `otelOrigin`; check `/provon` invalid-key state.                                                        |
+| Every tool denied            | Broad enforced rule or `guardFailMode: closed`                                                  | Review **Organization Settings → Rules → Enforce**; use `observe`/`open` while checking.                    |
+| Duplicate decisions/spans    | Retired generated hooks remain                                                                  | Delete the legacy `provon-*-plugin.mjs` files and patch rows described in Migrate; keep only the bundle.    |
+| Guard adds latency           | Round-trip exceeds budget                                                                       | Move Provon closer; keep `guardTimeoutMs` within network budget (≥6000 semantic); or use `observe`.         |
 
-Rotate a leaked key in **Settings → API keys**, then update the plugin secret or env var. The plugin never logs the key.
+Rotate a leaked key in **Organization Settings → API keys**, then update the plugin secret or env var. The plugin never logs the key.
 
 ## Next
 
 <CardGrid columns="3">
-  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject the shared project memory context into dsh sessions."/>
+  <Card title="Memory injection" icon="database" href="../memory/injection.md" desc="Inject organization and project memory context into task sessions."/>
   <Card title="SDK overview" icon="plug" href="./sdks.md" desc="Typed TypeScript, Python, and Go clients for guard decisions."/>
   <Card title="Agent hooks" icon="terminal" href="./agent-hooks.md" desc="Hooks for Claude Code, Codex, Cursor, and more."/>
 </CardGrid>

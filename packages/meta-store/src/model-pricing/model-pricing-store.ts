@@ -3,8 +3,8 @@ import { and, asc, eq, inArray } from 'drizzle-orm';
 import {
   createPricingTierId,
   createPricingTierPriceId,
-  createProjectCustomModelPriceId,
-  createProjectModelPriceOverrideId,
+  createOrgCustomModelPriceId,
+  createOrgModelPriceOverrideId,
 } from '@provon/model-pricing/model-price-ids';
 import { normalizeModelId, normalizeProviderId } from '@provon/model-pricing/matcher';
 import { usdNanosToUsd, usdToUsdNanos } from '@provon/model-pricing/usd-nanos';
@@ -14,7 +14,7 @@ import type {
   ModelPriceUpsertInput,
   ModelPricingStore,
   PricingTier,
-  ProjectModelPriceRecord,
+  OrganizationModelPriceRecord,
 } from '@provon/model-pricing/types';
 
 import {
@@ -41,11 +41,8 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
     this.now = now;
   }
 
-  async list(input: ModelPriceListInput): Promise<ProjectModelPriceRecord[]> {
-    const predicates = [
-      eq(modelPricingDefinitions.orgId, input.organizationId),
-      eq(modelPricingDefinitions.projectId, input.projectId),
-    ];
+  async list(input: ModelPriceListInput): Promise<OrganizationModelPriceRecord[]> {
+    const predicates = [eq(modelPricingDefinitions.orgId, input.organizationId)];
     if (input.providerId) {
       predicates.push(eq(modelPricingDefinitions.providerId, input.providerId));
     }
@@ -80,7 +77,6 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
     return definitions.map((definition) => ({
       id: definition.id,
       organizationId: definition.orgId,
-      projectId: definition.projectId,
       providerId: definition.providerId,
       modelId: definition.modelId,
       pricingTiers: (tiersByDefinition.get(definition.id) ?? []).map((tier) => ({
@@ -103,21 +99,17 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
     }));
   }
 
-  async upsert(input: ModelPriceUpsertInput): Promise<ProjectModelPriceRecord> {
+  async upsert(input: ModelPriceUpsertInput): Promise<OrganizationModelPriceRecord> {
     validatePricingTiers(input.pricingTiers);
     const now = this.now();
     const id =
       input.id ??
-      (input.baseModelPriceId
-        ? createProjectModelPriceOverrideId()
-        : createProjectCustomModelPriceId());
-    const existing = input.id
-      ? await this.findDefinition(input.organizationId, input.projectId, input.id)
-      : null;
+      (input.baseModelPriceId ? createOrgModelPriceOverrideId() : createOrgCustomModelPriceId());
+    const existing = input.id ? await this.findDefinition(input.organizationId, input.id) : null;
     const createdAt = existing?.createdAt ?? now;
-    const source: 'project_override' | 'project_custom' = input.baseModelPriceId
-      ? 'project_override'
-      : 'project_custom';
+    const source: 'org_override' | 'org_custom' = input.baseModelPriceId
+      ? 'org_override'
+      : 'org_custom';
     const modelId = input.modelId.trim();
     const providerId = input.providerId ? normalizeProviderId(input.providerId) || null : null;
     if (!modelId || modelId.includes('/')) {
@@ -126,7 +118,7 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
     if (providerId?.includes('/')) {
       throw new Error('Provider id must be an unqualified identifier');
     }
-    if (source === 'project_custom' && !providerId) {
+    if (source === 'org_custom' && !providerId) {
       throw new Error('Custom model pricing requires a provider id');
     }
 
@@ -146,14 +138,12 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
             .where(
               and(
                 eq(modelPricingDefinitions.orgId, input.organizationId),
-                eq(modelPricingDefinitions.projectId, input.projectId),
                 eq(modelPricingDefinitions.id, id),
               ),
             )
         : this.db.insert(modelPricingDefinitions).values({
             id,
             orgId: input.organizationId,
-            projectId: input.projectId,
             ...definitionValues,
             createdAt,
           }),
@@ -165,7 +155,6 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
     const record = (
       await this.list({
         organizationId: input.organizationId,
-        projectId: input.projectId,
         providerId,
       })
     ).find((entry) => entry.id === id);
@@ -179,7 +168,6 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
       .where(
         and(
           eq(modelPricingDefinitions.orgId, input.organizationId),
-          eq(modelPricingDefinitions.projectId, input.projectId),
           eq(modelPricingDefinitions.id, input.id),
         ),
       );
@@ -217,16 +205,12 @@ export class DrizzleModelPricingStore implements ModelPricingStore {
     return queries;
   }
 
-  private async findDefinition(organizationId: string, projectId: string, id: string) {
+  private async findDefinition(organizationId: string, id: string) {
     return this.db
       .select()
       .from(modelPricingDefinitions)
       .where(
-        and(
-          eq(modelPricingDefinitions.orgId, organizationId),
-          eq(modelPricingDefinitions.projectId, projectId),
-          eq(modelPricingDefinitions.id, id),
-        ),
+        and(eq(modelPricingDefinitions.orgId, organizationId), eq(modelPricingDefinitions.id, id)),
       )
       .limit(1)
       .then((rows) => rows[0] ?? null);

@@ -221,7 +221,6 @@ export function createManagedProviderProjection(
 
   const snapshot: GatewayProjectRuntimeSnapshot = {
     organizationId: 'operator',
-    projectId: 'managed-models',
     enabled: true,
     config: { providers: [], modelPolicies },
     observability: { traceCapture: { mode: 'off' } },

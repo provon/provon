@@ -1,46 +1,52 @@
 ---
-description: Map of the Provon API — guard decisions, OTLP telemetry ingest, trace/observation reads, Checks, Memories, Workspace and Rules routes, capabilities, and conventions.
-updated: 2026-12-19
+description: Map of the Provon API — guard decisions, OTLP telemetry ingest, trace/observation reads, Guides, Memories, Workspace and Rules routes, capabilities, and conventions.
+updated: 2026-12-31
 ---
 
 # API Reference
 
 Provon exposes three route families: **synchronous guard decisions**, **OTLP telemetry ingest**, and
-**project-scoped control/read APIs**. Start here to pick the route group, credential capability, and
-domain reference. For guard decisions use the official SDKs:
+**control/read APIs**. Configuration that applies to every project — Rules, Memories, Models, API
+keys, and connected agents — is organization-owned (`/v1/organizations/:organizationId/...`);
+project data (traces, tasks, source folders, connectors) stays project-scoped
+(`/v1/projects/:projectId/...`). Task runners register and claim at `/v1/runners...`,
+with the organization resolved from the API key, and report run lifecycle under
+`/v1/projects/:projectId/runners/:runnerId/runs...`. Start here to pick the
+route group, credential capability, and domain reference. For guard decisions use the official SDKs:
 [TypeScript](../connect/typescript-sdk.md), [Python](../connect/python-sdk.md), and
 [Go](../connect/go-sdk.md). The [Guardrail Evaluation API](./guardrail-evaluation.md) page
 documents the internal wire contract those SDKs and hooks share, not a separate integration path.
-Model/provider configuration lives in Workbench **Settings → Models** and the
+Model/provider configuration lives in Workbench **Organization Settings → Models** and the
 [Workspace API](./workspace.md).
 
 ```mermaid
 flowchart LR
   C["Agent / exporter / app"] -->|"decide before action"| G["POST /v1/guard"]
   C -->|"observe after action"| O["OTLP /v1/traces · logs · metrics"]
-  C -->|"read and manage"| R["/v1/projects/:id/*"]
-  G --> P["Project"]
+  C -->|"read and manage"| R["/v1/projects/:id/* · /v1/organizations/:id/*"]
+  G --> P["Project (when targeted)"]
   O --> P
   R --> P
-  P --> D["Rules · Checks · Memories · Dashboards"]
+  R --> ORG["Organization: Rules · Models · API keys · Memories"]
+  P --> D["Traces · Tasks · Dashboards"]
 ```
 
 ## Choose an API
 
-| Need                                                | Reference                                                               | Auth capability                |
-| --------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------ |
-| Synchronous allow/deny/ask for a pending tool call  | [SDKs](../connect/sdks.md) · [wire contract](./guardrail-evaluation.md) | `guard:invoke`                 |
-| Export traces, logs, metrics via OTLP/HTTP          | [OTLP/HTTP](./otlp.md)                                                  | `telemetry:ingest`             |
-| Search traces and inspect spans                     | [Traces](./traces.md)                                                   | `telemetry:read`               |
-| Query normalized logs and metrics                   | [Telemetry](./telemetry.md)                                             | `telemetry:read`               |
-| Build/query dashboards                              | [Dashboards](./dashboards.md)                                           | `workspace:read`               |
-| Look up normalized evidence fields                  | [Attribute reference](./tracing-attributes.md)                          | —                              |
-| Read the agent-facing check context                 | [Checks](./checks.md)                                                   | `checks:read`                  |
-| Read/revise project memories                        | [Memory](./memories.md)                                                 | `memory:read` / `memory:write` |
-| Orgs, projects, keys, model settings, unified Rules | [Workspace](./workspace.md)                                             | see page                       |
-| Resolve/override model token prices                 | [Model Pricing](./model-pricing.md)                                     | `model-pricing:read/write`     |
-| Run model-comparison Playgrounds                    | [Playground](./playground.md)                                           | `models:manage`                |
-| Service health                                      | [`GET /healthz`](#health-check)                                         | none                           |
+| Need                                                              | Reference                                                               | Auth capability                |
+| ----------------------------------------------------------------- | ----------------------------------------------------------------------- | ------------------------------ |
+| Synchronous allow/deny/ask for a pending tool call                | [SDKs](../connect/sdks.md) · [wire contract](./guardrail-evaluation.md) | `guard:invoke`                 |
+| Export traces, logs, metrics via OTLP/HTTP                        | [OTLP/HTTP](./otlp.md)                                                  | `telemetry:ingest`             |
+| Search traces and inspect spans                                   | [Traces](./traces.md)                                                   | `telemetry:read`               |
+| Query normalized logs and metrics                                 | [Telemetry](./telemetry.md)                                             | `telemetry:read`               |
+| Build/query dashboards                                            | [Dashboards](./dashboards.md)                                           | `workspace:read`               |
+| Look up normalized evidence fields                                | [Attribute reference](./tracing-attributes.md)                          | —                              |
+| Read the agent-facing guides context                              | [Guides](./guides.md)                                                   | `guides:read`                  |
+| Read/revise organization memories                                 | [Memory](./memories.md)                                                 | `memory:read` / `memory:write` |
+| Orgs, projects, keys, model settings, unified Rules, task runners | [Workspace](./workspace.md)                                             | see page                       |
+| Resolve/override model token prices                               | [Model Pricing](./model-pricing.md)                                     | `model-pricing:read/write`     |
+| Run model-comparison Playgrounds                                  | [Playground](./playground.md)                                           | `models:manage`                |
+| Service health                                                    | [`GET /healthz`](#health-check)                                         | none                           |
 
 ## Base URLs
 
@@ -57,40 +63,48 @@ deployment use the path forms above. The Workbench UI origin is separate again.
 
 ## Authentication
 
-Project API keys authenticate machine traffic:
+API keys authenticate machine traffic:
 
 ```http
 Authorization: Bearer <PROVON_API_KEY>
 ```
 
-Each key belongs to exactly one project. Public `/v1/*` routes infer org and project from the key
-and never accept a caller-selected project id. Signed-in Workbench sessions call
-`/v1/projects/:projectId/*` routes under project permissions; prefer keys for service clients. See
+An **organization API key** reaches every project in its organization and requires an explicit
+project target on project-attributed machine routes — the `/v1/projects/:projectId/...` path or
+the `x-provon-project-id` header on collection routes (`/v1/traces`, `/v1/memories`,
+`/v1/model-prices`, …). It can call `POST /v1/guard` or `/v1/gateway/...` without a project; those
+requests use organization rules only and skip project trace attribution and model review. A
+**project-scoped API key** is restricted to its one project, which is derived from the key. Signed-in
+Workbench sessions call organization routes under organization permissions and project-qualified
+routes under project permissions; prefer keys for service clients. See
 [Authentication](./authentication.md) for key lifecycle, sessions, and self-hosted secrets.
 
 ## Capabilities
 
 The complete key capability vocabulary (single source of truth in `@provon/auth`):
 
-| Capability            | Used for                                                        | Default key |
-| --------------------- | --------------------------------------------------------------- | ----------- |
-| `telemetry:ingest`    | OTLP trace/log/metric writes                                    | Yes         |
-| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads       | Yes         |
-| `guard:invoke`        | Synchronous guard decisions and guardrail profile/dry-run reads | Yes         |
-| `rules:read`          | Read the unified Rules document (enforce, guide, learn)         | Yes         |
-| `memory:read`         | Memory list, context, and record reads                          | Yes         |
-| `gateway:invoke`      | LLM Gateway proxy and real-time model invocations               | Yes         |
-| `model-pricing:read`  | Resolved model prices and match checks                          | Yes         |
-| `checks:read`         | Agent-facing check context and check rule reads                 | Yes         |
-| `workspace:read`      | Organization/project discovery and model-settings reads         | Yes         |
-| `rules:write`         | Configure, reset, and revise Rules                              | No          |
-| `memory:write`        | Add, revise, and delete memories                                | Yes         |
-| `gateway:manage`      | Provider key and model-binding writes (Settings → Models)       | No          |
-| `model-pricing:write` | Project model price overrides                                   | No          |
-| `workspace:write`     | Supported project configuration writes                          | No          |
-| `models:manage`       | Playground canvas, Agent column, and Execution writes           | No          |
-| `mcp:invoke`          | MCP proxy tool invocation                                       | No          |
-| `mcp:manage`          | MCP server/tool catalog and policy management                   | No          |
+| Capability            | Used for                                                               | Default key |
+| --------------------- | ---------------------------------------------------------------------- | ----------- |
+| `telemetry:ingest`    | OTLP trace/log/metric writes                                           | Yes         |
+| `telemetry:read`      | Trace, log, metric, conversation, and observed-user reads              | Yes         |
+| `guard:invoke`        | Synchronous guard decisions and guardrail profile/dry-run reads        | Yes         |
+| `rules:read`          | Read the unified Rules document (enforce, guide, learn)                | Yes         |
+| `memory:read`         | Memory list, context, and record reads                                 | Yes         |
+| `gateway:invoke`      | LLM Gateway proxy and real-time model invocations                      | Yes         |
+| `model-pricing:read`  | Resolved model prices and match checks                                 | Yes         |
+| `guides:read`         | Read the agent-facing guides context                                   | Yes         |
+| `workspace:read`      | Organization/project discovery and model-settings reads                | Yes         |
+| `rules:write`         | Create, update, delete, reset, and configure Rules                     | No          |
+| `memory:write`        | Add, revise, and delete memories                                       | Yes         |
+| `gateway:manage`      | Provider key and model-binding writes (Organization Settings → Models) | No          |
+| `model-pricing:write` | Organization model price overrides                                     | No          |
+| `workspace:write`     | Supported project configuration writes                                 | No          |
+| `models:manage`       | Playground canvas, Agent column, and Execution writes                  | No          |
+| `tasks:read`          | Task list and thread reads                                             | No          |
+| `tasks:write`         | Create and respond to tasks                                            | No          |
+| `tasks:run`           | Task runner registration, claim, and run lifecycle                     | No          |
+| `mcp:invoke`          | MCP proxy tool invocation                                              | No          |
+| `mcp:manage`          | MCP server/tool catalog and policy management                          | No          |
 
 Keys created without an explicit `capabilities` list receive the ten default capabilities marked
 **Yes** (including `memory:write` for adding and curating memories). Grant only what the workload needs;
@@ -99,12 +113,16 @@ the other mutation capabilities must be requested explicitly.
 ## Public and project-qualified paths
 
 ```text
-Project key:   GET /v1/traces                 # scope derived from the key
-Workbench:     GET /v1/projects/:projectId/traces
+Project-scoped key:   GET /v1/traces                       # project derived from the key
+Organization key:     GET /v1/traces + x-provon-project-id  # explicit project target
+Workbench:            GET /v1/projects/:projectId/traces
+Organization config:  GET /v1/organizations/:organizationId/rules
 ```
 
-The public form requires a project API key and derives scope from it. The project-qualified form also
-verifies that the credential or session can access the requested project. Not every mounted
+Public routes accept API keys; an organization key supplies the project target through
+`x-provon-project-id` on collection routes or the `/v1/projects/:projectId/...` path. The
+project-qualified form verifies that the credential or session can access the requested project
+and resolves the owning organization for organization-owned configuration. Not every mounted
 Workbench route is a public integration contract: account setup, organization membership, and
 connector OAuth callbacks are documented in user guides and [Workspace](./workspace.md).
 

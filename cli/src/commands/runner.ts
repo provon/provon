@@ -13,6 +13,7 @@ import {
   runnerStateMatchesSelection,
 } from '../task-runner/runner.js';
 import {
+  ensureRunnerDeviceIdentity,
   ensureRunnerDirs,
   isRecordedProcess,
   liveRunnerProcess,
@@ -31,7 +32,7 @@ interface RunnerCommandOptions {
   profile?: string[];
   agents?: string;
   deviceName?: string;
-  project?: string;
+  org?: string;
 }
 
 interface RunnerLogsOptions {
@@ -67,10 +68,10 @@ function addRunnerOptions(command: Command): Command {
     )
     .option(
       '--agents <list>',
-      'comma-separated agent ids to serve (default: agents connected to the project)',
+      'comma-separated agent ids to serve (default: agents connected to the organization)',
     )
     .option('--device-name <name>', 'device name shown in the Workbench (default: hostname)')
-    .option('--project <id>', 'project id override for every served profile');
+    .option('--org <id>', 'organization id override for every served profile');
 }
 
 function createStartCommand(runtime: CliRuntime): Command {
@@ -95,7 +96,7 @@ function createStartCommand(runtime: CliRuntime): Command {
             runtime,
             ...(launch.profiles.length > 0 ? { profileNames: launch.profiles } : {}),
             ...(launch.agentIds ? { agentIds: launch.agentIds } : {}),
-            ...(launch.projectId ? { projectIdOverride: launch.projectId } : {}),
+            ...(launch.organizationId ? { organizationIdOverride: launch.organizationId } : {}),
           }).catch(() => null);
           if (runnerStateMatchesSelection(state, selection)) {
             writeSuccess(runtime, {
@@ -188,6 +189,7 @@ function createStatusCommand(runtime: CliRuntime): Command {
   status.action(() =>
     runCommandAction(runtime, async () => {
       const paths = runnerPaths(runtime.env);
+      const identity = await ensureRunnerDeviceIdentity(paths, runtime.env);
       const record = await readPidRecord(paths);
       const state = await readRunnerState(paths);
       const running = record ? await isRecordedProcess(record.pid, record.startedAt) : false;
@@ -195,8 +197,8 @@ function createStatusCommand(runtime: CliRuntime): Command {
       writeSuccess(runtime, {
         running,
         pid: running && record ? record.pid : null,
-        deviceId: state?.deviceId ?? null,
-        deviceName: state?.deviceName ?? null,
+        deviceId: identity.deviceId,
+        deviceName: identity.deviceName,
         entry: state?.entry ?? null,
         cliVersion: state?.cliVersion ?? null,
         startedAt: state?.startedAt ?? null,
@@ -205,6 +207,7 @@ function createStatusCommand(runtime: CliRuntime): Command {
         profiles: state?.profiles ?? {},
         activeTasks: activeTasks.map((task) => ({
           runId: task.runId,
+          projectId: task.projectId,
           runnerId: task.runnerId,
           agent: task.agent,
           pid: task.pid,
@@ -249,7 +252,7 @@ interface RunnerLaunchOptions {
   profiles: string[];
   agentIds: string[] | undefined;
   deviceName: string | undefined;
-  projectId: string | undefined;
+  organizationId: string | undefined;
   apiKey: string | undefined;
 }
 
@@ -260,7 +263,7 @@ function resolveRunnerLaunch(command: Command, options: RunnerCommandOptions): R
     profiles: [...new Set(names.filter((name) => name.trim().length > 0))],
     agentIds: agentIdsOption(options),
     deviceName: options.deviceName,
-    projectId: options.project ?? global.project,
+    organizationId: options.org ?? global.org,
     apiKey: global.apiKey,
   };
 }
@@ -295,7 +298,7 @@ function runRunnerInForeground(
         ...(launch.profiles.length > 0 ? { profileNames: launch.profiles } : {}),
         ...(launch.agentIds ? { agentIds: launch.agentIds } : {}),
         ...(launch.deviceName ? { deviceName: launch.deviceName } : {}),
-        ...(launch.projectId ? { projectIdOverride: launch.projectId } : {}),
+        ...(launch.organizationId ? { organizationIdOverride: launch.organizationId } : {}),
       },
       signal,
     );
@@ -318,7 +321,7 @@ async function spawnDetachedRunner(
   for (const profile of launch.profiles) args.push('--profile', profile);
   if (launch.agentIds) args.push('--agents', launch.agentIds.join(','));
   if (launch.deviceName) args.push('--device-name', launch.deviceName);
-  if (launch.projectId) args.push('--project', launch.projectId);
+  if (launch.organizationId) args.push('--org', launch.organizationId);
 
   const childEnv: Record<string, string> = {};
   for (const [key, value] of Object.entries(runtime.env)) {

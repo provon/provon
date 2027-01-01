@@ -1,5 +1,5 @@
 import type { RuleCapability } from '@provon/rules';
-import { GUIDE_BINDING_ID, GUIDE_OWNER } from '@provon/checks/rules/projection';
+import { GUIDE_BINDING_ID, GUIDE_OWNER } from '@provon/guides/projection';
 import { ENFORCE_BINDING_ID, ENFORCE_OWNER } from '@provon/guardrails/rule-projection';
 import { LEARN_BINDING_ID, LEARN_OWNER, MEMORY_TARGET } from '@provon/memory/projection';
 
@@ -27,7 +27,7 @@ export const RULE_CAPABILITIES: readonly RuleCapability[] = [
     owner: GUIDE_OWNER,
     synchronous: false,
     triggers: ['agent_context'],
-    actions: [{ verb: 'record', targets: ['telemetry'] }],
+    actions: [],
   },
   {
     bindingId: LEARN_BINDING_ID,

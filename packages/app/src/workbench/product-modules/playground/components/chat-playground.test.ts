@@ -104,6 +104,12 @@ describe('Chat playground canvas', () => {
     expect(errorBanner).toContain('Dismiss error');
   });
 
+  it('links provider setup to organization models settings only when an organization is active', () => {
+    expect(chatPage).toContain('workspaceOrganizationRoutes.models($activeOrganization.slug)');
+    expect(chatPage).not.toContain('workspaceProjectRoutes.models');
+    expect(chatPage).toContain('{:else if providersHref}');
+  });
+
   it('composes the transcript, metrics strip and error banner in the column', () => {
     expect(column).toContain("from './ComparisonTranscript.svelte'");
     expect(column).toContain("from './ComparisonMetricsStrip.svelte'");

@@ -163,6 +163,7 @@ export interface SeededTasks {
 
 export async function seedTasks(
   metaDb: MetaDb,
+  organizationId: string,
   projectId: string,
   anchorMs: number,
 ): Promise<SeededTasks> {
@@ -180,6 +181,7 @@ export async function seedTasks(
       { id: 'haiku', label: 'Haiku', reasoning_efforts: [] },
     ],
     session_resume: true,
+    model_discovery: { source: 'probe', reason: null },
   };
   const codexCapabilities: TaskRunnerCapabilities = {
     models: [
@@ -194,6 +196,7 @@ export async function seedTasks(
         reasoning_efforts: ['low', 'medium'],
       },
     ],
+    model_discovery: { source: 'probe', reason: null },
   };
 
   const runners: Array<{
@@ -203,6 +206,11 @@ export async function seedTasks(
     agentVersion: string;
     status: TaskRunnerStatus;
     capabilities: TaskRunnerCapabilities;
+    acceptingTasks: boolean;
+    launchProfile: { command: string | null; arguments: string[] };
+    credentialKeyId: string;
+    agentCredentialKeyId: string | null;
+    disconnectedAt: number | null;
     maxConcurrentTasks: number;
     wakeSeq: number;
     lastSeenAt: number;
@@ -216,6 +224,11 @@ export async function seedTasks(
       agentVersion: '2.1.14',
       status: 'online',
       capabilities: claudeCapabilities,
+      acceptingTasks: true,
+      launchProfile: { command: null, arguments: [] },
+      credentialKeyId: id('auak', 'runner-credential:macbook'),
+      agentCredentialKeyId: id('auak', 'agent-credential:macbook'),
+      disconnectedAt: null,
       maxConcurrentTasks: 1,
       wakeSeq: 8,
       lastSeenAt: anchorMs,
@@ -229,6 +242,11 @@ export async function seedTasks(
       agentVersion: '0.48.2',
       status: 'offline',
       capabilities: codexCapabilities,
+      acceptingTasks: true,
+      launchProfile: { command: null, arguments: [] },
+      credentialKeyId: id('auak', 'runner-credential:studio'),
+      agentCredentialKeyId: id('auak', 'agent-credential:studio'),
+      disconnectedAt: null,
       maxConcurrentTasks: 2,
       wakeSeq: 3,
       lastSeenAt: anchorMs - 3 * HOUR_MS,
@@ -239,7 +257,7 @@ export async function seedTasks(
 
   await metaDb.insert(metaSchema.taskRunners).values(
     runners.map((runner, index) => ({
-      projectId,
+      organizationId,
       id: index === 0 ? macbookRunnerId : studioRunnerId,
       ...runner,
     })),

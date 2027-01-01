@@ -1,6 +1,6 @@
 ---
 description: Run tracing under real traffic — conversation-safe sampling, batching and retry, capture modes, payload retention, privacy bounds, and read budgets.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # Production tracing
@@ -36,15 +36,18 @@ use an application-level conversation decision when completeness matters.
 
 Model request retention is composed from two owned settings slices:
 
-- **Global scope and check signals** live in `observability.traceCapture` — the master `mode`
+- **Organization scope and check signals** live in `observability.traceCapture` — the master `mode`
   plus generic check filters (recovery, latency, cost, tokens, status, error category), updated
-  through `POST /v1/projects/:projectId/gateway/observability`.
+  through `POST /v1/organizations/:organizationId/gateway/observability`.
 - **Per-rule hits** always stay in the retained request/conversation trace; guardrail hits remain
   trace evidence only. Rules are configured in Workbench
-  **Settings → Rules** and saved through `PATCH /v1/projects/:projectId/rules/:ruleId`. Supporting-evidence
-  toggles (`guardrails.evidenceCapture.includeFailed` / `includeModelReviews`) are enforce-family
-  settings saved via `PUT /v1/projects/:projectId/rules/family-settings/enforce` (the compatible
-  `PUT /v1/projects/:projectId/gateway/guardrails` profile endpoint writes the same store).
+  **Organization Settings → Rules** and saved through
+  `PATCH /v1/organizations/:organizationId/rules/:ruleId` (or the project-qualified route with a
+  `rules:write` key). Supporting-evidence toggles (`guardrails.evidenceCapture.includeFailed` /
+  `includeModelReviews`) are enforce-family settings saved via
+  `PUT /v1/organizations/:organizationId/rules/family-settings/enforce` (the compatible
+  `PUT /v1/organizations/:organizationId/gateway/guardrails` profile endpoint writes the same
+  store; the project-qualified guardrail route serves API-key callers).
 
 The API resolver projects both slices into one decision; the master mode is the single global switch.
 There is no separate allowlist; demo seed projects explicitly select `all`. This controls model
@@ -204,7 +207,7 @@ Rules against the chosen mode before rollout.
 Keep span names low-cardinality/stable and request ids in attributes; bound tool outputs/documents;
 store large media as attachments; don't copy prompts/responses onto every child; use opaque ids.
 Separate projects and keys per environment and emit a stable environment attribute; never reuse a
-production key in examples or browser code; rotate project keys independently of provider keys.
+production key in examples or browser code; rotate API keys independently of provider keys.
 
 ## Release checklist
 

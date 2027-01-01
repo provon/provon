@@ -69,7 +69,7 @@ export function createWorkspaceRoutes(opts: WorkspaceRoutesOptions): Hono {
     app.route('/', createRegistrationRoutes(services));
     app.route('/', createAccountRoutes(services));
     app.route('/', createWorkspaceResourceRoutes(services));
-    app.route('/', createProjectApiKeyRoutes(services));
+    app.route('/', createProjectApiKeyRoutes(services, opts.authResolver));
     app.route('/', createProjectConnectorRoutes(services));
     app.route('/', createGitHubRoutes(services));
     app.route('/', createGatewaySettingsRoutes(services, opts.authResolver));

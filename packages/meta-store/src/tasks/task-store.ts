@@ -9,6 +9,7 @@ import {
   isNull,
   lte,
   ne,
+  notExists,
   notInArray,
   sql,
   type SQL,
@@ -30,6 +31,7 @@ import {
   applyAgentTaskRunComplete,
   applyAgentTaskRunFailure,
   applyAgentTaskRunStart,
+  canReuseTaskRunnerCheck,
   isAgentTaskActiveRunStatus,
   isAgentTaskClosed,
   isAgentTaskTerminalRunStatus,
@@ -41,51 +43,73 @@ import {
   type AgentTask,
   type AgentTaskAttachment,
   type AgentTaskComment,
+  type AgentTaskListOptions,
+  type AgentTaskListPage,
   type AgentTaskMessage,
+  type AgentTaskMessageKind,
   type AgentTaskQuestion,
+  type AgentTaskQueuedFollowUp,
   type AgentTaskRun,
   type AgentTaskRunClaim,
   type AgentTaskRunStatus,
   type AgentTaskStage,
   type AgentTaskStore,
+  type AddAgentTaskQueuedFollowUpInput,
   type AnswerAgentTaskQuestionInput,
   type AppendAgentTaskMessageInput,
   type AskAgentTaskQuestionInput,
   type ClaimNextAgentTaskRunInput,
   type CreateAgentTaskInput,
+  type DisconnectTaskRunnersResult,
   type EnqueueAgentTaskRunInput,
+  type EnqueueQueuedFollowUpInput,
+  type FinishTaskRunnerCheckInput,
   type RegisterTaskRunnerInput,
   type TaskRunner,
+  type TaskRunnerCheck,
   type TaskRunnerHeartbeatResult,
+  type TaskRunnerLaunchProfile,
   type TaskSourceFolder,
   type TaskSourceFolders,
   type UpdateAgentTaskQuestionAnswerInput,
+  type UpdateAgentTaskQueuedFollowUpInput,
+  encodeAgentTaskListCursor,
+  decodeAgentTaskListCursor,
+  agentTaskListRank,
 } from '@provon/tasks/tasks';
 import {
   createAgentTaskCommentId,
   createAgentTaskId,
   createAgentTaskMessageId,
   createAgentTaskQuestionId,
+  createAgentTaskQueuedFollowUpId,
   createAgentTaskRunId,
+  createTaskRunnerCheckId,
   createTaskRunnerId,
 } from '@provon/tasks/task-ids';
 import type { TasksDb } from '../db/scopes.js';
 import {
   taskRunners,
+  taskRunnerChecks,
+  disabledAgentProviders,
   agentTasks,
   agentTaskRuns,
   agentTaskMessages,
   agentTaskComments,
   agentTaskQuestions,
+  agentTaskQueuedFollowUps,
   projectTaskSourceFolders,
 } from '../schema/tasks.js';
+import { projects } from '../schema/tenancy.js';
 
 type TaskRunnerRow = typeof taskRunners.$inferSelect;
+type TaskRunnerCheckRow = typeof taskRunnerChecks.$inferSelect;
 type AgentTaskRow = typeof agentTasks.$inferSelect;
 type AgentTaskRunRow = typeof agentTaskRuns.$inferSelect;
 type AgentTaskMessageRow = typeof agentTaskMessages.$inferSelect;
 type AgentTaskCommentRow = typeof agentTaskComments.$inferSelect;
 type AgentTaskQuestionRow = typeof agentTaskQuestions.$inferSelect;
+type AgentTaskQueuedFollowUpRow = typeof agentTaskQueuedFollowUps.$inferSelect;
 
 const DEFAULT_LIST_LIMIT = 50;
 const MAX_LIST_LIMIT = 1_000;
@@ -141,10 +165,10 @@ export class DrizzleTaskStore implements AgentTaskStore {
   }
 
   async registerRunner(input: RegisterTaskRunnerInput): Promise<TaskRunner> {
-    const row = await this.db
+    const rows = await this.db
       .insert(taskRunners)
       .values({
-        projectId: input.projectId,
+        organizationId: input.organizationId,
         id: createTaskRunnerId(),
         deviceId: input.deviceId,
         deviceName: input.deviceName,
@@ -152,6 +176,11 @@ export class DrizzleTaskStore implements AgentTaskStore {
         agentVersion: input.agentVersion,
         status: 'online',
         capabilities: input.capabilities,
+        acceptingTasks: true,
+        launchProfile: { command: null, arguments: [] },
+        credentialKeyId: input.credentialKeyId,
+        agentCredentialKeyId: input.agentCredentialKeyId,
+        disconnectedAt: null,
         maxConcurrentTasks: DEFAULT_TASK_RUNNER_MAX_CONCURRENT_TASKS,
         wakeSeq: 0,
         lastSeenAt: input.now,
@@ -159,29 +188,38 @@ export class DrizzleTaskStore implements AgentTaskStore {
         updatedAt: input.now,
       })
       .onConflictDoUpdate({
-        target: [taskRunners.projectId, taskRunners.deviceId, taskRunners.agent],
+        target: [taskRunners.organizationId, taskRunners.deviceId, taskRunners.agent],
         set: {
           deviceName: input.deviceName,
           agentVersion: input.agentVersion,
           status: 'online',
           capabilities: input.capabilities,
+          credentialKeyId: input.credentialKeyId,
+          agentCredentialKeyId: input.agentCredentialKeyId,
+          disconnectedAt: null,
           lastSeenAt: input.now,
           updatedAt: input.now,
         },
       })
       .returning();
-    return runnerFromRow(row[0]!);
+    return runnerFromRow(rows[0]!);
   }
 
   async heartbeatRunner(
-    projectId: string,
+    organizationId: string,
     runnerId: string,
     now: number,
   ): Promise<TaskRunnerHeartbeatResult | null> {
     const rows = await this.db
       .update(taskRunners)
       .set({ status: 'online', lastSeenAt: now, updatedAt: now })
-      .where(and(eq(taskRunners.projectId, projectId), eq(taskRunners.id, runnerId)))
+      .where(
+        and(
+          eq(taskRunners.organizationId, organizationId),
+          eq(taskRunners.id, runnerId),
+          isNull(taskRunners.disconnectedAt),
+        ),
+      )
       .returning();
     const runner = rows[0];
     if (!runner) return null;
@@ -190,7 +228,6 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .from(agentTaskRuns)
       .where(
         and(
-          eq(agentTaskRuns.projectId, projectId),
           eq(agentTaskRuns.runnerId, runnerId),
           isNotNull(agentTaskRuns.cancelRequestedAt),
           inArray(agentTaskRuns.status, ['dispatched', 'running']),
@@ -200,34 +237,307 @@ export class DrizzleTaskStore implements AgentTaskStore {
     return {
       runner: runnerFromRow(runner),
       cancelRunIds: cancelRows.map((row) => row.id),
+      check: await this.claimPendingCheck(runner, now),
     };
   }
 
-  async markRunnerOffline(projectId: string, runnerId: string, now: number): Promise<void> {
+  private async claimPendingCheck(
+    runner: TaskRunnerRow,
+    now: number,
+  ): Promise<TaskRunnerCheck | null> {
+    const candidates = await this.db
+      .select()
+      .from(taskRunnerChecks)
+      .where(and(eq(taskRunnerChecks.runnerId, runner.id), eq(taskRunnerChecks.status, 'pending')))
+      .orderBy(desc(taskRunnerChecks.createdAt), desc(taskRunnerChecks.id))
+      .limit(1)
+      .all();
+    const candidate = candidates[0];
+    if (!candidate) return null;
+    const updated = await this.db
+      .update(taskRunnerChecks)
+      .set({ status: 'running', updatedAt: now })
+      .where(
+        and(
+          eq(taskRunnerChecks.id, candidate.id),
+          eq(taskRunnerChecks.status, 'pending'),
+          sql`exists (
+            select 1 from ${taskRunners}
+            where ${taskRunners.id} = ${runner.id}
+              and ${taskRunners.disconnectedAt} is null
+          )`,
+        ),
+      )
+      .returning();
+    return updated[0] ? checkFromRow(updated[0]) : null;
+  }
+
+  async markRunnerOffline(organizationId: string, runnerId: string, now: number): Promise<void> {
     await this.db
       .update(taskRunners)
       .set({ status: 'offline', updatedAt: now })
-      .where(and(eq(taskRunners.projectId, projectId), eq(taskRunners.id, runnerId)));
+      .where(and(eq(taskRunners.organizationId, organizationId), eq(taskRunners.id, runnerId)));
   }
 
-  async getRunner(projectId: string, runnerId: string): Promise<TaskRunner | null> {
+  async getRunner(organizationId: string, runnerId: string): Promise<TaskRunner | null> {
     const row = await this.db
       .select()
       .from(taskRunners)
-      .where(and(eq(taskRunners.projectId, projectId), eq(taskRunners.id, runnerId)))
+      .where(and(eq(taskRunners.organizationId, organizationId), eq(taskRunners.id, runnerId)))
       .limit(1)
       .get();
     return row ? runnerFromRow(row) : null;
   }
 
-  async listRunners(projectId: string): Promise<TaskRunner[]> {
+  async listDisabledAgentProviders(organizationId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ agent: disabledAgentProviders.agent })
+      .from(disabledAgentProviders)
+      .where(eq(disabledAgentProviders.organizationId, organizationId))
+      .all();
+    return rows.map(({ agent }) => agent);
+  }
+
+  async setAgentProviderEnabled(
+    organizationId: string,
+    agent: string,
+    enabled: boolean,
+  ): Promise<void> {
+    if (enabled) {
+      await this.db
+        .delete(disabledAgentProviders)
+        .where(
+          and(
+            eq(disabledAgentProviders.organizationId, organizationId),
+            eq(disabledAgentProviders.agent, agent),
+          ),
+        );
+    } else {
+      await this.db
+        .insert(disabledAgentProviders)
+        .values({ organizationId, agent })
+        .onConflictDoNothing();
+    }
+  }
+
+  async listRunners(organizationId: string): Promise<TaskRunner[]> {
     const rows = await this.db
       .select()
       .from(taskRunners)
-      .where(eq(taskRunners.projectId, projectId))
+      .where(
+        and(eq(taskRunners.organizationId, organizationId), isNull(taskRunners.disconnectedAt)),
+      )
       .orderBy(asc(taskRunners.createdAt), asc(taskRunners.id))
       .all();
     return rows.map(runnerFromRow);
+  }
+
+  async updateRunnerAcceptingTasks(
+    organizationId: string,
+    runnerId: string,
+    acceptingTasks: boolean,
+    now: number,
+  ): Promise<TaskRunner | null> {
+    const updated = await this.db
+      .update(taskRunners)
+      .set({ acceptingTasks, updatedAt: now })
+      .where(
+        and(
+          eq(taskRunners.organizationId, organizationId),
+          eq(taskRunners.id, runnerId),
+          isNull(taskRunners.disconnectedAt),
+        ),
+      )
+      .returning();
+    return updated[0] ? runnerFromRow(updated[0]) : null;
+  }
+
+  async updateRunnerLaunchProfile(
+    organizationId: string,
+    runnerId: string,
+    launchProfile: TaskRunnerLaunchProfile,
+    now: number,
+  ): Promise<TaskRunner | null> {
+    const updated = await this.db
+      .update(taskRunners)
+      .set({ launchProfile, updatedAt: now })
+      .where(
+        and(
+          eq(taskRunners.organizationId, organizationId),
+          eq(taskRunners.id, runnerId),
+          isNull(taskRunners.disconnectedAt),
+        ),
+      )
+      .returning();
+    return updated[0] ? runnerFromRow(updated[0]) : null;
+  }
+
+  async disconnectRunnersForDevice(
+    organizationId: string,
+    deviceId: string,
+    now: number,
+  ): Promise<DisconnectTaskRunnersResult> {
+    const updated = await this.db
+      .update(taskRunners)
+      .set({ status: 'offline', disconnectedAt: now, updatedAt: now })
+      .where(
+        and(
+          eq(taskRunners.organizationId, organizationId),
+          eq(taskRunners.deviceId, deviceId),
+          isNull(taskRunners.disconnectedAt),
+        ),
+      )
+      .returning();
+    const runners = await this.db
+      .select()
+      .from(taskRunners)
+      .where(
+        and(eq(taskRunners.organizationId, organizationId), eq(taskRunners.deviceId, deviceId)),
+      )
+      .orderBy(asc(taskRunners.createdAt), asc(taskRunners.id))
+      .all();
+    return {
+      newlyDisconnected: updated.map(runnerFromRow),
+      runners: runners.map(runnerFromRow),
+    };
+  }
+
+  async requestRunnerCheck(
+    organizationId: string,
+    runnerId: string,
+    now: number,
+  ): Promise<TaskRunnerCheck | null> {
+    const runner = await this.getRunner(organizationId, runnerId);
+    if (!runner || runner.disconnected_at !== null) return null;
+    const active = await this.db
+      .select()
+      .from(taskRunnerChecks)
+      .where(
+        and(
+          eq(taskRunnerChecks.organizationId, organizationId),
+          eq(taskRunnerChecks.runnerId, runnerId),
+          inArray(taskRunnerChecks.status, ['pending', 'running']),
+        ),
+      )
+      .orderBy(desc(taskRunnerChecks.createdAt), desc(taskRunnerChecks.id))
+      .all();
+    for (const row of active) {
+      const check = checkFromRow(row);
+      if (canReuseTaskRunnerCheck(check, now)) return check;
+    }
+    const inserted = await this.db
+      .insert(taskRunnerChecks)
+      .values({
+        id: createTaskRunnerCheckId(),
+        organizationId,
+        runnerId,
+        status: 'pending',
+        result: null,
+        error: null,
+        createdAt: now,
+        updatedAt: now,
+        completedAt: null,
+      })
+      .returning();
+    return inserted[0] ? checkFromRow(inserted[0]) : null;
+  }
+
+  async finishRunnerCheck(input: FinishTaskRunnerCheckInput): Promise<TaskRunnerCheck | null> {
+    const updated = await this.db
+      .update(taskRunnerChecks)
+      .set({
+        status: input.result !== null ? 'completed' : 'failed',
+        result: input.result,
+        error: input.error,
+        completedAt: input.now,
+        updatedAt: input.now,
+      })
+      .where(
+        and(
+          eq(taskRunnerChecks.organizationId, input.organizationId),
+          eq(taskRunnerChecks.runnerId, input.runnerId),
+          eq(taskRunnerChecks.id, input.checkId),
+          eq(taskRunnerChecks.status, 'running'),
+        ),
+      )
+      .returning();
+    return updated[0] ? checkFromRow(updated[0]) : null;
+  }
+
+  async listLatestRunnerChecks(
+    organizationId: string,
+    runnerIds: readonly string[],
+  ): Promise<TaskRunnerCheck[]> {
+    if (runnerIds.length === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(taskRunnerChecks)
+      .where(
+        and(
+          eq(taskRunnerChecks.organizationId, organizationId),
+          inArray(taskRunnerChecks.runnerId, [...runnerIds]),
+        ),
+      )
+      .orderBy(desc(taskRunnerChecks.createdAt), desc(taskRunnerChecks.id))
+      .all();
+    const seen = new Set<string>();
+    const latest: TaskRunnerCheck[] = [];
+    for (const row of rows) {
+      if (seen.has(row.runnerId)) continue;
+      seen.add(row.runnerId);
+      latest.push(checkFromRow(row));
+    }
+    return latest;
+  }
+
+  async getRunnerForProject(projectId: string, runnerId: string): Promise<TaskRunner | null> {
+    const organizationId = await this.organizationIdForProject(projectId);
+    if (!organizationId) return null;
+    return this.getRunner(organizationId, runnerId);
+  }
+
+  async listRunnersForProject(projectId: string): Promise<TaskRunner[]> {
+    const organizationId = await this.organizationIdForProject(projectId);
+    if (!organizationId) return [];
+    const rows = await this.db
+      .select()
+      .from(taskRunners)
+      .where(
+        and(
+          eq(taskRunners.organizationId, organizationId),
+          eq(taskRunners.acceptingTasks, true),
+          isNull(taskRunners.disconnectedAt),
+        ),
+      )
+      .orderBy(asc(taskRunners.createdAt), asc(taskRunners.id))
+      .all();
+    return rows.map(runnerFromRow);
+  }
+
+  async reconcileOrganizationTasks(organizationId: string, now: number): Promise<void> {
+    const projectIds = await this.projectIdsForOrganization(organizationId);
+    for (const projectId of projectIds) {
+      await this.reconcileProjectTasks(projectId, now);
+    }
+  }
+
+  private async organizationIdForProject(projectId: string): Promise<string | null> {
+    const row = await this.db
+      .select({ organizationId: projects.orgId })
+      .from(projects)
+      .where(eq(projects.id, projectId))
+      .limit(1)
+      .get();
+    return row?.organizationId ?? null;
+  }
+
+  private async projectIdsForOrganization(organizationId: string): Promise<string[]> {
+    const rows = await this.db
+      .select({ id: projects.id })
+      .from(projects)
+      .where(eq(projects.orgId, organizationId))
+      .all();
+    return rows.map((row) => row.id);
   }
 
   async createTask(input: CreateAgentTaskInput): Promise<{ task: AgentTask; run: AgentTaskRun }> {
@@ -277,7 +587,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       this.db
         .update(taskRunners)
         .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: input.now })
-        .where(and(eq(taskRunners.projectId, input.projectId), eq(taskRunners.id, input.runnerId))),
+        .where(eq(taskRunners.id, input.runnerId)),
     ]);
     return { task, run };
   }
@@ -292,10 +602,14 @@ export class DrizzleTaskStore implements AgentTaskStore {
     return row ? taskFromRow(row) : null;
   }
 
-  async listTasks(
+  async listTasks(projectId: string, options: AgentTaskListOptions = {}): Promise<AgentTask[]> {
+    return (await this.listTaskPage(projectId, options)).tasks;
+  }
+
+  async listTaskPage(
     projectId: string,
-    options: { stages?: readonly AgentTaskStage[]; createdByUserId?: string; limit?: number } = {},
-  ): Promise<AgentTask[]> {
+    options: AgentTaskListOptions = {},
+  ): Promise<AgentTaskListPage> {
     const limit = clampLimit(options.limit, DEFAULT_LIST_LIMIT, MAX_LIST_LIMIT);
     const conditions = [eq(agentTasks.projectId, projectId)];
     if (options.stages && options.stages.length > 0) {
@@ -307,14 +621,58 @@ export class DrizzleTaskStore implements AgentTaskStore {
         eq(agentTasks.createdById, options.createdByUserId),
       );
     }
+    const query = options.query?.trim().toLowerCase();
+    if (query) {
+      const pattern = `%${escapeLikePattern(query)}%`;
+      conditions.push(sql`(
+        lower(${agentTasks.prompt}) like ${pattern} escape '\\'
+        or exists (
+          select 1 from ${agentTaskComments}
+          where ${agentTaskComments.projectId} = ${projectId}
+            and ${agentTaskComments.taskId} = ${agentTasks.id}
+            and lower(${agentTaskComments.body}) like ${pattern} escape '\\'
+        )
+        or exists (
+          select 1 from ${agentTaskQuestions}
+          where ${agentTaskQuestions.projectId} = ${projectId}
+            and ${agentTaskQuestions.taskId} = ${agentTasks.id}
+            and (
+              lower(${agentTaskQuestions.text}) like ${pattern} escape '\\'
+              or lower(coalesce(${agentTaskQuestions.answer}, '')) like ${pattern} escape '\\'
+            )
+        )
+      )`);
+    }
+    const rank = agentTaskPrioritySql();
+    if (options.cursor) {
+      const cursor = decodeAgentTaskListCursor(options.cursor);
+      if (!cursor) return { tasks: [], nextCursor: null };
+      conditions.push(sql`(
+        ${rank} > ${cursor.rank}
+        or (${rank} = ${cursor.rank} and (
+          ${agentTasks.updatedAt} < ${cursor.updatedAt}
+          or (${agentTasks.updatedAt} = ${cursor.updatedAt} and ${agentTasks.id} < ${cursor.id})
+        ))
+      )`);
+    }
     const rows = await this.db
       .select()
       .from(agentTasks)
       .where(and(...conditions))
-      .orderBy(desc(agentTasks.updatedAt), desc(agentTasks.id))
-      .limit(limit)
+      .orderBy(rank, desc(agentTasks.updatedAt), desc(agentTasks.id))
+      .limit(limit + 1)
       .all();
-    return rows.map(taskFromRow);
+    const pageRows = rows.slice(0, limit);
+    const last = pageRows[pageRows.length - 1];
+    const nextCursor =
+      rows.length > limit && last
+        ? encodeAgentTaskListCursor({
+            rank: agentTaskListRank(last.stage),
+            updatedAt: last.updatedAt,
+            id: last.id,
+          })
+        : null;
+    return { tasks: pageRows.map(taskFromRow), nextCursor };
   }
 
   async listTasksByIds(projectId: string, taskIds: readonly string[]): Promise<AgentTask[]> {
@@ -374,6 +732,35 @@ export class DrizzleTaskStore implements AgentTaskStore {
     return open;
   }
 
+  async listTaskMessages(
+    projectId: string,
+    taskId: string,
+    options: { limit?: number; kinds?: readonly AgentTaskMessageKind[] } = {},
+  ): Promise<AgentTaskMessage[]> {
+    const limit = clampLimit(options.limit, DEFAULT_MESSAGE_LIMIT, MAX_MESSAGE_LIMIT);
+    const rows = await this.db
+      .select({ message: agentTaskMessages })
+      .from(agentTaskMessages)
+      .innerJoin(
+        agentTaskRuns,
+        and(
+          eq(agentTaskRuns.projectId, agentTaskMessages.projectId),
+          eq(agentTaskRuns.id, agentTaskMessages.runId),
+        ),
+      )
+      .where(
+        and(
+          eq(agentTaskMessages.projectId, projectId),
+          eq(agentTaskMessages.taskId, taskId),
+          options.kinds ? inArray(agentTaskMessages.kind, [...options.kinds]) : undefined,
+        ),
+      )
+      .orderBy(desc(agentTaskRuns.createdAt), desc(agentTaskRuns.id), desc(agentTaskMessages.seq))
+      .limit(limit)
+      .all();
+    return rows.map((row) => messageFromRow(row.message)).reverse();
+  }
+
   async listRuns(projectId: string, taskId: string): Promise<AgentTaskRun[]> {
     const rows = await this.db
       .select()
@@ -404,6 +791,111 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .orderBy(asc(agentTaskQuestions.askedAt), asc(agentTaskQuestions.id))
       .all();
     return rows.map(questionFromRow);
+  }
+
+  async listQueuedFollowUps(projectId: string, taskId: string): Promise<AgentTaskQueuedFollowUp[]> {
+    const rows = await this.db
+      .select()
+      .from(agentTaskQueuedFollowUps)
+      .where(
+        and(
+          eq(agentTaskQueuedFollowUps.projectId, projectId),
+          eq(agentTaskQueuedFollowUps.taskId, taskId),
+        ),
+      )
+      .orderBy(asc(agentTaskQueuedFollowUps.createdAt), asc(agentTaskQueuedFollowUps.id))
+      .all();
+    return rows.map(queuedFollowUpFromRow);
+  }
+
+  async listQueuedFollowUpsForTasks(
+    projectId: string,
+    taskIds: readonly string[],
+  ): Promise<AgentTaskQueuedFollowUp[]> {
+    if (taskIds.length === 0) return [];
+    const rows = await this.db
+      .select()
+      .from(agentTaskQueuedFollowUps)
+      .where(
+        and(
+          eq(agentTaskQueuedFollowUps.projectId, projectId),
+          inArray(agentTaskQueuedFollowUps.taskId, [...taskIds]),
+        ),
+      )
+      .orderBy(asc(agentTaskQueuedFollowUps.createdAt), asc(agentTaskQueuedFollowUps.id))
+      .all();
+    return rows.map(queuedFollowUpFromRow);
+  }
+
+  async addQueuedFollowUp(
+    input: AddAgentTaskQueuedFollowUpInput,
+  ): Promise<AgentTaskQueuedFollowUp | null> {
+    const task = await this.getTask(input.projectId, input.taskId);
+    if (!task || isAgentTaskClosed(task.stage)) return null;
+    const followUp: AgentTaskQueuedFollowUp = {
+      id: createAgentTaskQueuedFollowUpId(),
+      task_id: input.taskId,
+      author_type: input.authorType,
+      author_id: input.authorId,
+      body: input.body,
+      attachments: input.attachments ?? [],
+      ...(input.selection ? { selection: input.selection } : {}),
+      created_at: input.now,
+      updated_at: input.now,
+    };
+    await this.db
+      .insert(agentTaskQueuedFollowUps)
+      .values(queuedFollowUpToRow(input.projectId, followUp));
+    await this.touchTask(input.projectId, input.taskId, input.now);
+    return followUp;
+  }
+
+  async updateQueuedFollowUp(
+    input: UpdateAgentTaskQueuedFollowUpInput,
+  ): Promise<AgentTaskQueuedFollowUp | null> {
+    const rows = await this.db
+      .update(agentTaskQueuedFollowUps)
+      .set({ body: input.body, updatedAt: input.now })
+      .where(
+        and(
+          eq(agentTaskQueuedFollowUps.projectId, input.projectId),
+          eq(agentTaskQueuedFollowUps.taskId, input.taskId),
+          eq(agentTaskQueuedFollowUps.id, input.followUpId),
+        ),
+      )
+      .returning();
+    if (!rows[0]) return null;
+    await this.touchTask(input.projectId, input.taskId, input.now);
+    return queuedFollowUpFromRow(rows[0]);
+  }
+
+  async removeQueuedFollowUp(
+    projectId: string,
+    taskId: string,
+    followUpId: string,
+  ): Promise<boolean> {
+    const rows = await this.db
+      .delete(agentTaskQueuedFollowUps)
+      .where(
+        and(
+          eq(agentTaskQueuedFollowUps.projectId, projectId),
+          eq(agentTaskQueuedFollowUps.taskId, taskId),
+          eq(agentTaskQueuedFollowUps.id, followUpId),
+        ),
+      )
+      .returning({ id: agentTaskQueuedFollowUps.id });
+    return rows.length > 0;
+  }
+
+  private async clearQueuedFollowUps(projectId: string, taskId: string): Promise<void> {
+    await this.db
+      .delete(agentTaskQueuedFollowUps)
+      .where(
+        and(
+          eq(agentTaskQueuedFollowUps.projectId, projectId),
+          eq(agentTaskQueuedFollowUps.taskId, taskId),
+        ),
+      );
   }
 
   async addComment(input: AddAgentTaskCommentInput): Promise<AgentTaskComment | null> {
@@ -440,6 +932,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
           eq(agentTasks.projectId, input.projectId),
           eq(agentTasks.id, input.taskId),
           eq(agentTasks.stage, 'review'),
+          sql`not exists (select 1 from ${agentTaskQueuedFollowUps} where ${agentTaskQueuedFollowUps.projectId} = ${input.projectId} and ${agentTaskQueuedFollowUps.taskId} = ${input.taskId})`,
         ),
       )
       .returning();
@@ -578,17 +1071,152 @@ export class DrizzleTaskStore implements AgentTaskStore {
       this.db
         .update(taskRunners)
         .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: input.now })
-        .where(
-          and(
-            eq(taskRunners.projectId, input.projectId),
-            eq(taskRunners.id, input.run.runnerId),
-            sql`changes() = 1`,
-          ),
-        ),
+        .where(and(eq(taskRunners.id, input.run.runnerId), sql`changes() = 1`)),
     ];
     const results = await this.db.batch(
       statements as unknown as Parameters<typeof this.db.batch>[0],
     );
+    const updated = results[0] as unknown as AgentTaskRow[];
+    if (!updated?.[0]) return null;
+    return { task: taskFromRow(updated[0]), run, comment };
+  }
+
+  async enqueueQueuedFollowUp(
+    input: EnqueueQueuedFollowUpInput,
+  ): Promise<{ task: AgentTask; run: AgentTaskRun; comment: AgentTaskComment } | null> {
+    const existing = await this.getTask(input.projectId, input.taskId);
+    if (!existing || existing.stage !== input.expectedStage) return null;
+    const queued = await this.db
+      .select({ id: agentTaskQueuedFollowUps.id })
+      .from(agentTaskQueuedFollowUps)
+      .where(
+        and(
+          eq(agentTaskQueuedFollowUps.projectId, input.projectId),
+          eq(agentTaskQueuedFollowUps.taskId, input.taskId),
+          eq(agentTaskQueuedFollowUps.id, input.followUpId),
+        ),
+      )
+      .limit(1)
+      .get();
+    if (!queued) return null;
+    const next = applyAgentTaskEnqueued(existing, input.now);
+    const comment: AgentTaskComment = {
+      id: createAgentTaskCommentId(),
+      task_id: input.taskId,
+      kind: input.comment.kind,
+      author_type: input.comment.authorType,
+      author_id: input.comment.authorId,
+      body: input.comment.body,
+      attachments: input.comment.attachments ?? [],
+      reply_to_comment_id: null,
+      created_at: input.now,
+    };
+    const run: AgentTaskRun = {
+      id: createAgentTaskRunId(),
+      project_id: input.projectId,
+      task_id: input.taskId,
+      runner_id: input.run.runnerId,
+      agent: input.run.agent,
+      model: input.run.model,
+      reasoning_effort: input.run.reasoningEffort,
+      prompt: input.run.prompt,
+      resume_agent_session_id: input.run.resumeAgentSessionId,
+      agent_session_id: null,
+      status: 'queued',
+      attempts: 0,
+      max_attempts: AGENT_TASK_MAX_ATTEMPTS,
+      lease_expires_at: null,
+      cancel_requested_at: null,
+      dispatched_at: null,
+      started_at: null,
+      completed_at: null,
+      failure_reason: null,
+      result: null,
+      created_at: input.now,
+      updated_at: input.now,
+    };
+    const gatedTask = () =>
+      and(
+        eq(agentTasks.projectId, input.projectId),
+        eq(agentTasks.id, input.taskId),
+        sql`changes() = 1`,
+      );
+    const results = await this.db.batch([
+      this.db
+        .update(agentTasks)
+        .set(taskWorkColumns(next))
+        .where(
+          and(
+            eq(agentTasks.projectId, input.projectId),
+            eq(agentTasks.id, input.taskId),
+            eq(agentTasks.stage, input.expectedStage),
+            sql`exists (select 1 from ${agentTaskQueuedFollowUps} where ${agentTaskQueuedFollowUps.projectId} = ${input.projectId} and ${agentTaskQueuedFollowUps.taskId} = ${input.taskId} and ${agentTaskQueuedFollowUps.id} = ${input.followUpId})`,
+          ),
+        )
+        .returning(),
+      this.db
+        .delete(agentTaskQueuedFollowUps)
+        .where(
+          and(
+            eq(agentTaskQueuedFollowUps.projectId, input.projectId),
+            eq(agentTaskQueuedFollowUps.taskId, input.taskId),
+            eq(agentTaskQueuedFollowUps.id, input.followUpId),
+            sql`changes() = 1`,
+          ),
+        ),
+      this.db.insert(agentTaskComments).select((query) =>
+        query
+          .select({
+            projectId: sql`${input.projectId}`.as('project_id'),
+            id: sql`${comment.id}`.as('id'),
+            taskId: sql`${input.taskId}`.as('task_id'),
+            kind: sql`${comment.kind}`.as('kind'),
+            authorType: sql`${comment.author_type}`.as('author_type'),
+            authorId: sql`${comment.author_id}`.as('author_id'),
+            body: sql`${comment.body}`.as('body'),
+            attachments: sql`${JSON.stringify(comment.attachments)}`.as('attachments'),
+            replyToCommentId: sql`null`.as('reply_to_comment_id'),
+            createdAt: sql`${comment.created_at}`.as('created_at'),
+          })
+          .from(agentTasks)
+          .where(gatedTask()),
+      ),
+      this.db.insert(agentTaskRuns).select((query) =>
+        query
+          .select({
+            projectId: sql`${run.project_id}`.as('project_id'),
+            id: sql`${run.id}`.as('id'),
+            taskId: sql`${run.task_id}`.as('task_id'),
+            runnerId: sql`${run.runner_id}`.as('runner_id'),
+            agent: sql`${run.agent}`.as('agent'),
+            model: nullableSql(run.model).as('model'),
+            reasoningEffort: nullableSql(run.reasoning_effort).as('reasoning_effort'),
+            prompt: sql`${run.prompt}`.as('prompt'),
+            resumeAgentSessionId: nullableSql(run.resume_agent_session_id).as(
+              'resume_agent_session_id',
+            ),
+            agentSessionId: nullableSql(run.agent_session_id).as('agent_session_id'),
+            status: sql`${run.status}`.as('status'),
+            attempts: sql`${run.attempts}`.as('attempts'),
+            maxAttempts: sql`${run.max_attempts}`.as('max_attempts'),
+            leaseExpiresAt: nullableSql(run.lease_expires_at).as('lease_expires_at'),
+            cancelRequestedAt: nullableSql(run.cancel_requested_at).as('cancel_requested_at'),
+            dispatchedAt: nullableSql(run.dispatched_at).as('dispatched_at'),
+            startedAt: nullableSql(run.started_at).as('started_at'),
+            completedAt: nullableSql(run.completed_at).as('completed_at'),
+            failureReason: nullableSql(run.failure_reason).as('failure_reason'),
+            result: sql`null`.as('result'),
+            createdAt: sql`${run.created_at}`.as('created_at'),
+            updatedAt: sql`${run.updated_at}`.as('updated_at'),
+          })
+          .from(agentTasks)
+          .where(gatedTask()),
+      ),
+      this.db
+        .update(taskRunners)
+        .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: input.now })
+        .where(and(eq(taskRunners.id, input.run.runnerId), sql`changes() = 1`)),
+    ]);
     const updated = results[0] as unknown as AgentTaskRow[];
     if (!updated?.[0]) return null;
     return { task: taskFromRow(updated[0]), run, comment };
@@ -702,13 +1330,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       this.db
         .update(taskRunners)
         .set({ wakeSeq: sql`${taskRunners.wakeSeq} + 1`, updatedAt: input.now })
-        .where(
-          and(
-            eq(taskRunners.projectId, input.projectId),
-            eq(taskRunners.id, input.run.runnerId),
-            sql`changes() = 1`,
-          ),
-        ),
+        .where(and(eq(taskRunners.id, input.run.runnerId), sql`changes() = 1`)),
     ]);
     const task = updatedTasks[0];
     const question = answeredQuestions[0];
@@ -741,19 +1363,39 @@ export class DrizzleTaskStore implements AgentTaskStore {
   }
 
   async claimNextRun(input: ClaimNextAgentTaskRunInput): Promise<AgentTaskRunClaim | null> {
-    const runner = await this.getRunner(input.projectId, input.runnerId);
-    if (!runner) return null;
-    await this.reclaimExpiredLeases(input.projectId, input.now, input.runnerId);
-    if (input.heldRunIds !== undefined) {
-      await this.redeliverUnheldRuns(input.projectId, input.runnerId, input.heldRunIds, input.now);
+    const runner = await this.getRunner(input.organizationId, input.runnerId);
+    if (!runner || !runner.accepting_tasks || runner.disconnected_at !== null) return null;
+    const projectIds = await this.projectIdsForOrganization(input.organizationId);
+    for (const projectId of projectIds) {
+      await this.reclaimExpiredLeases(projectId, input.now, input.runnerId);
+      if (input.heldRunIds !== undefined) {
+        await this.redeliverUnheldRuns(projectId, input.runnerId, input.heldRunIds, input.now);
+      }
     }
     if (!isTaskRunnerOnline(runner, input.now)) return null;
+    const runnerDispatchable = sql`exists (
+      select 1 from ${taskRunners}
+      where ${taskRunners.id} = ${input.runnerId}
+        and ${taskRunners.organizationId} = ${input.organizationId}
+        and ${taskRunners.acceptingTasks} = true
+        and ${taskRunners.disconnectedAt} is null
+    )`;
+    const providerEnabled = notExists(
+      this.db
+        .select({ agent: disabledAgentProviders.agent })
+        .from(disabledAgentProviders)
+        .where(
+          and(
+            eq(disabledAgentProviders.organizationId, input.organizationId),
+            eq(disabledAgentProviders.agent, runner.agent),
+          ),
+        ),
+    );
     const activeRow = await this.db
       .select({ count: sql<number>`count(*)` })
       .from(agentTaskRuns)
       .where(
         and(
-          eq(agentTaskRuns.projectId, input.projectId),
           eq(agentTaskRuns.runnerId, input.runnerId),
           inArray(agentTaskRuns.status, ['dispatched', 'running']),
         ),
@@ -761,23 +1403,16 @@ export class DrizzleTaskStore implements AgentTaskStore {
       .get();
     const active = Number(activeRow?.count ?? 0);
     if (active >= runner.max_concurrent_tasks) return null;
-    const binding = await this.db
-      .select({ folders: projectTaskSourceFolders.folders })
-      .from(projectTaskSourceFolders)
-      .where(
-        and(
-          eq(projectTaskSourceFolders.projectId, input.projectId),
-          eq(projectTaskSourceFolders.deviceId, runner.device_id),
-        ),
-      )
-      .get();
     // Runs on the same computer share files; serialize work that targets the
     // same primary folder so two agents never edit it at the same time.
     const deviceRunners = await this.db
       .select({ id: taskRunners.id })
       .from(taskRunners)
       .where(
-        and(eq(taskRunners.projectId, input.projectId), eq(taskRunners.deviceId, runner.device_id)),
+        and(
+          eq(taskRunners.organizationId, input.organizationId),
+          eq(taskRunners.deviceId, runner.device_id),
+        ),
       )
       .all();
     const activeTasks = await this.db
@@ -792,7 +1427,6 @@ export class DrizzleTaskStore implements AgentTaskStore {
       )
       .where(
         and(
-          eq(agentTaskRuns.projectId, input.projectId),
           inArray(
             agentTaskRuns.runnerId,
             deviceRunners.map((candidate) => candidate.id),
@@ -811,6 +1445,12 @@ export class DrizzleTaskStore implements AgentTaskStore {
         run: agentTaskRuns,
         contextRefs: agentTasks.contextRefs,
         sourceFolders: agentTasks.sourceFolders,
+        workspaceStarted: sql<number>`exists (
+          select 1 from agent_task_runs as prior
+          where prior.project_id = ${agentTasks.projectId}
+            and prior.task_id = ${agentTasks.id}
+            and prior.attempts > 0
+        )`,
       })
       .from(agentTaskRuns)
       .innerJoin(
@@ -822,18 +1462,43 @@ export class DrizzleTaskStore implements AgentTaskStore {
       )
       .where(
         and(
-          eq(agentTaskRuns.projectId, input.projectId),
           eq(agentTaskRuns.runnerId, input.runnerId),
           eq(agentTaskRuns.status, 'queued'),
+          providerEnabled,
           notInArray(agentTasks.stage, ['accepted', 'canceled']),
         ),
       )
       .orderBy(asc(agentTaskRuns.createdAt), asc(agentTaskRuns.id))
       .limit(CLAIM_CANDIDATE_SCAN)
       .all();
+    if (candidates.length === 0) return null;
+    const bindings = new Map(
+      (
+        await this.db
+          .select({
+            projectId: projectTaskSourceFolders.projectId,
+            folders: projectTaskSourceFolders.folders,
+          })
+          .from(projectTaskSourceFolders)
+          .where(
+            and(
+              eq(projectTaskSourceFolders.deviceId, runner.device_id),
+              inArray(projectTaskSourceFolders.projectId, [
+                ...new Set(candidates.map((candidate) => candidate.run.projectId)),
+              ]),
+            ),
+          )
+          .all()
+      ).map((row) => [row.projectId, row.folders]),
+    );
     for (const candidate of candidates) {
+      const projectId = candidate.run.projectId;
+      const bindingFolders = bindings.get(projectId);
+      // Once a task starts, every agent must see the same files, including uncommitted work.
       const effectiveFolders =
-        binding && binding.folders.length > 0 ? binding.folders : candidate.sourceFolders;
+        !candidate.workspaceStarted && bindingFolders?.length
+          ? bindingFolders
+          : candidate.sourceFolders;
       const folderKey = primaryFolderKey(effectiveFolders);
       if (folderKey !== null && busyFolders.has(folderKey)) continue;
       const next = applyAgentTaskRunClaim(runFromRow(candidate.run), input.now, input.leaseMs);
@@ -842,25 +1507,31 @@ export class DrizzleTaskStore implements AgentTaskStore {
         .set(runStatusColumns(next))
         .where(
           and(
-            eq(agentTaskRuns.projectId, input.projectId),
+            eq(agentTaskRuns.projectId, projectId),
             eq(agentTaskRuns.id, next.id),
             eq(agentTaskRuns.status, 'queued'),
+            providerEnabled,
+            runnerDispatchable,
           ),
         )
         .returning();
       if (!updated[0]) continue;
-      await this.moveTaskStage(next.task_id, input.projectId, 'working', input.now);
+      await this.moveTaskStage(next.task_id, projectId, 'working', input.now);
       if (JSON.stringify(effectiveFolders) !== JSON.stringify(candidate.sourceFolders)) {
         await this.db
           .update(agentTasks)
           .set({ sourceFolders: effectiveFolders })
-          .where(and(eq(agentTasks.projectId, input.projectId), eq(agentTasks.id, next.task_id)));
+          .where(and(eq(agentTasks.projectId, projectId), eq(agentTasks.id, next.task_id)));
       }
       return {
         ...runFromRow(updated[0]),
+        launch_profile: {
+          command: runner.launch_profile.command,
+          arguments: [...runner.launch_profile.arguments],
+        },
         context_refs: candidate.contextRefs,
         source_folders: effectiveFolders,
-        attachments: await this.listTaskAttachments(input.projectId, next.task_id),
+        attachments: await this.listTaskAttachments(projectId, next.task_id),
       };
     }
     return null;
@@ -1141,7 +1812,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
     const active = runs.find((row) => isAgentTaskActiveRunStatus(row.status));
     if (active) {
       const activeRun = runFromRow(active);
-      const runner = await this.getRunner(projectId, active.runnerId);
+      const runner = await this.getRunnerForProject(projectId, active.runnerId);
       if (runner && isTaskRunnerOnline(runner, now)) {
         // The runner is reachable: ask it to stop the agent process, then wait
         // for its acknowledgement (or the cancel timeout in reconciliation).
@@ -1158,6 +1829,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
             ),
           )
           .returning();
+        await this.clearQueuedFollowUps(projectId, taskId);
         return {
           task: existing,
           run: updated[0] ? runFromRow(updated[0]) : activeRun,
@@ -1193,6 +1865,7 @@ export class DrizzleTaskStore implements AgentTaskStore {
       cancelledRun ??= settled;
     }
     await this.withdrawOpenQuestions(projectId, taskId);
+    await this.clearQueuedFollowUps(projectId, taskId);
     const nextTask = applyAgentTaskCanceled(existing, now);
     const updatedTask = await this.db
       .update(agentTasks)
@@ -1238,7 +1911,8 @@ export class DrizzleTaskStore implements AgentTaskStore {
     }
 
     const offlineCutoff = now - AGENT_TASK_RUNNER_OFFLINE_GRACE_MS;
-    const runners = await this.listRunners(projectId);
+    const organizationId = await this.organizationIdForProject(projectId);
+    const runners = organizationId ? await this.listRunners(organizationId) : [];
     const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
     const activeRows = await this.db
       .select()
@@ -1375,12 +2049,9 @@ export class DrizzleTaskStore implements AgentTaskStore {
       )
       .returning();
     if (!updated[0]) return null;
-    await this.moveTaskStage(
-      next.task_id,
-      projectId,
-      cancelPending ? 'canceled' : transition.taskStage,
-      transition.now,
-    );
+    const nextStage = cancelPending ? 'canceled' : transition.taskStage;
+    await this.moveTaskStage(next.task_id, projectId, nextStage, transition.now);
+    if (nextStage === 'canceled') await this.clearQueuedFollowUps(projectId, next.task_id);
     return runFromRow(updated[0]);
   }
 
@@ -1517,21 +2188,48 @@ function clampLimit(value: number | undefined, fallback: number, max: number): n
   return Math.min(max, Math.max(1, Math.trunc(value)));
 }
 
+function escapeLikePattern(value: string): string {
+  return value.replace(/[\\%_]/g, (char) => `\\${char}`);
+}
+
+function agentTaskPrioritySql(): SQL {
+  return sql<number>`case ${agentTasks.stage} when 'needs_input' then 0 when 'review' then 1 when 'working' then 2 when 'queued' then 3 else 4 end`;
+}
+
 function runnerFromRow(row: TaskRunnerRow): TaskRunner {
   return {
     id: row.id,
-    project_id: row.projectId,
+    organization_id: row.organizationId,
     device_id: row.deviceId,
     device_name: row.deviceName,
     agent: row.agent,
     agent_version: row.agentVersion,
     status: row.status,
     capabilities: row.capabilities,
+    accepting_tasks: row.acceptingTasks,
+    launch_profile: row.launchProfile,
+    credential_key_id: row.credentialKeyId,
+    agent_credential_key_id: row.agentCredentialKeyId,
+    disconnected_at: row.disconnectedAt,
     max_concurrent_tasks: row.maxConcurrentTasks,
     wake_seq: row.wakeSeq,
     last_seen_at: row.lastSeenAt,
     created_at: row.createdAt,
     updated_at: row.updatedAt,
+  };
+}
+
+function checkFromRow(row: TaskRunnerCheckRow): TaskRunnerCheck {
+  return {
+    id: row.id,
+    organization_id: row.organizationId,
+    runner_id: row.runnerId,
+    status: row.status,
+    result: row.result,
+    error: row.error,
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+    completed_at: row.completedAt,
   };
 }
 
@@ -1622,6 +2320,38 @@ function questionFromRow(row: AgentTaskQuestionRow): AgentTaskQuestion {
     answered_by_type: row.answeredByType,
     answered_by_id: row.answeredById,
     answered_at: row.answeredAt,
+  };
+}
+
+function queuedFollowUpFromRow(row: AgentTaskQueuedFollowUpRow): AgentTaskQueuedFollowUp {
+  return {
+    id: row.id,
+    task_id: row.taskId,
+    author_type: row.authorType,
+    author_id: row.authorId,
+    body: row.body,
+    attachments: row.attachments ?? [],
+    ...(row.selection ? { selection: row.selection } : {}),
+    created_at: row.createdAt,
+    updated_at: row.updatedAt,
+  };
+}
+
+function queuedFollowUpToRow(
+  projectId: string,
+  followUp: AgentTaskQueuedFollowUp,
+): typeof agentTaskQueuedFollowUps.$inferInsert {
+  return {
+    projectId,
+    id: followUp.id,
+    taskId: followUp.task_id,
+    authorType: followUp.author_type,
+    authorId: followUp.author_id,
+    body: followUp.body,
+    attachments: followUp.attachments,
+    selection: followUp.selection,
+    createdAt: followUp.created_at,
+    updatedAt: followUp.updated_at,
   };
 }
 

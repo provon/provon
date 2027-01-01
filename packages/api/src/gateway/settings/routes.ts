@@ -29,6 +29,7 @@ import { GuardrailProfileError, parseGuardrailProfile } from '@provon/guardrails
 import type { SessionRouteServices } from '../../session/route-options.js';
 import type { GatewaySettingsService } from './service.js';
 import type { RulesService } from '../../rules/rules-service.js';
+import { organizationSessionRoute } from '../../session/organization-session-route.js';
 import { sessionRoute } from '../../session/session-route.js';
 import { readJsonObject, inputObject } from '../../session/request-parsing.js';
 import { gatewaySettingsUpdateInput } from './inputs.js';
@@ -58,7 +59,7 @@ async function resolveGuardrailAccess(
   c: Context,
   authResolver: AuthResolver,
   check: GuardrailAccessCheck,
-): Promise<{ projectId: string; context: RequestContext } | Response> {
+): Promise<{ organizationId: string; context: RequestContext } | Response> {
   const projectId = c.req.param('projectId') ?? '';
   const context = await resolveRequestContext(authResolver, c.req.raw, projectId);
   if (isResponse(context)) return context;
@@ -73,10 +74,10 @@ async function resolveGuardrailAccess(
         `API key missing capability: ${check.capabilities.join(' or ')}`,
       );
     }
-    return { projectId, context };
+    return { organizationId: context.organizationId, context };
   }
   const denied = requireProjectPermission(context, check.permission);
-  return denied ?? { projectId, context };
+  return denied ?? { organizationId: context.organizationId, context };
 }
 
 export function createGatewaySettingsRoutes(
@@ -84,15 +85,16 @@ export function createGatewaySettingsRoutes(
   authResolver: AuthResolver,
 ): Hono {
   const app = new Hono();
+  const sessionServices = services;
 
-  app.get('/v1/projects/:projectId/gateway/settings', async (c) =>
-    sessionRoute(c, services, async (user) =>
-      c.json(await services.gateway.getForUser(user, c.req.param('projectId') ?? '')),
+  app.get('/v1/organizations/:organizationId/gateway/settings', async (c) =>
+    sessionRoute(c, sessionServices, async (user) =>
+      c.json(await services.gateway.getForUser(user, c.req.param('organizationId') ?? '')),
     ),
   );
 
-  app.put('/v1/projects/:projectId/gateway/settings', async (c) =>
-    sessionRoute(c, services, async (user) => {
+  app.put('/v1/organizations/:organizationId/gateway/settings', async (c) =>
+    sessionRoute(c, sessionServices, async (user) => {
       const body = await readJsonObject(c);
       if (body instanceof Response) return body;
       const input = gatewaySettingsUpdateInput(inputObject(body));
@@ -102,23 +104,23 @@ export function createGatewaySettingsRoutes(
         return invalidModelPolicy(c, error);
       }
       return c.json(
-        await services.gateway.updateForUser(user, c.req.param('projectId') ?? '', input),
+        await services.gateway.updateForUser(user, c.req.param('organizationId') ?? '', input),
       );
     }),
   );
 
-  app.delete('/v1/projects/:projectId/gateway/settings', async (c) =>
-    sessionRoute(c, services, async (user) =>
-      c.json(await services.gateway.deleteForUser(user, c.req.param('projectId') ?? '')),
+  app.delete('/v1/organizations/:organizationId/gateway/settings', async (c) =>
+    sessionRoute(c, sessionServices, async (user) =>
+      c.json(await services.gateway.deleteForUser(user, c.req.param('organizationId') ?? '')),
     ),
   );
 
-  app.post('/v1/projects/:projectId/gateway/model-policies', async (c) =>
-    sessionRoute(c, services, async (user) => {
+  app.post('/v1/organizations/:organizationId/gateway/model-policies', async (c) =>
+    sessionRoute(c, sessionServices, async (user) => {
       const body = await readJsonObject(c);
       if (body instanceof Response) return body;
-      const projectId = c.req.param('projectId') ?? '';
-      const existing = await services.gateway.getForUser(user, projectId);
+      const organizationId = c.req.param('organizationId') ?? '';
+      const existing = await services.gateway.getForUser(user, organizationId);
       const baseConfig = existing?.config ?? { providers: [] };
       let modelPolicies;
       try {
@@ -130,7 +132,7 @@ export function createGatewaySettingsRoutes(
       }
       const config = applyGatewayModelPolicies(baseConfig, modelPolicies);
       return c.json(
-        await services.gateway.updateForUser(user, projectId, {
+        await services.gateway.updateForUser(user, organizationId, {
           enabled: existing?.enabled ?? true,
           config,
         }),
@@ -138,12 +140,12 @@ export function createGatewaySettingsRoutes(
     }),
   );
 
-  app.post('/v1/projects/:projectId/gateway/auto-router', async (c) =>
-    sessionRoute(c, services, async (user) => {
+  app.post('/v1/organizations/:organizationId/gateway/auto-router', async (c) =>
+    sessionRoute(c, sessionServices, async (user) => {
       const body = await readJsonObject(c);
       if (body instanceof Response) return body;
-      const projectId = c.req.param('projectId') ?? '';
-      const existing = await services.gateway.getForUser(user, projectId);
+      const organizationId = c.req.param('organizationId') ?? '';
+      const existing = await services.gateway.getForUser(user, organizationId);
       const baseConfig = existing?.config ?? { providers: [] };
       const autoRouter = normalizeGatewayAutoRouterFromJson(
         (inputObject(body) as Record<string, unknown>).autoRouter,
@@ -154,7 +156,7 @@ export function createGatewaySettingsRoutes(
         autoRouter,
       );
       return c.json(
-        await services.gateway.updateForUser(user, projectId, {
+        await services.gateway.updateForUser(user, organizationId, {
           enabled: existing?.enabled ?? true,
           config,
         }),
@@ -162,6 +164,130 @@ export function createGatewaySettingsRoutes(
     }),
   );
 
+  app.post('/v1/organizations/:organizationId/gateway/observability', async (c) =>
+    sessionRoute(c, sessionServices, async (user) => {
+      const body = await readJsonObject(c);
+      if (body instanceof Response) return body;
+      const organizationId = c.req.param('organizationId') ?? '';
+      const existing = await services.gateway.getForUser(user, organizationId);
+      const baseConfig = existing?.config ?? { providers: [] };
+      const observability = normalizeGatewayObservabilityFromJson(inputObject(body));
+      const config = applyGatewayObservability(baseConfig, observability);
+      return c.json(
+        await services.gateway.updateForUser(user, organizationId, {
+          enabled: existing?.enabled ?? true,
+          config,
+        }),
+      );
+    }),
+  );
+
+  app.post('/v1/organizations/:organizationId/gateway/pause', async (c) =>
+    sessionRoute(c, sessionServices, async (user) => {
+      const organizationId = c.req.param('organizationId') ?? '';
+      const existing = await services.gateway.getForUser(user, organizationId);
+      const config = existing?.config ?? { providers: [] };
+      return c.json(
+        await services.gateway.updateForUser(user, organizationId, {
+          enabled: false,
+          config,
+        }),
+      );
+    }),
+  );
+
+  app.post('/v1/organizations/:organizationId/gateway/resume', async (c) =>
+    sessionRoute(c, sessionServices, async (user) => {
+      const organizationId = c.req.param('organizationId') ?? '';
+      const existing = await services.gateway.getForUser(user, organizationId);
+      const config = existing?.config ?? { providers: [] };
+      return c.json(
+        await services.gateway.updateForUser(user, organizationId, {
+          enabled: true,
+          config,
+        }),
+      );
+    }),
+  );
+
+  // Organization-scoped guardrail profile (Workbench Rules section).
+  app.get('/v1/organizations/:organizationId/gateway/guardrails', async (c) =>
+    organizationSessionRoute(
+      c,
+      sessionServices,
+      c.req.param('organizationId'),
+      'organization:read',
+      async () => {
+        const rulesService = services.rulesService;
+        if (!rulesService) return rulesUnavailable();
+        const document = await rulesService.getDocument(c.req.param('organizationId'));
+        return c.json(toGuardrailProfile(document.enforce.settings, document.enforce.rules));
+      },
+    ),
+  );
+
+  app.put('/v1/organizations/:organizationId/gateway/guardrails', async (c) =>
+    organizationSessionRoute(
+      c,
+      sessionServices,
+      c.req.param('organizationId'),
+      'organization:update',
+      async () => {
+        const rulesService = services.rulesService;
+        if (!rulesService) return rulesUnavailable();
+        const body = await readJsonObject(c);
+        if (body instanceof Response) return body;
+        let profile;
+        try {
+          profile = parseGuardrailProfile(inputObject(body));
+        } catch (error) {
+          return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_PROFILE');
+        }
+        let normalized;
+        try {
+          normalized = normalizeGatewayGuardrailsFromJson({
+            ...(profile.parallelChecks === undefined
+              ? {}
+              : { parallelChecks: profile.parallelChecks }),
+            ...(profile.onEvaluationFailure === undefined
+              ? {}
+              : { onEvaluationFailure: profile.onEvaluationFailure }),
+            ...(profile.evidenceCapture === undefined
+              ? {}
+              : { evidenceCapture: profile.evidenceCapture }),
+            rules: profile.rules,
+          });
+        } catch (error) {
+          return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_RULE');
+        }
+        const document = await rulesService.replaceEnforceProfile(c.req.param('organizationId'), {
+          settings: normalized.guardrails,
+          rules: normalized.plugins,
+        });
+        return c.json(toGuardrailProfile(document.enforce.settings, document.enforce.rules));
+      },
+    ),
+  );
+
+  app.post('/v1/organizations/:organizationId/gateway/guardrails/dry-run', async (c) =>
+    organizationSessionRoute(
+      c,
+      sessionServices,
+      c.req.param('organizationId'),
+      'organization:read',
+      async () => {
+        const rulesService = services.rulesService;
+        if (!rulesService) return rulesUnavailable();
+        const organizationId = c.req.param('organizationId');
+        const body = await readJsonObject(c);
+        if (body instanceof Response) return body;
+        const input = inputObject(body) as Record<string, unknown>;
+        return guardrailDryRun(c, services, input, organizationId, undefined, rulesService);
+      },
+    ),
+  );
+
+  // Project-qualified guardrail routes for API-key callers (SDK/hooks).
   app.get('/v1/projects/:projectId/gateway/guardrails', async (c) => {
     const access = await resolveGuardrailAccess(c, authResolver, {
       capabilities: ['rules:read', 'guard:invoke'],
@@ -170,7 +296,7 @@ export function createGatewaySettingsRoutes(
     if (isResponse(access)) return access;
     const rulesService = services.rulesService;
     if (!rulesService) return rulesUnavailable();
-    const document = await rulesService.getDocument(access.projectId);
+    const document = await rulesService.getDocument(access.organizationId);
     return c.json(toGuardrailProfile(document.enforce.settings, document.enforce.rules));
   });
 
@@ -205,7 +331,7 @@ export function createGatewaySettingsRoutes(
     } catch (error) {
       return invalidGuardrail(c, error, 'INVALID_GUARDRAIL_RULE');
     }
-    const document = await rulesService.replaceEnforceProfile(access.projectId, {
+    const document = await rulesService.replaceEnforceProfile(access.organizationId, {
       settings: normalized.guardrails,
       rules: normalized.plugins,
     });
@@ -223,182 +349,152 @@ export function createGatewaySettingsRoutes(
     const body = await readJsonObject(c);
     if (body instanceof Response) return body;
     const input = inputObject(body) as Record<string, unknown>;
-    const direction = input.direction;
-    if (direction !== 'input' && direction !== 'output') {
-      return c.json(
-        {
-          error: {
-            code: 'INVALID_GUARDRAIL_DIRECTION',
-            message: 'direction must be input or output',
-            details: {},
-          },
-        },
-        400,
-      );
-    }
-    if (input.guardrails) {
-      try {
-        normalizeGatewayGuardrailsFromJson(input.guardrails);
-      } catch (error) {
-        return c.json(
-          {
-            error: {
-              code: 'INVALID_GUARDRAIL_RULE',
-              message: error instanceof Error ? error.message : 'invalid guardrail rule',
-              details: {},
-            },
-          },
-          400,
-        );
-      }
-    }
-    const guardrails = (await rulesService.getDocument(access.projectId)).enforce;
-    const endpoint =
-      typeof input.endpoint === 'string' &&
-      GUARDRAIL_ENDPOINTS.includes(input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])
-        ? (input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])
-        : undefined;
-    if (
-      (input.endpoint !== undefined && !endpoint) ||
-      (input.requestBody !== undefined &&
-        input.requestBody !== null &&
-        !isRecord(input.requestBody))
-    )
-      return c.json(
-        {
-          error: {
-            code: 'INVALID_GUARDRAIL_SAMPLE',
-            message: 'endpoint or requestBody is invalid',
-            details: {},
-          },
-        },
-        400,
-      );
-    const target = input.target;
-    if (
-      (target !== undefined &&
-        !['input', 'output', 'tool_call', 'tool_result'].includes(String(target))) ||
-      ((target === 'tool_call' || target === 'tool_result') &&
-        (typeof input.toolName !== 'string' || !input.toolName.trim())) ||
-      (input.expected !== undefined && input.expected !== 'allow' && input.expected !== 'block')
-    )
-      return c.json(
-        {
-          error: {
-            code: 'INVALID_GUARDRAIL_SAMPLE',
-            message: 'Invalid preview target, tool name or expected result',
-            details: {},
-          },
-        },
-        400,
-      );
-    const posture = input.posture === undefined ? 'enforce' : input.posture;
-    if (posture !== 'audit' && posture !== 'enforce') {
-      return c.json(
-        {
-          error: {
-            code: 'INVALID_GUARDRAIL_POSTURE',
-            message: 'posture must be audit or enforce',
-            details: {},
-          },
-        },
-        400,
-      );
-    }
-    if (target === 'tool_call' && typeof input.sample === 'string') {
-      try {
-        JSON.parse(input.sample);
-      } catch {
-        return c.json(
-          {
-            error: {
-              code: 'INVALID_GUARDRAIL_SAMPLE',
-              message: 'Tool arguments must be valid JSON',
-              details: {},
-            },
-          },
-          400,
-        );
-      }
-    }
-    return c.json(
-      await runGatewayGuardrailDryRun(
-        { config: guardrails.settings, rules: guardrails.rules },
-        {
-          direction: direction as GatewayGuardrailDryRunDirection,
-          posture,
-          sample: input.sample,
-          requestBody: isRecord(input.requestBody) ? input.requestBody : null,
-          endpoint,
-          guardrails: input.guardrails,
-          target: target as import('@provon/guardrails/preview').GuardrailPreviewTarget | undefined,
-          toolName: typeof input.toolName === 'string' ? input.toolName : undefined,
-          expected: input.expected as 'allow' | 'block' | undefined,
-        },
-        {
-          modelClient: services.guardrailModelClient,
-          // Model review runs as the project, matching the agent-hook
-          // guardrail evaluation path; the caller only needs the guardrail
-          // capability, not gateway invoke.
-          requestContext: services.guardrailModelClient
-            ? {
-                organizationId: access.context.organizationId,
-                projectId: access.context.projectId,
-                actor: { type: 'system' as const },
-              }
-            : undefined,
-        },
-      ),
+    return guardrailDryRun(
+      c,
+      services,
+      input,
+      access.organizationId,
+      access.context.projectId,
+      rulesService,
     );
   });
 
-  app.post('/v1/projects/:projectId/gateway/observability', async (c) =>
-    sessionRoute(c, services, async (user) => {
-      const body = await readJsonObject(c);
-      if (body instanceof Response) return body;
-      const projectId = c.req.param('projectId') ?? '';
-      const existing = await services.gateway.getForUser(user, projectId);
-      const baseConfig = existing?.config ?? { providers: [] };
-      const observability = normalizeGatewayObservabilityFromJson(inputObject(body));
-      const config = applyGatewayObservability(baseConfig, observability);
-      return c.json(
-        await services.gateway.updateForUser(user, projectId, {
-          enabled: existing?.enabled ?? true,
-          config,
-        }),
-      );
-    }),
-  );
-
-  app.post('/v1/projects/:projectId/gateway/pause', async (c) =>
-    sessionRoute(c, services, async (user) => {
-      const projectId = c.req.param('projectId') ?? '';
-      const existing = await services.gateway.getForUser(user, projectId);
-      const config = existing?.config ?? { providers: [] };
-      return c.json(
-        await services.gateway.updateForUser(user, projectId, {
-          enabled: false,
-          config,
-        }),
-      );
-    }),
-  );
-
-  app.post('/v1/projects/:projectId/gateway/resume', async (c) =>
-    sessionRoute(c, services, async (user) => {
-      const projectId = c.req.param('projectId') ?? '';
-      const existing = await services.gateway.getForUser(user, projectId);
-      const config = existing?.config ?? { providers: [] };
-      return c.json(
-        await services.gateway.updateForUser(user, projectId, {
-          enabled: true,
-          config,
-        }),
-      );
-    }),
-  );
-
   return app;
+}
+
+async function guardrailDryRun(
+  c: Context,
+  services: GatewaySettingsRouteServices,
+  input: Record<string, unknown>,
+  organizationId: string,
+  projectId: string | undefined,
+  rulesService: RulesService,
+): Promise<Response> {
+  const direction = input.direction;
+  if (direction !== 'input' && direction !== 'output') {
+    return c.json(
+      {
+        error: {
+          code: 'INVALID_GUARDRAIL_DIRECTION',
+          message: 'direction must be input or output',
+          details: {},
+        },
+      },
+      400,
+    );
+  }
+  if (input.guardrails) {
+    try {
+      normalizeGatewayGuardrailsFromJson(input.guardrails);
+    } catch (error) {
+      return c.json(
+        {
+          error: {
+            code: 'INVALID_GUARDRAIL_RULE',
+            message: error instanceof Error ? error.message : 'invalid guardrail rule',
+            details: {},
+          },
+        },
+        400,
+      );
+    }
+  }
+  const guardrails = (await rulesService.getDocument(organizationId)).enforce;
+  const endpoint =
+    typeof input.endpoint === 'string' &&
+    GUARDRAIL_ENDPOINTS.includes(input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])
+      ? (input.endpoint as (typeof GUARDRAIL_ENDPOINTS)[number])
+      : undefined;
+  if (
+    (input.endpoint !== undefined && !endpoint) ||
+    (input.requestBody !== undefined && input.requestBody !== null && !isRecord(input.requestBody))
+  )
+    return c.json(
+      {
+        error: {
+          code: 'INVALID_GUARDRAIL_SAMPLE',
+          message: 'endpoint or requestBody is invalid',
+          details: {},
+        },
+      },
+      400,
+    );
+  const target = input.target;
+  if (
+    (target !== undefined &&
+      !['input', 'output', 'tool_call', 'tool_result'].includes(String(target))) ||
+    ((target === 'tool_call' || target === 'tool_result') &&
+      (typeof input.toolName !== 'string' || !input.toolName.trim())) ||
+    (input.expected !== undefined && input.expected !== 'allow' && input.expected !== 'block')
+  )
+    return c.json(
+      {
+        error: {
+          code: 'INVALID_GUARDRAIL_SAMPLE',
+          message: 'Invalid preview target, tool name or expected result',
+          details: {},
+        },
+      },
+      400,
+    );
+  const posture = input.posture === undefined ? 'enforce' : input.posture;
+  if (posture !== 'audit' && posture !== 'enforce') {
+    return c.json(
+      {
+        error: {
+          code: 'INVALID_GUARDRAIL_POSTURE',
+          message: 'posture must be audit or enforce',
+          details: {},
+        },
+      },
+      400,
+    );
+  }
+  if (target === 'tool_call' && typeof input.sample === 'string') {
+    try {
+      JSON.parse(input.sample);
+    } catch {
+      return c.json(
+        {
+          error: {
+            code: 'INVALID_GUARDRAIL_SAMPLE',
+            message: 'Tool arguments must be valid JSON',
+            details: {},
+          },
+        },
+        400,
+      );
+    }
+  }
+  return c.json(
+    await runGatewayGuardrailDryRun(
+      { config: guardrails.settings, rules: guardrails.rules },
+      {
+        direction: direction as GatewayGuardrailDryRunDirection,
+        posture,
+        sample: input.sample,
+        requestBody: isRecord(input.requestBody) ? input.requestBody : null,
+        endpoint,
+        guardrails: input.guardrails,
+        target: target as import('@provon/guardrails/preview').GuardrailPreviewTarget | undefined,
+        toolName: typeof input.toolName === 'string' ? input.toolName : undefined,
+        expected: input.expected as 'allow' | 'block' | undefined,
+      },
+      {
+        modelClient: services.guardrailModelClient,
+        // Model review runs with the caller's scope; organization routes have
+        // no project target and therefore run without a model-backed review.
+        requestContext:
+          services.guardrailModelClient && projectId
+            ? {
+                organizationId,
+                projectId,
+                actor: { type: 'system' as const },
+              }
+            : undefined,
+      },
+    ),
+  );
 }
 
 function invalidModelPolicy(c: Context, error: unknown): Response {

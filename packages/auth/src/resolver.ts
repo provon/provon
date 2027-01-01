@@ -1,4 +1,4 @@
-import type { RequestContext } from '@provon/auth/request-context';
+import type { OrganizationRequestContext, RequestContext } from '@provon/auth/request-context';
 
 export class UnauthorizedError extends Error {
   readonly status = 401;
@@ -22,6 +22,15 @@ export interface AuthResolver {
     requestedProjectId?: string,
     runBackgroundTask?: (task: Promise<void>) => void,
   ): Promise<RequestContext>;
+  /**
+   * Resolves a credential that is valid without a project target (an
+   * organization-scoped API key). Implemented by credential resolvers; cookie
+   * sessions and single-tenant resolvers can omit it.
+   */
+  resolveOrganization?(
+    request: Request,
+    runBackgroundTask?: (task: Promise<void>) => void,
+  ): Promise<OrganizationRequestContext>;
 }
 
 export class RejectUnauthenticatedAuthResolver implements AuthResolver {

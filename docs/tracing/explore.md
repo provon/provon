@@ -1,5 +1,5 @@
 ---
-description: Read traces in the Workbench and CLI — the Sessions drawer, Trajectory and Tree views, user activity, search, and the check investigation flow.
+description: Read traces in the Workbench and CLI — the Sessions drawer, Trajectory and Tree views, user activity, search, and the investigation flow.
 updated: 2026-12-29
 ---
 
@@ -26,14 +26,12 @@ read-back: [Tracing CLI](../cli/traces.md) · [Trace read API](../api/traces.md)
 
 ## Where traces open
 
-| Entry point                                   | Opens                                                                                                                               |
-| --------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| Task detail → run trace                       | Trajectory / Tree inline scoped to that run's attributed telemetry; open the full session or jump from a session to its linked task |
-| Dashboard query widget (spans, conversations) | Sessions filtered by the widget's dimensions, metric semantics, and time range                                                      |
-| Dashboard **Search** widget                   | Sessions for the chosen search scope                                                                                                |
-| Dashboard system map → Traces                 | Sessions for the project                                                                                                            |
-| **Settings → Rules → Enforce** rule hits      | Sessions filtered by that rule                                                                                                      |
-| **Memory** citation                           | Trace view anchored at the cited conversation                                                                                       |
+| Entry point                                           | Opens                                                                                                                               |
+| ----------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
+| Task detail → run trace                               | Trajectory / Tree inline scoped to that run's attributed telemetry; open the full session or jump from a session to its linked task |
+| Dashboard query widget (spans, conversations)         | Sessions filtered by the widget's dimensions, metric semantics, and time range                                                      |
+| **Organization Settings → Rules → Enforce** rule hits | Sessions filtered by that rule                                                                                                      |
+| **Memory** citation                                   | Trace view anchored at the cited conversation                                                                                       |
 
 ## Sessions
 
@@ -93,7 +91,7 @@ Combine identity, content, level, structured filters, and a bounded range. Level
 | `provon traces get <traceId>`                        | One trace envelope                                          |
 | `provon traces overview <traceId>`                   | Summary metadata                                            |
 | `provon traces summarize <traceId>`                  | Duration, spans, errors, tokens, cost, slow ops (no checks) |
-| `provon traces export <traceId> --out <dir>`         | Bundle for offline `provon check`                           |
+| `provon traces export <traceId> --out <dir>`         | Bundle for offline use                                      |
 | `provon traces stats`                                | Aggregate counts for the range                              |
 | `provon traces conversations`                        | Grouped conversation index                                  |
 | `provon traces conversation-traces <conversationId>` | Traces in one conversation                                  |

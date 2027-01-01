@@ -5,11 +5,12 @@ const path = new URL('./DesktopConnectSetup.svelte', import.meta.url);
 const source = readFileSync(path, 'utf8');
 
 describe('DesktopConnectSetup', () => {
-  it('leads with the embedded agent list bound to the onboarding project', () => {
+  it('leads with the embedded agent list bound to the onboarding organization', () => {
     expect(source).toContain(
       "import AgentConnectionsPanel from '$lib/desktop-agents/AgentConnectionsPanel.svelte'",
     );
-    expect(source).toContain('new AgentManagerModel(manager, projectId)');
+    expect(source).toContain('organizationId: string;');
+    expect(source).toContain('new AgentManagerModel(manager, organizationId)');
     expect(source).toContain('<AgentConnectionsPanel {model} variant="embedded" />');
     expect(source).not.toContain('ProjectSetupGuide');
     expect(source).not.toContain('DesktopAgentAction');

@@ -17,11 +17,9 @@
   import Mail from '@lucide/svelte/icons/mail';
   import MessageSquare from '@lucide/svelte/icons/message-square';
   import RotateCcw from '@lucide/svelte/icons/rotate-ccw';
-  import Settings from '@lucide/svelte/icons/settings';
   import WifiOff from '@lucide/svelte/icons/wifi-off';
   import { apiClient } from '$lib/api/browser-client';
   import {
-    getInboxNotificationPreferences,
     listInbox,
     setInboxItemArchived,
     setInboxItemRead,
@@ -35,19 +33,14 @@
   import { Skeleton } from '$lib/components/ui/skeleton';
   import { cn } from '$lib/utils';
   import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
-  import { openSettings } from '../../settings/settings-url';
-  import { projectSettingsHref } from '../../settings/settings-route';
   import { formatTaskListAge, formatTaskListTime } from '../../tasks/components/task-view';
   import type { InboxCounts, InboxEntry, InboxItemKind, InboxView } from '@provon/inbox/inbox';
-  import type { InboxNotificationPreferences } from '@provon/inbox/inbox-notifications';
   import {
     INBOX_KIND_META,
     formatInboxBadgeCount,
     formatSnoozeReturnLabel,
-    freshInboxEntries,
     inboxEntryGuidancePreview,
     inboxEntryKey,
-    inboxNotificationTitle,
     inboxSnoozePresets,
     orderInboxEntries,
     type InboxSnoozePreset,
@@ -77,7 +70,6 @@
   };
 
   const intervalMs = 15_000;
-  const noticeMaxAgeMs = 24 * 60 * 60 * 1000;
 
   const tabs: readonly { view: InboxView; label: string }[] = [
     { view: 'inbox', label: 'Inbox' },
@@ -127,45 +119,6 @@
 
   function truncateTitle(title: string, limit = 44): string {
     return title.length > limit ? `${title.slice(0, limit - 1)}…` : title;
-  }
-
-  function showNotice(
-    fresh: InboxEntry[],
-    slug: string,
-    preferences: InboxNotificationPreferences,
-  ): void {
-    const first = fresh[0]!;
-    const single = fresh.length === 1;
-    const href = workspaceProjectRoutes.task(slug, first.taskId);
-    const headline = single
-      ? inboxNotificationTitle(first.item.kind)
-      : `${fresh.length} tasks need input`;
-
-    if (preferences.system && (document.hidden || !document.hasFocus())) {
-      try {
-        // Keep task contents off the OS lock screen.
-        const alert = new Notification('Provon inbox', {
-          body: single
-            ? 'Open Provon to see what happened and what to do next.'
-            : `${fresh.length} tasks need input. Open Provon to see what to do next.`,
-          tag: `provon-inbox-${first.item.id}`,
-        });
-        alert.onclick = () => {
-          alert.close();
-          window.focus();
-          void goto(href);
-        };
-        return;
-      } catch {
-        // Fall back to the Workbench when system delivery is unavailable.
-      }
-    }
-    if (single && window.location.pathname === href && document.hasFocus()) return;
-    toast(headline, {
-      description: single ? first.taskTitle : 'Open Provon to see what is in your inbox.',
-      action: { label: single ? 'Open task' : 'Open first task', onClick: () => void goto(href) },
-      duration: 12_000,
-    });
   }
 
   function applyResult(target: InboxView, result: { items: InboxEntry[]; counts: InboxCounts }): void {
@@ -591,7 +544,6 @@
 
   $effect(() => {
     const project = projectId;
-    const slug = projectSlug;
     const user = userId;
     const projectKey = `${project}:${user}`;
     if (lastProjectKey !== projectKey) {
@@ -606,8 +558,6 @@
     }
 
     const client = apiClient.withProject(project);
-    const seenKey = `provon:inbox-seen:${project}:${user}`;
-    const seen = new Set<string>();
     let stopped = false;
     let inflight = false;
 
@@ -616,37 +566,14 @@
       inflight = true;
       try {
         const currentView = untrack(() => view);
-        const [inboxResult, preferenceResult, viewResult] = await Promise.all([
+        const [inboxResult, viewResult] = await Promise.all([
           listInbox(client, 'inbox'),
-          getInboxNotificationPreferences(client),
           currentView === 'inbox' ? Promise.resolve(null) : listInbox(client, currentView),
         ]);
         if (stopped || pendingMutations > 0) return;
         applyResult('inbox', inboxResult);
         if (viewResult) applyResult(currentView, viewResult);
         failed = false;
-        try {
-          const stored: unknown = JSON.parse(localStorage.getItem(seenKey) ?? '[]');
-          if (Array.isArray(stored)) {
-            for (const id of stored) if (typeof id === 'string') seen.add(id);
-          }
-        } catch {
-          // The current tab can still deduplicate when storage is unavailable.
-        }
-        const preferences = preferenceResult.preferences;
-        const fresh = freshInboxEntries(inboxResult.items, {
-          seen,
-          kinds: preferences.kinds,
-          cutoff: Date.now() - noticeMaxAgeMs,
-        });
-        if (!fresh.length) return;
-        for (const { item } of fresh) seen.add(item.id);
-        try {
-          localStorage.setItem(seenKey, JSON.stringify([...seen].slice(-400)));
-        } catch {
-          // Alert even if the browser cannot persist the seen set.
-        }
-        showNotice(fresh, slug, preferences);
       } catch {
         if (!stopped && pendingMutations === 0) failed = true;
       } finally {
@@ -725,18 +652,6 @@
             <Archive class="size-4" aria-hidden="true" />
           </button>
         {/if}
-        <button
-          type="button"
-          class="inline-flex size-7 items-center justify-center rounded-full text-muted-foreground transition-colors hover:bg-foreground/5 hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring/40 focus-visible:outline-none"
-          aria-label="Inbox notifications"
-          title="Inbox notifications"
-          onclick={() => {
-            open = false;
-            openSettings(projectSettingsHref(projectSlug, 'notifications'));
-          }}
-        >
-          <Settings class="size-4" aria-hidden="true" />
-        </button>
       </div>
     </div>
 

@@ -30,7 +30,11 @@ describe('settings project section load', () => {
 
   it('still accepts other project sections while MCP is hidden', async () => {
     host.mcp = false;
-    await expect(loadUrl('/settings/projects/acme/rules')).resolves.toEqual({});
+    await expect(loadUrl('/settings/projects/acme/access')).resolves.toEqual({});
+  });
+
+  it('redirects organization sections addressed through a project path', async () => {
+    await expect(loadUrl('/settings/projects/acme/rules')).rejects.toMatchObject({ status: 303 });
   });
 
   it('redirects unknown paths to the default settings section', async () => {

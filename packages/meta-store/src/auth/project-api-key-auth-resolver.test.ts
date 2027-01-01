@@ -2,7 +2,7 @@ import { randomUUID } from 'node:crypto';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { createClient, type Client } from '@libsql/client';
-import { UnauthorizedError } from '@provon/auth/resolver';
+import { ForbiddenError, UnauthorizedError } from '@provon/auth/resolver';
 import { describe, expect, it } from 'vitest';
 import { createMetaDb } from '../db/meta-db.js';
 import { DrizzleProjectApiKeyAuthResolver } from './project-api-key-auth-resolver.js';
@@ -99,6 +99,91 @@ describe('DrizzleProjectApiKeyAuthResolver', () => {
     await expect(resolver.resolveSecretKey('sk_provon_deleted', 'project_1')).rejects.toThrow(
       UnauthorizedError,
     );
+    await expect(resolver.resolveOrganizationSecretKey('sk_provon_deleted')).rejects.toThrow(
+      UnauthorizedError,
+    );
+  });
+
+  it('rejects project keys used against a different project', async () => {
+    const client = createTestClient();
+    await createMinimalAuthSchema(client);
+    await seedProjectApiKey(client, {
+      secretKey: 'sk_provon_project_scoped',
+      capabilities: ['telemetry:ingest'],
+    });
+    const resolver = new DrizzleProjectApiKeyAuthResolver(createMetaDb(client));
+
+    await expect(
+      resolver.resolveSecretKey('sk_provon_project_scoped', 'project_2'),
+    ).rejects.toThrow(ForbiddenError);
+  });
+
+  it('resolves organization keys against any project in their organization', async () => {
+    const client = createTestClient();
+    await createMinimalAuthSchema(client);
+    await seedOrganizationApiKey(client, {
+      secretKey: 'sk_provon_org',
+      capabilities: ['telemetry:ingest'],
+    });
+    await client.executeMultiple(`
+      INSERT INTO organizations (id, slug, name, created_at, updated_at)
+      VALUES ('org_2', 'org-2', 'Other org', 1, 1);
+      INSERT INTO projects (id, org_id, slug, name, created_at, updated_at)
+      VALUES ('project_other', 'org_2', 'project-other', 'Other project', 1, 1);
+    `);
+    const resolver = new DrizzleProjectApiKeyAuthResolver(createMetaDb(client));
+
+    await expect(resolver.resolveSecretKey('sk_provon_org')).rejects.toThrow(ForbiddenError);
+    await expect(resolver.resolveSecretKey('sk_provon_org', 'project_other')).rejects.toThrow(
+      ForbiddenError,
+    );
+    await expect(resolver.resolveSecretKey('sk_provon_org', 'project_1')).resolves.toMatchObject({
+      organizationId: 'org_1',
+      projectId: 'project_1',
+      actor: {
+        type: 'api_key',
+        apiKeyId: 'key_1',
+        apiKeyScope: { type: 'organization', orgId: 'org_1' },
+      },
+    });
+  });
+
+  it('resolves organization request contexts without a project target', async () => {
+    const client = createTestClient();
+    await createMinimalAuthSchema(client);
+    await seedOrganizationApiKey(client, {
+      secretKey: 'sk_provon_org_context',
+      capabilities: ['telemetry:ingest'],
+      keyId: 'key_org',
+    });
+    await seedApiKey(client, {
+      secretKey: 'sk_provon_project_context',
+      capabilities: ['telemetry:ingest'],
+      scope: 'project',
+      keyId: 'key_project',
+    });
+    const resolver = new DrizzleProjectApiKeyAuthResolver(createMetaDb(client));
+
+    await expect(
+      resolver.resolveOrganizationSecretKey('sk_provon_org_context'),
+    ).resolves.toMatchObject({
+      organizationId: 'org_1',
+      actor: {
+        type: 'api_key',
+        apiKeyId: 'key_org',
+        apiKeyScope: { type: 'organization', orgId: 'org_1' },
+      },
+    });
+    await expect(
+      resolver.resolveOrganizationSecretKey('sk_provon_project_context'),
+    ).resolves.toMatchObject({
+      organizationId: 'org_1',
+      actor: {
+        type: 'api_key',
+        apiKeyId: 'key_project',
+        apiKeyScope: { type: 'project', orgId: 'org_1', projectId: 'project_1' },
+      },
+    });
   });
 });
 
@@ -134,7 +219,8 @@ async function createMinimalAuthSchema(client: Client): Promise<void> {
     `CREATE TABLE api_keys (
       id TEXT PRIMARY KEY,
       org_id TEXT NOT NULL REFERENCES organizations(id),
-      project_id TEXT NOT NULL REFERENCES projects(id),
+      scope TEXT NOT NULL DEFAULT 'org',
+      project_id TEXT REFERENCES projects(id),
       capabilities TEXT NOT NULL DEFAULT '[]',
       hashed_secret_key TEXT NOT NULL UNIQUE,
       display_secret_key TEXT NOT NULL,
@@ -142,38 +228,66 @@ async function createMinimalAuthSchema(client: Client): Promise<void> {
       created_by_user_id TEXT,
       created_at INTEGER NOT NULL,
       last_used_at INTEGER,
-      revoked_at INTEGER
+      revoked_at INTEGER,
+      CONSTRAINT api_keys_scope_shape_check CHECK (
+        (scope = 'org' AND project_id IS NULL)
+        OR (scope = 'project' AND project_id IS NOT NULL)
+      )
     )`,
   ]);
 }
 
-async function seedProjectApiKey(
+async function seedApiKey(
   client: Client,
   input: {
     secretKey: string;
     capabilities: string[];
+    scope?: 'org' | 'project';
+    keyId?: string;
   },
 ): Promise<void> {
+  const scope = input.scope ?? 'project';
+  const keyId = input.keyId ?? 'key_1';
   const hashedSecretKey = await hashProjectApiKey(input.secretKey);
   await client.batch([
     {
-      sql: `INSERT INTO organizations (id, slug, name, created_at, updated_at)
+      sql: `INSERT OR IGNORE INTO organizations (id, slug, name, created_at, updated_at)
         VALUES ('org_1', 'org', 'Org', 1, 1)`,
       args: [],
     },
     {
-      sql: `INSERT INTO projects (id, org_id, slug, name, created_at, updated_at)
+      sql: `INSERT OR IGNORE INTO projects (id, org_id, slug, name, created_at, updated_at)
         VALUES ('project_1', 'org_1', 'project', 'Project', 1, 1)`,
       args: [],
     },
     {
       sql: `INSERT INTO api_keys (
-          id, org_id, project_id, capabilities, hashed_secret_key,
+          id, org_id, scope, project_id, capabilities, hashed_secret_key,
         display_secret_key, created_at
-        ) VALUES (?, 'org_1', 'project_1', ?, ?, 'sk_provon...test', 1)`,
-      args: ['key_1', JSON.stringify(input.capabilities), hashedSecretKey],
+        ) VALUES (?, 'org_1', ?, ?, ?, ?, 'sk_provon...test', 1)`,
+      args: [
+        keyId,
+        scope,
+        scope === 'project' ? 'project_1' : null,
+        JSON.stringify(input.capabilities),
+        hashedSecretKey,
+      ],
     },
   ]);
+}
+
+function seedProjectApiKey(
+  client: Client,
+  input: { secretKey: string; capabilities: string[] },
+): Promise<void> {
+  return seedApiKey(client, { ...input, scope: 'project' });
+}
+
+function seedOrganizationApiKey(
+  client: Client,
+  input: { secretKey: string; capabilities: string[]; keyId?: string },
+): Promise<void> {
+  return seedApiKey(client, { ...input, scope: 'org' });
 }
 
 async function lastUsedAt(client: Client): Promise<number | null> {

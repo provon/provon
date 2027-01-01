@@ -53,7 +53,7 @@ function target(
   };
 }
 const snapshot: GatewayProjectRuntimeSnapshot = {
-  ...context,
+  organizationId: context.organizationId,
   enabled: true,
   targets: [
     target('official', 'deepseek', 'deepseek', 'official-model'),
@@ -241,9 +241,9 @@ describe('snapshot routing', () => {
       ['cf-aig', 'gpt-5-mini', 'cloudflare-model'],
     ]);
   });
-  it('does not resolve a snapshot belonging to another project', async () => {
+  it('does not resolve a snapshot belonging to another organization', async () => {
     const input = {
-      requestContext: { ...context, projectId: 'other' },
+      requestContext: { ...context, organizationId: 'other-org' },
       reference: { raw: 'logical-model', model: 'logical-model', order: 0 },
       request: new Request('https://gateway.test'),
       requestBodyText: '{}',

@@ -20,7 +20,7 @@ import type {
 } from '@provon/gateway/providers/types';
 import type { GatewayProviderKeyModelBindingSource } from '@provon/gateway/providers/keys';
 import type { GatewayProviderKind } from '@provon/gateway/providers/keys';
-import { organizations, projects } from './tenancy.js';
+import { organizations } from './tenancy.js';
 
 export const gatewayProviderKeys = sqliteTable(
   'gateway_provider_keys',
@@ -29,7 +29,6 @@ export const gatewayProviderKeys = sqliteTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    projectId: text('project_id').notNull(),
     provider: text('provider').notNull(),
     driverId: text('driver_id').notNull(),
     providerKind: text('provider_kind').$type<GatewayProviderKind>().notNull().default('preset'),
@@ -39,9 +38,7 @@ export const gatewayProviderKeys = sqliteTable(
     endpointConfigJson: text('endpoint_config_json', {
       mode: 'json',
     }).$type<GatewayProviderEndpointConfig>(),
-    authSchemeJson: text('auth_scheme_json', {
-      mode: 'json',
-    }).$type<GatewayProviderAuthScheme>(),
+    authSchemeJson: text('auth_scheme_json', { mode: 'json' }).$type<GatewayProviderAuthScheme>(),
     authType: text('auth_type').$type<GatewayUpstreamAuthType>().notNull().default('byok'),
     priority: integer('priority').notNull().default(0),
     timeoutMs: integer('timeout_ms'),
@@ -52,9 +49,7 @@ export const gatewayProviderKeys = sqliteTable(
     circuitBreakerPolicyJson: text('circuit_breaker_policy_json', {
       mode: 'json',
     }).$type<GatewayCircuitBreakerPolicy>(),
-    headerOverridesJson: text('header_overrides_json', {
-      mode: 'json',
-    })
+    headerOverridesJson: text('header_overrides_json', { mode: 'json' })
       .$type<Record<string, string>>()
       .notNull()
       .default({}),
@@ -63,24 +58,9 @@ export const gatewayProviderKeys = sqliteTable(
     deletedAt: integer('deleted_at'),
   },
   (table) => ({
-    projectProviderIdx: index('idx_gateway_provider_keys_project_provider').on(
-      table.projectId,
-      table.provider,
-    ),
-    projectEnabledIdx: index('idx_gateway_provider_keys_project_enabled').on(
-      table.projectId,
-      table.enabled,
-    ),
-    projectKeyUnique: uniqueIndex('idx_gateway_provider_keys_project_key_unique').on(
-      table.projectId,
-      table.id,
-    ),
-    projectOrgFk: foreignKey({
-      columns: [table.projectId, table.orgId],
-      foreignColumns: [projects.id, projects.orgId],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
+    orgProviderIdx: index('idx_gateway_provider_keys_org_provider').on(table.orgId, table.provider),
+    orgEnabledIdx: index('idx_gateway_provider_keys_org_enabled').on(table.orgId, table.enabled),
+    orgKeyUnique: uniqueIndex('idx_gateway_provider_keys_org_key_unique').on(table.orgId, table.id),
     authTypeCheck: check('gateway_provider_keys_auth_type_check', sql`${table.authType} = 'byok'`),
     providerKindCheck: check(
       'gateway_provider_keys_provider_kind_check',
@@ -96,7 +76,6 @@ export const gatewayProviderCredentials = sqliteTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    projectId: text('project_id').notNull(),
     keyId: text('key_id').notNull(),
     label: text('label'),
     encryptedSecret: text('encrypted_secret').notNull(),
@@ -108,19 +87,13 @@ export const gatewayProviderCredentials = sqliteTable(
   },
   (table) => ({
     keyIdx: index('idx_gateway_provider_credentials_key').on(table.keyId),
-    projectEnabledIdx: index('idx_gateway_provider_credentials_project_enabled').on(
-      table.projectId,
+    orgEnabledIdx: index('idx_gateway_provider_credentials_org_enabled').on(
+      table.orgId,
       table.enabled,
     ),
-    keyProjectFk: foreignKey({
-      columns: [table.projectId, table.keyId],
-      foreignColumns: [gatewayProviderKeys.projectId, gatewayProviderKeys.id],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
-    projectOrgFk: foreignKey({
-      columns: [table.projectId, table.orgId],
-      foreignColumns: [projects.id, projects.orgId],
+    keyOrgFk: foreignKey({
+      columns: [table.orgId, table.keyId],
+      foreignColumns: [gatewayProviderKeys.orgId, gatewayProviderKeys.id],
     })
       .onDelete('cascade')
       .onUpdate('cascade'),
@@ -134,7 +107,6 @@ export const gatewayProviderKeyModelBindings = sqliteTable(
     orgId: text('org_id')
       .notNull()
       .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    projectId: text('project_id').notNull(),
     keyId: text('key_id').notNull(),
     gatewayModelId: text('gateway_model_id').notNull(),
     normalizedGatewayModelId: text('normalized_gateway_model_id').notNull(),
@@ -146,15 +118,11 @@ export const gatewayProviderKeyModelBindings = sqliteTable(
       .$type<GatewayProviderEndpoint[]>()
       .notNull()
       .default([]),
-    featuresJson: text('features_json', {
-      mode: 'json',
-    })
+    featuresJson: text('features_json', { mode: 'json' })
       .$type<GatewayProviderFeature[]>()
       .notNull()
       .default([]),
-    metadataJson: text('metadata_json', {
-      mode: 'json',
-    })
+    metadataJson: text('metadata_json', { mode: 'json' })
       .$type<Record<string, unknown>>()
       .notNull()
       .default({}),
@@ -172,25 +140,21 @@ export const gatewayProviderKeyModelBindings = sqliteTable(
   },
   (table) => ({
     keyIdx: index('idx_gateway_provider_key_model_bindings_key').on(table.keyId),
-    projectGatewayModelIdx: index(
-      'idx_gateway_provider_key_model_bindings_project_gateway_model',
-    ).on(table.projectId, table.normalizedGatewayModelId),
-    projectUpstreamModelIdx: index(
-      'idx_gateway_provider_key_model_bindings_project_upstream_model',
-    ).on(table.projectId, table.normalizedUpstreamModelId),
+    orgGatewayModelIdx: index('idx_gateway_provider_key_model_bindings_org_gateway_model').on(
+      table.orgId,
+      table.normalizedGatewayModelId,
+    ),
+    orgUpstreamModelIdx: index('idx_gateway_provider_key_model_bindings_org_upstream_model').on(
+      table.orgId,
+      table.normalizedUpstreamModelId,
+    ),
     keyGatewayModelUnique: uniqueIndex('idx_gateway_provider_key_model_bindings_key_gateway').on(
       table.keyId,
       table.normalizedGatewayModelId,
     ),
-    keyProjectFk: foreignKey({
-      columns: [table.projectId, table.keyId],
-      foreignColumns: [gatewayProviderKeys.projectId, gatewayProviderKeys.id],
-    })
-      .onDelete('cascade')
-      .onUpdate('cascade'),
-    projectOrgFk: foreignKey({
-      columns: [table.projectId, table.orgId],
-      foreignColumns: [projects.id, projects.orgId],
+    keyOrgFk: foreignKey({
+      columns: [table.orgId, table.keyId],
+      foreignColumns: [gatewayProviderKeys.orgId, gatewayProviderKeys.id],
     })
       .onDelete('cascade')
       .onUpdate('cascade'),

@@ -8,6 +8,7 @@ import type {
 import type { WidgetDataCache } from './dashboard-stream.svelte';
 import WidgetRenderer from './WidgetRenderer.svelte';
 import QueryWidgetEditor from './QueryWidgetEditor.svelte';
+import TimeSeriesWidget from './widgets/TimeSeriesWidget.svelte';
 
 vi.mock('$app/navigation', () => ({ replaceState: vi.fn(), pushState: vi.fn() }));
 vi.mock('$app/environment', () => ({ browser: false }));
@@ -51,6 +52,21 @@ function renderState(
 }
 
 describe('WidgetRenderer', () => {
+  it('renders the chart navigator only when enabled and there is a range to inspect', () => {
+    const widget = makeWidget(2, { display: 'bar', shape: 'timeseries', metric: 'total_cost' });
+    const rows = [
+      { time_key: Date.UTC(2027, 0, 1), metric_value: 0 },
+      { time_key: Date.UTC(2027, 0, 2), metric_value: 10 },
+    ];
+    const plot = (rangeNavigator: boolean, data = rows) =>
+      render(TimeSeriesWidget, { props: { widget, rows: data, rangeNavigator, utc: true } }).body;
+
+    expect(plot(true)).toContain('Start of visible chart range');
+    expect(plot(true)).toContain('End of visible chart range');
+    expect(plot(false)).not.toContain('data-chart-range-navigator');
+    expect(plot(true, rows.slice(1))).not.toContain('data-chart-range-navigator');
+  });
+
   it.each(['radial', 'bar', 'metric'] as const)(
     'edits %s presentation with only its relevant controls',
     (display) => {

@@ -7,10 +7,20 @@ installPreloadDocumentState('window');
 if (isLocalShellPath('/agents')) {
   const bridge: AgentConnectionsBridge = {
     getState: () => ipcRenderer.invoke('provon:agents:get'),
-    connect: (agents, projectRef, profiles, editions) =>
-      ipcRenderer.invoke('provon:agents:connect', { agents, projectRef, profiles, editions }),
-    disconnect: (agents, projectRef, profiles, editions) =>
-      ipcRenderer.invoke('provon:agents:disconnect', { agents, projectRef, profiles, editions }),
+    connect: (agents, organizationRef, profiles, editions) =>
+      ipcRenderer.invoke('provon:agents:connect', {
+        agents,
+        organizationRef,
+        profiles,
+        editions,
+      }),
+    disconnect: (agents, organizationRef, profiles, editions) =>
+      ipcRenderer.invoke('provon:agents:disconnect', {
+        agents,
+        organizationRef,
+        profiles,
+        editions,
+      }),
     onRefresh: (callback) => {
       const listener = (): void => callback();
       ipcRenderer.on('provon:agents:refresh', listener);

@@ -10,7 +10,7 @@
 export const ALL_API_KEY_CAPABILITIES = [
   'telemetry:ingest',
   'telemetry:read',
-  'checks:read',
+  'guides:read',
   'rules:read',
   'rules:write',
   'memory:read',
@@ -36,7 +36,7 @@ export type ApiKeyCapability = (typeof ALL_API_KEY_CAPABILITIES)[number];
 export const DEFAULT_PROJECT_API_KEY_CAPABILITIES = [
   'telemetry:ingest',
   'telemetry:read',
-  'checks:read',
+  'guides:read',
   'rules:read',
   'memory:read',
   // The default project key may add and curate shared project memories.

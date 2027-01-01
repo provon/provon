@@ -18,11 +18,7 @@ export function createGatewaySnapshotRoutingResolver(
   const loadBalancer = options.loadBalancer ?? new GatewayLoadBalancer();
   return (input) => {
     const snapshot = input.runtimeSnapshot;
-    if (
-      !snapshot?.enabled ||
-      snapshot.organizationId !== input.requestContext.organizationId ||
-      snapshot.projectId !== input.requestContext.projectId
-    )
+    if (!snapshot?.enabled || snapshot.organizationId !== input.requestContext.organizationId)
       return [];
     if (isAutoRouterReference(input.reference.raw)) {
       if (!gatewayAutoRouterEnabled(snapshot.config)) return [];
@@ -143,7 +139,7 @@ export function resolveGatewayAutoRouterTargets(
     requestBodyText: input.requestBodyText,
     requestModel: null,
     loadBalancer: input.loadBalancer,
-    scope: `${input.requestContext.projectId}:auto-router`,
+    scope: `${input.requestContext.organizationId}:auto-router`,
   }).flatMap((upstream) => {
     const route = byUpstream.get(upstream);
     return route ? [route] : [];

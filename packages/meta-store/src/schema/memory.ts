@@ -8,22 +8,30 @@ import {
   uniqueIndex,
 } from 'drizzle-orm/sqlite-core';
 import { sql } from 'drizzle-orm';
-import type { MemoryCitation, MemoryRecord, MemoryStatus } from '@provon/memory';
-import { projects } from './tenancy.js';
+import type { MemoryCitation, MemoryRecord, MemoryStatus, MemoryVisibility } from '@provon/memory';
+import { organizations } from './tenancy.js';
 
 /**
- * Project memories: the team's shared, durable statements. Fingerprint is the
- * unique natural key within a project (re-observing a fact merges into the
- * same row). `status` is the simple lifecycle: `archived` rows stay for review
- * but are excluded from agent retrieval and context.
+ * Organization memories: the team's shared, durable statements. Every row
+ * belongs to the organization that owns it. `visibility` controls consumption:
+ * `org` memories are injected into every project, `project` memories only into
+ * `project_id` (their origin project). The memory library can always list every
+ * memory in the organization.
+ *
+ * Fingerprint is the unique natural key inside its consumption scope
+ * (organization-wide for `org`, project-wide for `project`) so re-observing a
+ * fact merges into the same row. `status` is the simple lifecycle: `archived`
+ * rows stay for review but are excluded from agent retrieval and context.
  */
 export const memories = sqliteTable(
   'memories',
   {
-    projectId: text('project_id')
+    orgId: text('org_id')
       .notNull()
-      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
+      .references(() => organizations.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
     id: text('id').notNull(),
+    projectId: text('project_id'),
+    visibility: text('visibility').$type<MemoryVisibility>().notNull().default('org'),
     status: text('status').$type<MemoryStatus>().notNull().default('active'),
     pinned: integer('pinned', { mode: 'boolean' }).notNull().default(false),
     content: text('content').notNull(),
@@ -37,17 +45,20 @@ export const memories = sqliteTable(
     updatedAt: integer('updated_at').notNull(),
   },
   (table) => ({
-    pk: primaryKey({ columns: [table.projectId, table.id] }),
-    fingerprintUnique: uniqueIndex('memories_project_fingerprint_unique').on(
-      table.projectId,
-      table.fingerprint,
-    ),
-    projectStatusIdx: index('idx_memories_project_status').on(
-      table.projectId,
-      table.status,
-      table.updatedAt,
-    ),
+    pk: primaryKey({ columns: [table.orgId, table.id] }),
+    orgFingerprintUnique: uniqueIndex('memories_org_fingerprint_unique')
+      .on(table.orgId, table.fingerprint)
+      .where(sql`${table.visibility} = 'org'`),
+    projectFingerprintUnique: uniqueIndex('memories_project_fingerprint_unique')
+      .on(table.orgId, table.projectId, table.fingerprint)
+      .where(sql`${table.visibility} = 'project'`),
+    orgStatusIdx: index('idx_memories_org_status').on(table.orgId, table.status, table.updatedAt),
+    orgProjectIdx: index('idx_memories_org_project').on(table.orgId, table.projectId),
     statusCheck: check('memories_status_check', sql`${table.status} in ('active', 'archived')`),
+    visibilityCheck: check(
+      'memories_visibility_check',
+      sql`(${table.visibility} = 'org') OR (${table.visibility} = 'project' AND ${table.projectId} IS NOT NULL)`,
+    ),
   }),
 );
 
@@ -55,8 +66,10 @@ export type MemoryRow = typeof memories.$inferSelect;
 
 export function recordToMemoryRow(record: MemoryRecord): typeof memories.$inferInsert {
   return {
-    projectId: record.projectId,
+    orgId: record.orgId,
     id: record.id,
+    projectId: record.projectId,
+    visibility: record.visibility,
     status: record.status,
     pinned: record.pinned ?? false,
     content: record.content,
@@ -71,7 +84,9 @@ export function recordToMemoryRow(record: MemoryRecord): typeof memories.$inferI
 export function memoryRowToRecord(row: MemoryRow): MemoryRecord {
   return {
     id: row.id,
+    orgId: row.orgId,
     projectId: row.projectId,
+    visibility: row.visibility,
     status: row.status,
     pinned: Boolean(row.pinned),
     content: row.content,

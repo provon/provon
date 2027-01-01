@@ -52,11 +52,7 @@ export function createGatewaySnapshotUpstreamResolver(
   const loadBalancer = options.loadBalancer ?? new GatewayLoadBalancer();
   return async (input) => {
     const snapshot = input.runtimeSnapshot;
-    if (
-      !snapshot?.enabled ||
-      snapshot.organizationId !== input.requestContext.organizationId ||
-      snapshot.projectId !== input.requestContext.projectId
-    )
+    if (!snapshot?.enabled || snapshot.organizationId !== input.requestContext.organizationId)
       return null;
     if (input.authType && input.authType !== 'byok') return null;
     const providerConfig = findGatewayProviderConfig(snapshot.config, input.provider);
@@ -75,7 +71,7 @@ export function createGatewaySnapshotUpstreamResolver(
       requestMetadata: input.requestMetadata,
       requestModel: input.requirements?.model,
       loadBalancer,
-      scope: `${snapshot.projectId}:${input.provider}:target-routing-policy`,
+      scope: `${snapshot.organizationId}:${input.provider}:target-routing-policy`,
     }).map((upstream, index) => ({ ...upstream, routingPriority: index / 1000 }));
   };
 }

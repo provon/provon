@@ -8,7 +8,7 @@ export interface ModelCatalogEntry {
 }
 
 export type ModelPricingSource = 'default' | 'custom' | 'provided' | 'unmatched';
-export type ModelPriceDefinitionSource = 'default' | 'project_override' | 'project_custom';
+export type ModelPriceDefinitionSource = 'default' | 'org_override' | 'org_custom';
 
 export type PricingTierOperator = 'gt' | 'gte' | 'lt' | 'lte' | 'eq' | 'neq';
 
@@ -72,7 +72,6 @@ export interface ModelCostInput {
 
 export interface ModelPriceListInput {
   organizationId: string;
-  projectId: string;
   providerId?: string | null;
 }
 
@@ -86,13 +85,11 @@ export interface ModelPriceUpsertInput extends ModelPriceListInput {
 
 export interface ModelPriceDeleteInput {
   organizationId: string;
-  projectId: string;
   id: string;
 }
 
-export type ProjectModelPriceRecord = Omit<ModelPrice, 'catalogId'> & {
+export type OrganizationModelPriceRecord = Omit<ModelPrice, 'catalogId'> & {
   organizationId: string;
-  projectId: string;
   source: Exclude<ModelPriceDefinitionSource, 'default'>;
   baseModelPriceId: string | null;
   createdAt: number;
@@ -100,8 +97,8 @@ export type ProjectModelPriceRecord = Omit<ModelPrice, 'catalogId'> & {
 };
 
 export interface ModelPricingStore {
-  list(input: ModelPriceListInput): Promise<ProjectModelPriceRecord[]>;
-  upsert(input: ModelPriceUpsertInput): Promise<ProjectModelPriceRecord>;
+  list(input: ModelPriceListInput): Promise<OrganizationModelPriceRecord[]>;
+  upsert(input: ModelPriceUpsertInput): Promise<OrganizationModelPriceRecord>;
   delete(input: ModelPriceDeleteInput): Promise<void>;
   reset(input: ModelPriceDeleteInput): Promise<void>;
 }

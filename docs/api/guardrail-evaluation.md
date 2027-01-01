@@ -1,6 +1,6 @@
 ---
 description: Internal wire contract for POST /v1/guard used by the SDKs and agent hooks — the synchronous allow, deny, or ask decision for a pending tool call, including envelope fields, limits, response shape, and errors.
-updated: 2026-12-24
+updated: 2026-12-31
 ---
 
 # Guardrail Evaluation API
@@ -11,10 +11,10 @@ body, never proxies provider traffic, and never executes or rewrites the call. T
 internal wire contract used by [Agent hooks](../connect/agent-hooks.md) and the
 [SDKs](../connect/sdks.md); it is not an integration path — use an SDK or agent hooks to integrate.
 
-| Method | Path                            | Purpose                                                | Capability                       |
-| ------ | ------------------------------- | ------------------------------------------------------ | -------------------------------- |
-| `POST` | `/v1/guard`                     | Decide one pending tool call; project derived from key | `guard:invoke` (default key)     |
-| `POST` | `/v1/projects/:projectId/guard` | Same, project-scoped for sessions / explicit callers   | `guard:invoke` or `project:read` |
+| Method | Path                            | Purpose                                                                 | Capability                       |
+| ------ | ------------------------------- | ----------------------------------------------------------------------- | -------------------------------- |
+| `POST` | `/v1/guard`                     | Decide one pending tool call; project from key or `x-provon-project-id` | `guard:invoke` (default key)     |
+| `POST` | `/v1/projects/:projectId/guard` | Same, project-qualified for sessions / explicit callers                 | `guard:invoke` or `project:read` |
 
 ```mermaid
 sequenceDiagram
@@ -101,9 +101,12 @@ same `conversationId`. Apply `decision` before the tool runs; `status=not_evalua
 
 ## Authentication and trace headers
 
-- `Authorization: Bearer <PROVON_API_KEY>` with `guard:invoke`. The default project key includes it.
-  The key-derived `/v1/guard` route rejects session callers; use the project-scoped path with a
-  session or a key scoped to that project. See [Authentication](./authentication.md).
+- `Authorization: Bearer <PROVON_API_KEY>` with `guard:invoke`; the default key includes it. The
+  key-derived `/v1/guard` route rejects session callers — sessions use the project-qualified path.
+  A project-scoped key attributes the evaluation to its project. An organization API key names the
+  project through `x-provon-project-id` (or the project-qualified path); without a project target it
+  still evaluates organization rules, and model-backed reviews plus project trace attribution and
+  decision-span recording are skipped. See [Authentication](./authentication.md).
 - Optional `x-otel-trace-id` (32 hex) and `x-otel-parent-span-id` (16 hex). For agent-hook requests
   (which upload their own decision span) both valid headers write model-review calls for
   `deny`/`ask` decisions under that trace, parented to the hook span. Invalid ids are ignored.
@@ -295,25 +298,25 @@ Runtime posture and workspace facts are client-reported claims: `unknown` does n
 }
 ```
 
-| Field                | Type           | Description                                                                                           |
-| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------- |
-| `evaluationId`       | string         | Stable review lifecycle id, including retries (`rev_` + 24 hex)                                       |
-| `cursor`             | string \| null | Watermark to echo on the next incremental request                                                     |
-| `status`             | enum           | How the review ended: see [status and reasons](#status-and-notevaluatedreason)                        |
-| `decision`           | enum           | Host action: `allow` · `deny` · `ask`                                                                 |
-| `mode`               | enum           | Resolved posture: `off` (no enabled rule) · `enforce`. Audit is a per-rule action, not a project mode |
-| `callId`             | string         | Echo of the reviewed action identity (hash when omitted)                                              |
-| `actionHash`         | string         | `sha256:` hash of canonical `kind`, `name`, and full `arguments`                                      |
-| `matched`            | boolean        | At least one rule decision was produced                                                               |
-| `wouldBlock`         | boolean        | Blocking determination independent of an `audit` rule action or shadow posture                        |
-| `wouldAsk`           | boolean        | Whether the determination would require confirmation                                                  |
-| `decisionSource`     | enum           | `rule` · `model` · `fallback` · `none`                                                                |
-| `assessment`         | object \| null | Model assessment; `null` when no model assessment ran                                                 |
-| `rule`               | object \| null | Deciding rule detail; `null` when no rule applied                                                     |
-| `reason`             | string \| null | Client-safe explanation; never matched text, arguments, or raw model output (≤ 240 chars)             |
-| `failure`            | object \| null | `{ kind, retryable, message }`; present on failure/timeout                                            |
-| `durationMs`         | number         | Total server-side review time                                                                         |
-| `notEvaluatedReason` | enum?          | Present only when `status=not_evaluated`                                                              |
+| Field                | Type           | Description                                                                                                 |
+| -------------------- | -------------- | ----------------------------------------------------------------------------------------------------------- |
+| `evaluationId`       | string         | Stable review lifecycle id, including retries (`rev_` + 24 hex)                                             |
+| `cursor`             | string \| null | Watermark to echo on the next incremental request                                                           |
+| `status`             | enum           | How the review ended: see [status and reasons](#status-and-notevaluatedreason)                              |
+| `decision`           | enum           | Host action: `allow` · `deny` · `ask`                                                                       |
+| `mode`               | enum           | Resolved posture: `off` (no enabled rule) · `enforce`. Audit is a per-rule action, not an organization mode |
+| `callId`             | string         | Echo of the reviewed action identity (hash when omitted)                                                    |
+| `actionHash`         | string         | `sha256:` hash of canonical `kind`, `name`, and full `arguments`                                            |
+| `matched`            | boolean        | At least one rule decision was produced                                                                     |
+| `wouldBlock`         | boolean        | Blocking determination independent of an `audit` rule action or shadow posture                              |
+| `wouldAsk`           | boolean        | Whether the determination would require confirmation                                                        |
+| `decisionSource`     | enum           | `rule` · `model` · `fallback` · `none`                                                                      |
+| `assessment`         | object \| null | Model assessment; `null` when no model assessment ran                                                       |
+| `rule`               | object \| null | Deciding rule detail; `null` when no rule applied                                                           |
+| `reason`             | string \| null | Client-safe explanation; never matched text, arguments, or raw model output (≤ 240 chars)                   |
+| `failure`            | object \| null | `{ kind, retryable, message }`; present on failure/timeout                                                  |
+| `durationMs`         | number         | Total server-side review time                                                                               |
+| `notEvaluatedReason` | enum?          | Present only when `status=not_evaluated`                                                                    |
 
 ### `status` and `notEvaluatedReason`
 
@@ -362,18 +365,18 @@ Runtime posture and workspace facts are client-reported claims: `unknown` does n
 
 ## Decision semantics
 
-| Condition                                                              | Decision                                                                                 |
-| ---------------------------------------------------------------------- | ---------------------------------------------------------------------------------------- |
-| `pDeny >= denyAt` (default `80`)                                       | `deny`                                                                                   |
-| `askAt <= pDeny < denyAt` (default `40`)                               | `ask`                                                                                    |
-| `pDeny < askAt`                                                        | `allow`                                                                                  |
-| A deterministic rule returns `block` and no higher-risk result         | `deny`                                                                                   |
-| A rule returns `ask`, or requires `transform` at this boundary         | `ask`                                                                                    |
-| Compacted session, no root instruction visible, intrinsic risk ≠ `low` | `ask`                                                                                    |
-| Truncated transcript/arguments could change authorization              | `ask`                                                                                    |
-| Deciding rule action is `audit`                                        | `allow` with the match recorded; it does not downgrade other rules                       |
-| A rule reported a verdict before the deadline fired                    | Keep the rule verdict (an audit verdict still allows with its match recorded)            |
-| Review failed / timed out with no rule verdict                         | Project `onEvaluationFailure` (default `ask`); HTTP 200 with `status=failed`/`timed_out` |
+| Condition                                                              | Decision                                                                                      |
+| ---------------------------------------------------------------------- | --------------------------------------------------------------------------------------------- |
+| `pDeny >= denyAt` (default `80`)                                       | `deny`                                                                                        |
+| `askAt <= pDeny < denyAt` (default `40`)                               | `ask`                                                                                         |
+| `pDeny < askAt`                                                        | `allow`                                                                                       |
+| A deterministic rule returns `block` and no higher-risk result         | `deny`                                                                                        |
+| A rule returns `ask`, or requires `transform` at this boundary         | `ask`                                                                                         |
+| Compacted session, no root instruction visible, intrinsic risk ≠ `low` | `ask`                                                                                         |
+| Truncated transcript/arguments could change authorization              | `ask`                                                                                         |
+| Deciding rule action is `audit`                                        | `allow` with the match recorded; it does not downgrade other rules                            |
+| A rule reported a verdict before the deadline fired                    | Keep the rule verdict (an audit verdict still allows with its match recorded)                 |
+| Review failed / timed out with no rule verdict                         | Organization `onEvaluationFailure` (default `ask`); HTTP 200 with `status=failed`/`timed_out` |
 
 `transform` cannot be applied before a tool runs. Hosts without a confirmation flow must downgrade
 `ask` to `deny`. If `actionHash` does not match the pending action, ignore the response or ask.
@@ -420,7 +423,7 @@ actual task.
   decides `audit` (record only), `block`, or `ask`/`transform`.
 - The `action-authorization` catalog rule ships with `defaultAction: audit` in built-in seeds.
   Review the `pDeny` distribution, then set it to `block`/`ask`. To shadow it in an enforcing
-  project, keep its action `audit` while deterministic rules block and compare
+  organization, keep its action `audit` while deterministic rules block and compare
   `assessment.outcome` with `decision`.
 - The guard review deadline is **7s**; client timeouts should be longer (the SDKs default to 8s).
 
@@ -443,23 +446,23 @@ actual task.
 | `401`  | `UNAUTHORIZED`          | Missing or invalid key; key-derived route called by a session                                                                                                                                     |
 | `403`  | `FORBIDDEN`             | Key lacks `guard:invoke` (or session lacks `project:read`)                                                                                                                                        |
 | `413`  | `PAYLOAD_TOO_LARGE`     | Request body exceeds the route body limit (512 KiB for guard)                                                                                                                                     |
-| `503`  | `SETTINGS_UNAVAILABLE`  | Project guardrail settings could not load; apply fail mode                                                                                                                                        |
+| `503`  | `SETTINGS_UNAVAILABLE`  | Organization guardrail settings could not load; apply fail mode                                                                                                                                   |
 | `503`  | `GUARD_UNAVAILABLE`     | Guard decisions are not wired in this deployment                                                                                                                                                  |
 
 A known policy with a failed evaluation returns HTTP `200` with `status=failed`/`timed_out`, the
-project failure-policy `decision`, and a populated `failure`.
+organization failure-policy `decision`, and a populated `failure`.
 
 ## Troubleshooting
 
 | Symptom                                      | Cause                                        | Fix                                                            |
 | -------------------------------------------- | -------------------------------------------- | -------------------------------------------------------------- |
-| `401` / `403`                                | Bad key or missing `guard:invoke`            | Use a default-capability project key                           |
+| `401` / `403`                                | Bad key or missing `guard:invoke`            | Use a default-capability API key                               |
 | `400 … cursor does not match conversationId` | Cursor reused across conversations           | Echo each cursor only with its own `conversationId`            |
 | `400 … 'stage' is no longer part…`           | Legacy dispatch field sent                   | Remove removed selectors; send the pending `toolCall` directly |
 | `413`                                        | Body over 512 KiB                            | Send incremental `delta`; trim arguments/output                |
 | `503 SETTINGS_UNAVAILABLE`                   | Settings load failure                        | Retry; hooks apply their fail mode                             |
 | `status=not_evaluated`                       | No rule/evidence or missing root instruction | Inspect `notEvaluatedReason`; do not treat as allow            |
-| `status=failed` / `timed_out`                | Review error or deadline                     | Inspect `failure`; apply the project failure policy            |
+| `status=failed` / `timed_out`                | Review error or deadline                     | Inspect `failure`; apply the organization failure policy       |
 
 ## Out of scope
 

@@ -1,6 +1,12 @@
-import type { ProjectApiKeyStore } from '@provon/auth/credentials/project-api-key-store';
+import type {
+  DeviceAgentConnections,
+  ProjectApiKeyStore,
+} from '@provon/auth/credentials/project-api-key-store';
 import type { ApiKeyCapability } from '@provon/auth/credentials/api-key-capabilities';
+import type { ApiKeyScope } from '@provon/auth/credentials/api-key';
+import { ForbiddenError } from '@provon/auth/resolver';
 import type { SessionUser } from '@provon/tenancy/session-user';
+import { WorkspaceValidationError } from '@provon/tenancy/workspace-store';
 import type {
   CreateGatewayUsagePolicyInput,
   GatewayUsageLimitStore,
@@ -9,8 +15,8 @@ import type {
   UpdateGatewayUsagePolicyInput,
 } from '@provon/gateway/usage/limits';
 import {
+  assertOrganizationPermission,
   assertProjectOrganizationId,
-  assertProjectPermission,
 } from '../auth/session-authorization.js';
 import type { ProjectApiKeysView, ProjectApiKeyUsagePolicyView } from '../workbench/api-types.js';
 
@@ -34,16 +40,42 @@ export interface ProjectApiKeyServiceOptions {
   usageLimitStore?: GatewayUsageLimitStore;
 }
 
+export interface CreateApiKeyForUserInput {
+  name?: string | null;
+  capabilities?: readonly ApiKeyCapability[];
+  /** Defaults to `org`: the key acts on every project in the organization. */
+  scope?: ApiKeyScope;
+  /** Required when `scope` is `project`; must belong to the organization. */
+  projectId?: string | null;
+}
+
+/**
+ * API key management. Keys belong to the organization: `org` keys (the
+ * default) reach every project in it, `project` keys are restricted to one
+ * project for tighter security scope.
+ */
 export class ProjectApiKeyService {
   constructor(private readonly options: ProjectApiKeyServiceOptions) {}
 
-  async createForUser(
-    user: SessionUser,
-    projectId: string,
-    input: { name?: string | null; capabilities?: readonly ApiKeyCapability[] },
-  ) {
-    assertProjectPermission(user, projectId, 'project:apiKeys:write');
+  async createForUser(user: SessionUser, organizationId: string, input: CreateApiKeyForUserInput) {
+    const organization = assertOrganizationPermission(user, organizationId, 'organization:update');
+    const scope: ApiKeyScope = input.scope ?? 'org';
+    let projectId: string | null = null;
+    if (scope === 'project') {
+      if (!input.projectId)
+        throw new WorkspaceValidationError('Project-scoped API keys require a projectId');
+      if (!organization.projects.some((project) => project.id === input.projectId)) {
+        throw new ForbiddenError('Forbidden');
+      }
+      projectId = input.projectId;
+    } else if (input.projectId) {
+      throw new WorkspaceValidationError(
+        'Organization-scoped API keys cannot be restricted to a project',
+      );
+    }
     return this.options.apiKeyStore.create({
+      organizationId,
+      scope,
       projectId,
       createdByUserId: user.id,
       name: input.name,
@@ -51,41 +83,97 @@ export class ProjectApiKeyService {
     });
   }
 
+  /**
+   * Issues the default organization key for a project that was just created in
+   * this request. The organization gets one organization-scoped default key;
+   * when an active one already exists no new key is minted (its secret cannot
+   * be shown again). Authorization is the project-creation check that already
+   * admitted the caller.
+   */
+  async createDefaultKeyForNewOrganization(input: {
+    organizationId: string;
+    createdByUserId: string;
+  }) {
+    const existing = await this.options.apiKeyStore.list({
+      organizationId: input.organizationId,
+    });
+    if (existing.some((key) => key.scope === 'org')) return undefined;
+    return this.options.apiKeyStore.create({
+      organizationId: input.organizationId,
+      scope: 'org',
+      projectId: null,
+      createdByUserId: input.createdByUserId,
+      name: 'Default API key',
+    });
+  }
+
   async renameForUser(
     user: SessionUser,
-    projectId: string,
+    organizationId: string,
     input: { keyId: string; name?: string | null },
   ) {
-    assertProjectPermission(user, projectId, 'project:apiKeys:write');
+    assertOrganizationPermission(user, organizationId, 'organization:update');
     return this.options.apiKeyStore.rename({
-      projectId,
+      organizationId,
       keyId: input.keyId,
       name: input.name,
     });
   }
 
-  async revokeForUser(user: SessionUser, projectId: string, keyId: string) {
-    assertProjectPermission(user, projectId, 'project:apiKeys:write');
-    return this.options.apiKeyStore.revoke({ projectId, keyId });
+  async revokeForUser(user: SessionUser, organizationId: string, keyId: string) {
+    assertOrganizationPermission(user, organizationId, 'organization:update');
+    return this.options.apiKeyStore.revoke({ organizationId, keyId });
   }
 
-  async listForUser(user: SessionUser, projectId: string) {
-    assertProjectPermission(user, projectId, 'project:read');
-    return this.options.apiKeyStore.list({ projectId });
+  async listForUser(user: SessionUser, organizationId: string) {
+    assertOrganizationPermission(user, organizationId, 'organization:read');
+    return this.options.apiKeyStore.list({ organizationId });
   }
 
-  async getViewForUser(user: SessionUser, projectId: string): Promise<ProjectApiKeysView> {
-    assertProjectPermission(user, projectId, 'project:read');
-    const usageLimitStore = this.requireUsageLimitStore();
+  listDeviceAgentConnectionsForUser(user: SessionUser, organizationId: string) {
+    assertOrganizationPermission(user, organizationId, 'organization:read');
+    return this.options.apiKeyStore.listDeviceAgentConnections(organizationId);
+  }
+
+  revokeAgentDevice(
+    organizationId: string,
+    deviceId: string,
+    runnerCredentialKeyIds: readonly string[],
+  ) {
+    return this.options.apiKeyStore.revokeAgentDevice({
+      organizationId,
+      deviceId,
+      runnerCredentialKeyIds,
+    });
+  }
+
+  replaceDeviceAgentConnections(
+    organizationId: string,
+    keyId: string,
+    connections: DeviceAgentConnections,
+  ) {
+    return this.options.apiKeyStore.replaceDeviceAgentConnections(
+      { organizationId, keyId },
+      connections.agents.length > 0 ? connections : null,
+    );
+  }
+
+  /** Project-qualified convenience: keys of the organization owning the project. */
+  listForProjectUser(user: SessionUser, projectId: string) {
     const organizationId = assertProjectOrganizationId(user, projectId);
-    const project = findProject(user, projectId);
+    return this.listForUser(user, organizationId);
+  }
+
+  async getViewForUser(user: SessionUser, organizationId: string): Promise<ProjectApiKeysView> {
+    const organization = assertOrganizationPermission(user, organizationId, 'organization:read');
+    const usageLimitStore = this.requireUsageLimitStore();
     const nowMs = Date.now();
-    const [apiKeys, projectPolicies] = await Promise.all([
-      this.options.apiKeyStore.list({ projectId }),
-      usageLimitStore.listPolicies({ organizationId, projectId }),
+    const [apiKeys, organizationPolicies] = await Promise.all([
+      this.options.apiKeyStore.list({ organizationId }),
+      usageLimitStore.listPolicies({ organizationId }),
     ]);
     const apiKeyIds = new Set(apiKeys.map((apiKey) => apiKey.id));
-    const policies = projectPolicies.filter(
+    const policies = organizationPolicies.filter(
       (policy) => policy.apiKeyId !== null && apiKeyIds.has(policy.apiKeyId),
     );
     const usageSummaries =
@@ -94,11 +182,10 @@ export class ProjectApiKeyService {
     const policiesByApiKeyId = groupPoliciesByApiKey(policies, usageByPolicyId, nowMs);
 
     return {
-      project: {
-        id: project.id,
-        organizationId,
-        name: project.name,
-        role: project.role,
+      organization: {
+        id: organization.id,
+        name: organization.name,
+        role: organization.role,
       },
       apiKeys: apiKeys.map((apiKey) => ({
         ...apiKey,
@@ -109,14 +196,13 @@ export class ProjectApiKeyService {
 
   async createUsagePolicyForUser(
     user: SessionUser,
-    projectId: string,
+    organizationId: string,
     input: CreateProjectApiKeyUsagePolicyInput,
   ) {
-    assertProjectPermission(user, projectId, 'project:apiKeys:write');
-    const organizationId = assertProjectOrganizationId(user, projectId);
+    assertOrganizationPermission(user, organizationId, 'organization:update');
     return this.requireUsageLimitStore().createPolicy({
       organizationId,
-      projectId,
+      projectId: null,
       apiKeyId: input.keyId,
       model: input.model ?? null,
       metric: input.metric,
@@ -130,14 +216,13 @@ export class ProjectApiKeyService {
 
   async updateUsagePolicyForUser(
     user: SessionUser,
-    projectId: string,
+    organizationId: string,
     input: UpdateProjectApiKeyUsagePolicyInput,
   ) {
-    assertProjectPermission(user, projectId, 'project:apiKeys:write');
-    const organizationId = assertProjectOrganizationId(user, projectId);
+    assertOrganizationPermission(user, organizationId, 'organization:update');
     return this.requireUsageLimitStore().updatePolicy({
       organizationId,
-      projectId,
+      projectId: null,
       apiKeyId: input.keyId,
       policyId: input.policyId,
       enabled: input.enabled,
@@ -149,14 +234,13 @@ export class ProjectApiKeyService {
 
   async deleteUsagePolicyForUser(
     user: SessionUser,
-    projectId: string,
+    organizationId: string,
     input: { keyId: string; policyId: string },
   ) {
-    assertProjectPermission(user, projectId, 'project:apiKeys:write');
-    const organizationId = assertProjectOrganizationId(user, projectId);
+    assertOrganizationPermission(user, organizationId, 'organization:update');
     return this.requireUsageLimitStore().deletePolicy({
       organizationId,
-      projectId,
+      projectId: null,
       apiKeyId: input.keyId,
       policyId: input.policyId,
     });
@@ -167,14 +251,6 @@ export class ProjectApiKeyService {
     if (!store) throw new Error('Gateway usage control is not configured for this runtime');
     return store;
   }
-}
-
-function findProject(user: SessionUser, projectId: string) {
-  for (const organization of user.organizations) {
-    const project = organization.projects.find((candidate) => candidate.id === projectId);
-    if (project) return project;
-  }
-  throw new Error('Project not found in workspace session');
 }
 
 function groupPoliciesByApiKey(

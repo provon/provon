@@ -30,6 +30,44 @@ describe('chooseDashboardTimeBucket', () => {
 });
 
 describe('compileWidgetSql', () => {
+  it('uses the same span-time and cost columns for grouped and total agent spend', () => {
+    const query = {
+      view: 'spans',
+      shape: 'timeseries',
+      metric: 'total_cost',
+      timeBucket: 'hour',
+      timeBasis: 'span_start',
+    } as const;
+    for (const dimensions of [undefined, ['service']]) {
+      const compiled = compileWidgetSql(TEST_PROJECT_ID, 3600000, 7200000, {
+        id: 'spend',
+        title: 'Spend',
+        query: { ...query, dimensions },
+      });
+      expect(compiled.source).toBe('spans');
+      expect(compiled.sql).toContain('CAST(start_ms AS BIGINT)');
+      expect(compiled.sql).toContain('SUM(coalesce(total_cost_usd, 0))');
+      if (dimensions) expect(compiled.sql).toContain("nullif(service_name, '')");
+    }
+  });
+
+  it('counts tokens from model calls and keeps invocation aggregates out of hourly usage', () => {
+    const compiled = compileWidgetSql(TEST_PROJECT_ID, 3600000, 7200000, {
+      id: 'input',
+      title: 'Input tokens',
+      query: {
+        view: 'spans',
+        shape: 'timeseries',
+        metric: 'model_input_tokens',
+        timeBucket: 'hour',
+      },
+    });
+    expect(compiled.source).toBe('spans');
+    expect(compiled.sql).toContain(
+      "SUM(input_tokens) FILTER (WHERE lower(coalesce(span_type, '')) IN ('inference', 'embeddings', 'llm'))",
+    );
+  });
+
   it('emits numbered placeholders matching the bound parameter list', () => {
     const compiled = compileWidgetSql('default', 1000, 2000, {
       id: 'widget_total_traces',
@@ -1112,6 +1150,27 @@ describe('DuckDBTelemetryDashboardQueryService', () => {
     expect(result.widgets[0]!.status).toBe('success');
     expect(result.widgets[0]!.result.rows).toEqual([]);
     expect(calls).toHaveLength(1);
+  });
+
+  it('resolves an unbounded span-time series against the span extent', async () => {
+    const statements: string[] = [];
+    const executor: TelemetryQueryExecutor = {
+      async execute(query) {
+        statements.push(query.sql);
+        return { rows: [] };
+      },
+    };
+    const service = new DuckDBTelemetryDashboardQueryService({ executor });
+    const widget = timeseriesWidget('hourly');
+    widget.query.timeBasis = 'span_start';
+    const result = await service.executeWidgetsWithPriorRange(
+      TEST_PROJECT_ID,
+      [widget],
+      0,
+      1_793_538_144_039,
+    );
+    expect(statements).toEqual([expect.stringContaining('min(start_ms) AS min_ms')]);
+    expect(result.widgets[0]).toMatchObject({ status: 'success', result: { rows: [] } });
   });
 });
 

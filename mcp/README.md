@@ -1,8 +1,8 @@
 # Provon MCP
 
 A standalone, read-only MCP server that lets coding agents investigate one Provon project:
-traces, conversations, check rules/context, and guardrail configuration. It does not collect
-check results or mutate project data.
+traces, conversations, guides context, and guardrail configuration. It does not evaluate work
+or mutate project data.
 
 This is not the Provon MCP gateway. The gateway governs tools your agents call; this server is a
 client of the Provon API, so an agent can investigate what happened in a project without a custom
@@ -24,8 +24,7 @@ integration.
 | `get_trajectory_content`      | Full input/output messages for up to 64 trajectory steps in one batch               |
 | `list_observed_users`         | Application users with trace, conversation, error, token, and cost rollups          |
 | `get_observed_user`           | One observed application user                                                       |
-| `list_check_rules`            | Project check rule catalog with enabled state and configuration                     |
-| `get_check_context`           | Enabled rules rendered as agent session context and a Markdown skill document       |
+| `get_guides_context`          | Enabled guides rendered as agent session context and a Markdown skill document      |
 | `get_guardrails`              | Guardrail mode, parallel-check setting, and the rule summary                        |
 | `get_guardrail_stats`         | Per-guardrail hit and affected-trace counts for a time window                       |
 
@@ -42,8 +41,7 @@ longer than `content_limit` (default 20,000 characters) and report `truncated`.
 `search_traces`, `get_trace_stats`, and `list_conversations` accept a structured `filters` array for
 columns such as `guardrail_rules`, `provider`, `agent`, `workflow`, `userId`, `conversationId`, and
 numeric duration/cost/token thresholds. Supported columns are listed in each tool description.
-`include_details` on `get_guardrails` and `list_check_rules` returns rule parameters and
-configuration on request.
+`include_details` on `get_guardrails` returns rule parameters and configuration on request.
 
 Status values are normalized to the filter vocabulary (`ok`, `error`, `unknown`). Trace summaries
 include aggregate guardrail hit counts keyed by guardrail plugin id (for example
@@ -56,7 +54,7 @@ include aggregate guardrail hit counts keyed by guardrail plugin id (for example
 - A Provon project API key with the capabilities for the tools you use:
   - `telemetry:read` for traces, spans, conversations, observed users, trace stats, and
     guardrail stats.
-  - `checks:read` for check rules and check context.
+  - `guides:read` for the guides context.
   - `guard:invoke` (or `gateway:manage`) for `get_guardrails`.
   - `workspace:read` for automatic project discovery and `get_project`.
     Default project API keys include all of these.

@@ -186,14 +186,6 @@ describe('D1MeteredUsageLedger', () => {
           tokenUsage: { input: 4, cacheRead: 1, cacheWrite: 0, output: 2, reasoning: 0 },
           occurredAt: JAN_15,
         },
-        {
-          organizationId: 'org_1',
-          projectId: 'project_1',
-          meter: 'check_runs',
-          meteredObjectId: 'analysis_1',
-          usageUnits: 1,
-          occurredAt: JAN_15,
-        },
       ],
     });
     await ledger.commitUsageFacts({
@@ -218,7 +210,6 @@ describe('D1MeteredUsageLedger', () => {
       usageByMeter: {
         gateway_requests: 0,
         telemetry_records: 0,
-        check_runs: 1,
         model_tokens: 10,
         storage_byte_days: 0,
       },
@@ -249,7 +240,6 @@ describe('D1MeteredUsageLedger', () => {
       usageByMeter: {
         gateway_requests: 0,
         telemetry_records: 0,
-        check_runs: 0,
         model_tokens: 0,
         storage_byte_days: 0,
       },
@@ -258,7 +248,6 @@ describe('D1MeteredUsageLedger', () => {
       usageByMeter: {
         gateway_requests: 0,
         telemetry_records: 0,
-        check_runs: 0,
         model_tokens: 0,
         storage_byte_days: 0,
       },

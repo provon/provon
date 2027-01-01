@@ -22,10 +22,10 @@ describe('guardrail rule seed', () => {
       await applyMetaDbMigrations(client);
       await seedWorkspace(db, organizationId, projectId);
 
-      const count = await seedGuardrailRules(db, projectId);
+      const count = await seedGuardrailRules(db, organizationId);
       expect(count).toBe(17);
 
-      const stored = await new DrizzleRuleStore(db).listRules(projectId, {
+      const stored = await new DrizzleRuleStore(db).listRules(organizationId, {
         owner: ENFORCE_OWNER,
       });
       const rules = stored.map((entry) => canonicalToGuardrailRule(entry.rule));
@@ -57,7 +57,10 @@ describe('guardrail rule seed', () => {
         expect(byId.get(id)?.enabled, id).toBe(false);
       }
 
-      const family = await new DrizzleRuleStore(db).getFamilySettings(projectId, ENFORCE_OWNER);
+      const family = await new DrizzleRuleStore(db).getFamilySettings(
+        organizationId,
+        ENFORCE_OWNER,
+      );
       // Project-wide mode was removed; enforcement lives on rule enabled/action.
       expect(family?.globalMode).toBeUndefined();
     } finally {

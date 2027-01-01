@@ -16,7 +16,7 @@ interface SeedProjectCapability {
 
 /**
  * The `gateway` project capability holds only the gateway-owned settings slice
- * in `project_gateway_settings.config_json`. Guardrail enforcement rules live
+ * in `organization_gateway_settings.config_json`. Guardrail enforcement rules live
  * in the unified `rules` table and are seeded by `seedGuardrailRules`.
  *
  * The gateway slice keys must survive `normalizeGatewayConfig` (unknown keys
@@ -121,6 +121,7 @@ async function sealDemoIntegrationSecret(input: {
 
 export async function seedProjectCapabilities(
   db: MetaDb,
+  organizationId: string,
   projectId: string,
   anchorMs: number,
   credentialSecretKey: string,
@@ -221,8 +222,8 @@ export async function seedProjectCapabilities(
     })),
   );
 
-  await db.insert(metaSchema.projectGatewaySettings).values({
-    projectId: projectId,
+  await db.insert(metaSchema.organizationGatewaySettings).values({
+    orgId: organizationId,
     enabled: gateway.enabled,
     configJson: gateway.config,
     encryptedSecret: gateway.encryptedSecret,

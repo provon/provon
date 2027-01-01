@@ -16,7 +16,9 @@ describe('dashboard definition normalizer', () => {
           view: 'spans',
           shape,
           metric: 'total_traces',
-          ...(shape === 'breakdown' ? { dimensions: ['status'] } : {}),
+          ...(shape === 'breakdown' || display === 'distribution_trend'
+            ? { dimensions: ['status'] }
+            : {}),
         },
         presentation: {
           display,
@@ -26,7 +28,6 @@ describe('dashboard definition normalizer', () => {
     };
     const normalized = normalizeDashboardDefinition({ widgets: [widget] });
     const result = normalized.widgets[0]!;
-    if (result.kind !== 'query') throw new Error('Expected query widget');
     expect(result.config.presentation.display).toBe(display);
     expect(result.config).not.toHaveProperty('visual');
     expect(result.config.presentation).not.toHaveProperty('kind');
@@ -133,31 +134,47 @@ describe('dashboard definition normalizer', () => {
     },
   );
 
-  it('validates search without fabricating query data or persisting search terms', () => {
-    const search = {
-      kind: 'search',
-      id: 'search',
-      title: 'Search',
-      layout: { columnSpan: 12, rowSpan: 1 },
-      config: { defaultMode: 'auto' },
-    };
-    expect(normalizeDashboardDefinition({ widgets: [search] }).widgets).toEqual([search]);
+  it.each(['search', 'system-topology', 'agent-spend', 'hourly-usage'])(
+    'rejects retired kind %s',
+    (kind) => {
+      expect(() =>
+        normalizeDashboardDefinition({
+          widgets: [
+            {
+              kind,
+              id: 'w',
+              title: 'Widget',
+              layout: { columnSpan: 12, rowSpan: 2 },
+              config: {},
+            },
+          ],
+        }),
+      ).toThrow('kind is invalid');
+    },
+  );
+
+  it.each([
+    [{ additionalMetrics: ['total_spans'], dimensions: ['service'] }, 'ungrouped time series'],
+    [{ additionalMetrics: ['total_traces'] }, 'metrics must be distinct'],
+    [{ additionalMetrics: ['total_cost'] }, 'incompatible additional metric'],
+    [{ autoTimeBucket: true, timeBucket: 'day' }, 'without a fixed bucket'],
+  ])('rejects incompatible time series settings: %j', (settings, message) => {
     expect(() =>
       normalizeDashboardDefinition({
-        widgets: [{ ...search, config: { defaultMode: 'unsupported' } }],
+        widgets: [
+          {
+            kind: 'query',
+            id: 'w',
+            title: 'Traces',
+            layout: { columnSpan: 12, rowSpan: 2 },
+            config: {
+              query: { view: 'spans', shape: 'timeseries', metric: 'total_traces', ...settings },
+              presentation: { display: 'bar', seriesLayout: 'stacked' },
+            },
+          },
+        ],
       }),
-    ).toThrow('search mode');
-    expect(() =>
-      normalizeDashboardDefinition({
-        widgets: [{ ...search, config: { defaultMode: 'auto', query: 'private' } }],
-      }),
-    ).toThrow('does not accept query');
-    expect(() => normalizeDashboardDefinition({ widgets: [{ ...search, query: {} }] })).toThrow(
-      'does not accept query',
-    );
-    expect(() =>
-      normalizeDashboardDefinition({ widgets: [{ ...search, kind: 'unknown' }] }),
-    ).toThrow('kind is invalid');
+    ).toThrow(message);
   });
   it('rejects retired top-level fields and mismatched config shapes', () => {
     const base = { id: 'test', title: 'Test', layout: { columnSpan: 12, rowSpan: 1 } };

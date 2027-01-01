@@ -21,6 +21,7 @@ import { writeSuccess } from '../output.js';
 interface CreateApiKeyOptions {
   name?: string;
   capabilities?: ApiKeyCapability[];
+  scope?: 'org' | 'project';
 }
 
 interface RenameApiKeyOptions {
@@ -44,9 +45,14 @@ interface UpdateUsagePolicyOptions {
   enabled?: boolean;
 }
 
+function parseScope(value: string): 'org' | 'project' {
+  if (value === 'org' || value === 'project') return value;
+  throw new InvalidArgumentError('scope must be org or project');
+}
+
 export function registerApiKeyCommands(program: Command, runtime: CliRuntime): void {
   const apiKeys = new Command('api-keys').description(
-    'Manage project API keys and usage policies.',
+    'Manage organization API keys and usage policies.',
   );
   configureCommandIo(apiKeys, runtime);
 
@@ -60,19 +66,26 @@ export function registerApiKeyCommands(program: Command, runtime: CliRuntime): v
 
   const create = apiKeys
     .command('create')
-    .description('Create a project API key.')
+    .description('Create an API key (organization-scoped by default).')
     .option('--name <name>', 'human-readable key name')
     .option(
       '--capabilities <list>',
       'comma-separated capabilities; omit for all',
       parseCapabilities,
+    )
+    .option(
+      '--scope <org|project>',
+      'key scope: org reaches every project, project is restricted to one',
+      parseScope,
     );
   create.action((options: CreateApiKeyOptions) =>
     runApiAction(runtime, create, async (client) => {
       client.requireProjectId();
-      const body: Record<string, unknown> = {};
+      const scope = options.scope ?? 'org';
+      const body: Record<string, unknown> = { scope };
       if (options.name) body.name = options.name;
       if (options.capabilities) body.capabilities = options.capabilities;
+      if (scope === 'project') body.projectId = client.requireProjectId();
       writeSuccess(runtime, await client.projectApiKeys.createProjectApiKey<unknown>(body));
     }),
   );

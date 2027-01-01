@@ -1,24 +1,25 @@
 ---
 description: Send OTLP/HTTP traces from existing SDKs, frameworks, or an OpenTelemetry Collector to Provon — endpoints, environment variables, and complete language examples.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # OpenTelemetry
 
 Provon accepts standard OTLP/HTTP telemetry: keep your SDK, semantic conventions, and Collector;
-Provon adds trace views, guard decisions, and check rules.
+Provon adds trace views, guard decisions, and guides.
 
 > [!NOTE]
 > OTel is a **passive evidence path** — it cannot block a model/tool call. For real-time enforcement
 > use [Agent hooks](../connect/agent-hooks.md) or the [SDKs](../connect/sdks.md).
-> Model-backed checks run server-side with the model in **Settings → Models**.
+> Model-backed checks run server-side with the model in **Organization Settings → Models**.
 
 Wire contract: [OTLP/HTTP API](../api/otlp.md). Boundaries/fields: [Trace model](./trace-model.md) ·
 [attribute reference](../api/tracing-attributes.md).
 
 ## Prerequisites
 
-- Project key with `telemetry:ingest` (`telemetry:read` for queries); network access to the OTLP
+- API key with `telemetry:ingest` (`telemetry:read` for queries): a project-scoped key targets its
+  project, and an organization API key also sends `x-provon-project-id`; network access to the OTLP
   endpoint; OTLP/gRPC is not exposed; a workload that can set env vars and flush before exit.
 
 ## Choose a path
@@ -40,9 +41,10 @@ layers are intentional.
 ## Quick start
 
 ```bash
-export PROVON_API_KEY="your_project_api_key"
+export PROVON_API_KEY="your_api_key"
 export PROVON_OTEL_URL="https://<your-provon-otel-origin>/v1"
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="$PROVON_OTEL_URL/traces"
+# Organization API keys add the target project: Authorization=Bearer $PROVON_API_KEY,x-provon-project-id=$PROVON_PROJECT_ID
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $PROVON_API_KEY"
 export OTEL_EXPORTER_OTLP_PROTOCOL="http/protobuf"
 export OTEL_RESOURCE_ATTRIBUTES="service.name=support-agent,deployment.environment.name=development"
@@ -55,14 +57,14 @@ second `/v1`. The accepted URL is:
 POST https://<your-provon-otel-origin>/v1/traces
 ```
 
-| Setting                    | Support                                   |
-| -------------------------- | ----------------------------------------- |
-| Transport                  | OTLP over HTTP                            |
-| Encoding                   | Protobuf or JSON                          |
-| Compression                | `gzip`, `deflate`, identity               |
-| Authentication             | `Authorization: Bearer <project API key>` |
-| Capability                 | `telemetry:ingest`                        |
-| Default decoded body limit | 10 MiB (after decompression)              |
+| Setting                    | Support                                                                           |
+| -------------------------- | --------------------------------------------------------------------------------- |
+| Transport                  | OTLP over HTTP                                                                    |
+| Encoding                   | Protobuf or JSON                                                                  |
+| Compression                | `gzip`, `deflate`, identity                                                       |
+| Authentication             | `Authorization: Bearer <API key>` (+ `x-provon-project-id` for organization keys) |
+| Capability                 | `telemetry:ingest`                                                                |
+| Default decoded body limit | 10 MiB (after decompression)                                                      |
 
 Local development: `PROVON_OTEL_URL=http://127.0.0.1:3000/v1`. If the SDK needs a complete URL:
 
@@ -244,8 +246,8 @@ after the agent (`agent.chat`) with `invoke_agent`, `gen_ai.agent.name`, goal in
 `gen_ai.input.messages`, answer in `gen_ai.output.messages`; (2) a **tool child** per call
 (`tool.kb_lookup`) with `execute_tool`, `gen_ai.tool.name`, `.call.id`, `.call.arguments`,
 `.call.result`. Extract inbound W3C `traceparent` so inbound/exported spans share a trace.
-Structured JSON tool results let deterministic checks close cardinality/state contradictions
-without a model; see the [count-contradiction worked example](../checks/index.md#worked-example-count-contradiction).
+Structured JSON tool results let deterministic guardrails close cardinality/state contradictions
+without a model.
 
 ## Raw OTLP request
 
@@ -253,7 +255,8 @@ Verify transport or reproduce an exporter issue with a direct request:
 
 ```bash
 export PROVON_OTEL_URL="https://<your-provon-otel-origin>/v1"
-export PROVON_API_KEY="your_project_api_key"
+export PROVON_API_KEY="your_api_key"
+# Organization API keys also send: -H "x-provon-project-id: $PROVON_PROJECT_ID"
 TRACE_ID="$(openssl rand -hex 16)"
 CONVERSATION_ID="otlp-check-$TRACE_ID"
 START_NS="$(($(date +%s) * 1000000000))"
@@ -292,14 +295,14 @@ readiness.
 
 ## Troubleshooting
 
-| Symptom                      | Check                                                                          |
-| ---------------------------- | ------------------------------------------------------------------------------ |
-| `401` / `403`                | Key, Bearer header, `telemetry:ingest`                                         |
-| No traces                    | OTLP/HTTP not gRPC; flushed; endpoint ends `/v1/traces`                        |
-| Only traces, no logs/metrics | Configure each signal pipeline; unsupported signals return `501`               |
-| No conversation grouping     | Add a stable recognized conversation attribute/header                          |
-| Rejected request             | Content type, encoding, body size, protobuf availability                       |
-| Accepted but missing data    | Background validation errors — [full guide](../get-started/troubleshooting.md) |
+| Symptom                      | Check                                                                              |
+| ---------------------------- | ---------------------------------------------------------------------------------- |
+| `401` / `403`                | Key, Bearer header, `telemetry:ingest`, or organization key missing project header |
+| No traces                    | OTLP/HTTP not gRPC; flushed; endpoint ends `/v1/traces`                            |
+| Only traces, no logs/metrics | Configure each signal pipeline; unsupported signals return `501`                   |
+| No conversation grouping     | Add a stable recognized conversation attribute/header                              |
+| Rejected request             | Content type, encoding, body size, protobuf availability                           |
+| Accepted but missing data    | Background validation errors — [full guide](../get-started/troubleshooting.md)     |
 
 ## Next
 

@@ -3,12 +3,12 @@ import { isRecord } from '../http/request/payload.js';
 
 /**
  * Strict wire validation for the unified Rules write boundary. The service
- * merges a check patch over the stored configuration and normalizes it per
+ * merges a guide patch over the stored configuration and normalizes it per
  * rule key; this parser validates the patch envelope so malformed input is
  * rejected with 400 instead of being silently coerced.
  */
 
-export interface ParsedGuideRulePatch {
+export interface ParsedGuidePatch {
   status?: 'enabled' | 'disabled';
   configuration?: Record<string, unknown>;
   expectedRevision?: number;
@@ -18,11 +18,24 @@ function invalid(message: string): Response {
   return jsonErrorResponse(400, 'INVALID_RULE_REQUEST', message);
 }
 
+export interface ParsedCreateGuide {
+  configuration: Record<string, unknown>;
+}
+
+/** Validates a POST body that creates a custom guide. */
+export function parseCreateGuide(body: unknown): ParsedCreateGuide | Response {
+  if (!isRecord(body)) return invalid('Request body must be a JSON object.');
+  if (body['owner'] !== 'guide') return invalid('Only guide rules can be created.');
+  const configuration = body['configuration'];
+  if (!isRecord(configuration)) return invalid('configuration must be an object.');
+  return { configuration };
+}
+
 /** Validates a PATCH body addressed at a guide rule. */
-export function parseGuideRulePatch(body: unknown): ParsedGuideRulePatch | Response {
+export function parseGuidePatch(body: unknown): ParsedGuidePatch | Response {
   if (!isRecord(body)) return invalid('Request body must be a JSON object.');
 
-  const patch: ParsedGuideRulePatch = {};
+  const patch: ParsedGuidePatch = {};
   let provided = false;
 
   if (body['status'] !== undefined) {
@@ -172,7 +185,7 @@ export function parseLearnRulePatch(body: unknown): ParsedLearnRulePatch | Respo
  */
 export const RULE_PATCH_PARSERS = {
   enforce: parseEnforceRulePatch,
-  guide: parseGuideRulePatch,
+  guide: parseGuidePatch,
   learn: parseLearnRulePatch,
 } as const;
 
@@ -181,7 +194,7 @@ export type RulePatchOwner = keyof typeof RULE_PATCH_PARSERS;
 export function parseRulePatch(
   owner: string,
   body: unknown,
-): ParsedEnforceRulePatch | ParsedGuideRulePatch | ParsedLearnRulePatch | Response {
+): ParsedEnforceRulePatch | ParsedGuidePatch | ParsedLearnRulePatch | Response {
   const parse = RULE_PATCH_PARSERS[owner as RulePatchOwner];
   if (!parse) return invalid(`Unsupported rule family: ${owner}.`);
   return parse(body);

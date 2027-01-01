@@ -518,7 +518,8 @@ function filterValues(values?: string[]): string[] | undefined {
 
 /** The per-target reporting options every installer collects (see install-hooks). */
 export interface HookConfigOptions {
-  projectId: string;
+  /** Organization shown by local connection management. */
+  organizationId?: string;
   /** Provon API base URL — baked ONLY when the caller states one (non-default).
    *  Left unset for a plain install: the runtime then derives it from the stored
    *  profile, so the default host never gets frozen into the hook command. */
@@ -583,7 +584,7 @@ export type TraceConfigElement = Record<string, unknown>;
  */
 export function traceConfigElement(opts: HookConfigOptions): TraceConfigElement {
   return {
-    project_id: opts.projectId,
+    ...(opts.organizationId?.trim() ? { org_id: opts.organizationId.trim() } : {}),
     // api_url / otel_url are baked only when the install actually stated them.
     // Omitted otherwise: the runtime resolves them from the stored profile, so a
     // default install keeps the hook command short.
@@ -785,43 +786,4 @@ export function guardHookConfigEnv(opts: HookConfigOptions): Record<string, stri
   return {
     [CONFIG_ENV]: JSON.stringify(traceConfigElement({ ...opts, append: false, disable: false })),
   };
-}
-
-// ---------- install-hooks --update-config (configuration patch) ----------
-
-/** Normalize a patch: projectId is an alias of project_id (applied only when
- *  project_id is absent). */
-export function normalizeConfigPatch(patch: TraceConfigElement): TraceConfigElement {
-  const out = { ...patch };
-  if (out.projectId != null && out.project_id == null) out.project_id = out.projectId;
-  delete out.projectId;
-  return out;
-}
-
-/** `{...el, ...patch}`, except a null patch value deletes that key. */
-export function mergeConfigPatch(
-  el: TraceConfigElement,
-  patch: TraceConfigElement,
-): TraceConfigElement {
-  const out = { ...el };
-  for (const [key, value] of Object.entries(patch)) {
-    if (value === null) delete out[key];
-    else out[key] = value;
-  }
-  return out;
-}
-
-/** The target selector (project_id) carried by a patch; defined only when present. */
-export function patchSelector(patch: TraceConfigElement): { projectId: string } | undefined {
-  const project = patch.project_id;
-  if (project == null) return undefined;
-  return { projectId: String(project) };
-}
-
-/** Whether an element matches the selector (project_id compared as strings). */
-export function elementMatchesSelector(
-  el: TraceConfigElement,
-  sel: { projectId: string },
-): boolean {
-  return String(el.project_id ?? el.projectId ?? '') === sel.projectId;
 }

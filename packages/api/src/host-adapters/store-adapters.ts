@@ -4,7 +4,7 @@ import type { ProjectConnectorsStore } from '@provon/meta-store/connectors/types
 import type { SqlExecutor } from '@provon/meta-store/sql/executor';
 import type { AccountSettingsStore } from '@provon/auth/users/account-settings';
 import type { UserStore } from '@provon/auth/users/user-store';
-import type { CheckRuleStore } from '@provon/checks/rules/store';
+import type { GuideStore } from '@provon/guides/store';
 import type { RuleStore } from '@provon/rules';
 import type { GatewaySettingsStore } from '@provon/gateway/settings/store';
 import type { LogStore } from '@provon/observability/log-store';
@@ -52,7 +52,7 @@ export interface AnalysisStoreFactoryInput {
 
 export interface AnalysisStores {
   projectConnectorsStore?: ProjectConnectorsStore;
-  checkRuleStore?: CheckRuleStore;
+  guideStore?: GuideStore;
   ruleStore?: RuleStore;
   actorWorkspaceStore?: ActorWorkspaceStore;
   systemWorkspaceCatalog?: SystemWorkspaceCatalog;

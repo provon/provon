@@ -10,7 +10,7 @@
     agentManagerHint,
     agentRowPresentations,
     agentSelectionSummary,
-    projectBannerPresentation,
+    organizationBannerPresentation,
   } from './manager-view';
 
   let {
@@ -22,7 +22,7 @@
   } = $props();
 
   const embedded = $derived(variant === 'embedded');
-  const banner = $derived(projectBannerPresentation(model.view, model.failed));
+  const banner = $derived(organizationBannerPresentation(model.view, model.failed));
   const rows = $derived(agentRowPresentations(model.view, model.choices, model.locked));
   const hint = $derived(agentManagerHint(model.view, model.choices, !embedded));
   const selectionSummary = $derived(agentSelectionSummary(model.selected.size));

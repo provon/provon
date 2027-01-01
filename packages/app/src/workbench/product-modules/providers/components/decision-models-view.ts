@@ -16,7 +16,7 @@ export type DecisionModelRow = {
 type DecisionModelProvider = Pick<GatewayProviderOption, 'value' | 'models'>;
 
 /**
- * Decision models are the product of the provider catalog and the project's
+ * Decision models are the product of the provider catalog and the organization's
  * model mappings. A binding supersedes the catalog entry for the same model so
  * the row can report the upstream model and the key that serves it.
  */

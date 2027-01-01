@@ -5,7 +5,10 @@ import {
   AGENT_TASK_STATUS_GROUPS,
   AGENT_TASK_STATUS_GROUP_STAGES,
   TASK_RUNNER_LIVENESS_TTL_MS,
+  agentTaskListRank,
   agentTaskStatusGroup,
+  decodeAgentTaskListCursor,
+  encodeAgentTaskListCursor,
   applyAgentTaskAccepted,
   applyAgentTaskCanceled,
   applyAgentTaskEnqueued,
@@ -53,7 +56,13 @@ function runner(overrides: Partial<TaskRunner> = {}): TaskRunner {
     status: 'online',
     capabilities: {
       models: [{ id: 'sonnet', label: 'Sonnet', reasoning_efforts: ['low', 'high'] }],
+      model_discovery: { source: 'probe', reason: null },
     },
+    accepting_tasks: true,
+    launch_profile: { command: null, arguments: [] },
+    credential_key_id: 'key-1',
+    agent_credential_key_id: 'agent-key-1',
+    disconnected_at: null,
     max_concurrent_tasks: 1,
     wake_seq: 0,
     last_seen_at: 1_000,
@@ -170,6 +179,7 @@ describe('task runner liveness', () => {
     expect(isTaskRunnerOnline(online, 10_000 + TASK_RUNNER_LIVENESS_TTL_MS)).toBe(true);
     expect(isTaskRunnerOnline(online, 10_001 + TASK_RUNNER_LIVENESS_TTL_MS)).toBe(false);
     expect(isTaskRunnerOnline(runner({ status: 'offline' }), 10_000)).toBe(false);
+    expect(isTaskRunnerOnline(runner({ disconnected_at: 5_000 }), 10_000)).toBe(false);
   });
 });
 
@@ -201,6 +211,22 @@ describe('claim eligibility', () => {
       canClaimAgentTaskRun({
         run: run(),
         runner: runner({ last_seen_at: now - TASK_RUNNER_LIVENESS_TTL_MS - 1 }),
+        activeRunCount: 0,
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      canClaimAgentTaskRun({
+        run: run(),
+        runner: runner({ accepting_tasks: false }),
+        activeRunCount: 0,
+        now,
+      }),
+    ).toBe(false);
+    expect(
+      canClaimAgentTaskRun({
+        run: run(),
+        runner: runner({ disconnected_at: now }),
         activeRunCount: 0,
         now,
       }),
@@ -393,8 +419,37 @@ describe('task stage transitions', () => {
       continuation: { kind: 'follow_up', progress: [], contextRestarted: true },
     });
     expect(prompt).toContain(
-      'The previous agent session did not continue, so the full task history is included above.',
+      'You are starting a new agent session. Use the task context provided here.',
     );
+  });
+
+  it('bounds a handoff without dropping the task goal or the current request', () => {
+    const prompt = buildAgentTaskRunPrompt({
+      prompt: 'Keep the original goal.',
+      comments: [],
+      questions: [],
+      handoffReplies: [
+        { at: 1, agent: 'claude', text: '旧'.repeat(16_000) },
+        { at: 2, agent: 'codex', text: 'Latest finding.' },
+      ],
+      pendingComment: {
+        id: 'pending',
+        task_id: 'attk_1',
+        kind: 'comment',
+        author_type: 'user',
+        author_id: 'user-1',
+        body: 'Verify that finding.',
+        attachments: [],
+        reply_to_comment_id: null,
+        created_at: 3,
+      },
+    });
+    expect(prompt.startsWith('Keep the original goal.')).toBe(true);
+    expect(prompt).toContain('[Some earlier context was omitted.]');
+    expect(prompt).toContain('codex reply: Latest finding.');
+    expect(prompt.endsWith('Current request:\n- Team comment: Verify that finding.')).toBe(true);
+    expect(prompt.match(/Verify that finding\./g)).toHaveLength(1);
+    expect(new TextEncoder().encode(prompt).length).toBeLessThan(25_000);
   });
 
   it('names attached images in the prompt, including image-only follow-ups', () => {
@@ -545,6 +600,51 @@ describe('task input normalization', () => {
     expect(validateAgentTaskSelection(rt, { model: null, reasoningEffort: 'high' })).toContain(
       'requires a model',
     );
+  });
+});
+
+describe('task list ordering and cursor', () => {
+  it('ranks attention stages before live work and closed tasks', () => {
+    expect(agentTaskListRank('needs_input')).toBeLessThan(agentTaskListRank('review'));
+    expect(agentTaskListRank('review')).toBeLessThan(agentTaskListRank('working'));
+    expect(agentTaskListRank('working')).toBeLessThan(agentTaskListRank('queued'));
+    expect(agentTaskListRank('queued')).toBeLessThan(agentTaskListRank('accepted'));
+    expect(agentTaskListRank('accepted')).toBe(agentTaskListRank('canceled'));
+  });
+
+  it('round-trips list cursors and rejects malformed values', () => {
+    const cursor = { rank: 1, updatedAt: 1_700_000_000_000, id: 'attk_abc123' };
+    const encoded = encodeAgentTaskListCursor(cursor);
+    expect(decodeAgentTaskListCursor(encoded)).toEqual(cursor);
+    expect(decodeAgentTaskListCursor('nope')).toBeNull();
+    expect(decodeAgentTaskListCursor('1.abc.id')).toBeNull();
+    expect(decodeAgentTaskListCursor('1.1')).toBeNull();
+  });
+
+  it('clears a previous acceptance when a new run is queued', () => {
+    const task: AgentTask = {
+      id: 'attk_1',
+      project_id: 'project-1',
+      prompt: 'Ship it',
+      attachments: [],
+      context_refs: [],
+      source_folders: [],
+      stage: 'accepted',
+      created_by_type: 'user',
+      created_by_id: 'user-1',
+      accepted_at: 100,
+      accepted_by_type: 'user',
+      accepted_by_id: 'user-1',
+      created_at: 1,
+      updated_at: 100,
+    };
+    expect(applyAgentTaskEnqueued(task, 200)).toMatchObject({
+      stage: 'queued',
+      accepted_at: null,
+      accepted_by_type: null,
+      accepted_by_id: null,
+      updated_at: 200,
+    });
   });
 });
 

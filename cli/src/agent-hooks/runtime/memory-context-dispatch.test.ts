@@ -4,7 +4,7 @@ import { dispatch } from './dispatch.js';
 /**
  * End-to-end glue for the installed session-start context triggers: the exact
  * SessionStart event tokens the Claude/Codex/Cursor installers bake into
- * `hook invoke` must fetch project memory and check rules and emit the host
+ * `hook invoke` must fetch project memory and guide rules and emit the host
  * additionalContext contract.
  */
 describe('dispatch session-start context', () => {
@@ -13,15 +13,13 @@ describe('dispatch session-start context', () => {
 
   beforeEach(() => {
     vi.stubEnv(
-      'PROVON_TRACE_CONFIG',
-      JSON.stringify([
-        {
-          project_id: 'proj_1',
-          api_key: 'sk_test',
-          api_url: 'https://api.example.test',
-          memory_mode: 'inject',
-        },
-      ]),
+      'PROVON_TASK_TRACE_CONFIG',
+      JSON.stringify({
+        project_id: 'proj_1',
+        api_key: 'sk_test',
+        api_url: 'https://api.example.test',
+        memory_mode: 'inject',
+      }),
     );
     vi.stubEnv('PROVON_TRACE_SYNC', '1');
     fetchMock = vi.fn(async (request: RequestInfo | URL) => {
@@ -29,8 +27,8 @@ describe('dispatch session-start context', () => {
       if (url.includes('/memories/context')) {
         return new Response(JSON.stringify({ context: 'project memory block' }), { status: 200 });
       }
-      if (url.includes('/checks/context')) {
-        return new Response(JSON.stringify({ context: 'project check rules block' }), {
+      if (url.includes('/guides/context')) {
+        return new Response(JSON.stringify({ context: 'project guide rules block' }), {
           status: 200,
         });
       }
@@ -57,7 +55,7 @@ describe('dispatch session-start context', () => {
     ['codex', 'sessionStart'],
     ['cursor', 'sessionStart'],
   ])(
-    'routes %s %s to memory and check context and writes additionalContext',
+    'routes %s %s to memory and guide context and writes additionalContext',
     async (source, event) => {
       await dispatch([source, event], JSON.stringify({ cwd: '/repo' }));
 
@@ -67,10 +65,10 @@ describe('dispatch session-start context', () => {
       expect(memoryCall).toBeDefined();
       const url = new URL(String(memoryCall![0]));
       expect(url.searchParams.get('q')).toBeNull();
-      const checksCall = fetchMock.mock.calls.find((call) =>
-        String(call[0]).includes('/checks/context'),
+      const guideCall = fetchMock.mock.calls.find((call) =>
+        String(call[0]).includes('/guides/context'),
       );
-      expect(checksCall).toBeDefined();
+      expect(guideCall).toBeDefined();
 
       const written = writeSpy.mock.calls.map((call) => String(call[0])).join('');
       const envelope = JSON.parse(written) as {
@@ -78,12 +76,12 @@ describe('dispatch session-start context', () => {
       };
       expect(envelope.hookSpecificOutput?.hookEventName).toBe('SessionStart');
       expect(envelope.hookSpecificOutput?.additionalContext).toBe(
-        'project memory block\n\nproject check rules block',
+        'project memory block\n\nproject guide rules block',
       );
     },
   );
 
-  it('injects memory and check context for dispatched tasks using the task trace config', async () => {
+  it('injects memory and guide context for dispatched tasks using the task trace config', async () => {
     vi.stubEnv(
       'PROVON_TASK_TRACE_CONFIG',
       JSON.stringify({
@@ -105,27 +103,28 @@ describe('dispatch session-start context', () => {
     });
     const written = writeSpy.mock.calls.map((call) => String(call[0])).join('');
     expect(written).toContain('project memory block');
-    expect(written).toContain('project check rules block');
+    expect(written).toContain('project guide rules block');
   });
 
-  it('still injects check rules when memory injection is off', async () => {
+  it('injects organization guide rules when the connection has no task project', async () => {
+    vi.stubEnv('PROVON_TASK_TRACE_CONFIG', undefined);
     vi.stubEnv(
       'PROVON_TRACE_CONFIG',
-      JSON.stringify([
-        {
-          project_id: 'proj_1',
-          api_key: 'sk_test',
-          api_url: 'https://api.example.test',
-        },
-      ]),
+      JSON.stringify({
+        api_key: 'sk_test',
+        api_url: 'https://api.example.test',
+      }),
     );
     await dispatch(['claude', 'sessionStart'], JSON.stringify({ cwd: '/repo' }));
 
     expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/memories/context'))).toBe(
       false,
     );
+    expect(fetchMock.mock.calls.map(([url]) => String(url))).toContain(
+      'https://api.example.test/v1/guides/context',
+    );
     const written = writeSpy.mock.calls.map((call) => String(call[0])).join('');
-    expect(written).toContain('project check rules block');
+    expect(written).toContain('project guide rules block');
     expect(written).not.toContain('project memory block');
   });
 
@@ -134,7 +133,7 @@ describe('dispatch session-start context', () => {
     expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/memories/context'))).toBe(
       false,
     );
-    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/checks/context'))).toBe(
+    expect(fetchMock.mock.calls.some((call) => String(call[0]).includes('/guides/context'))).toBe(
       false,
     );
     const written = writeSpy.mock.calls.map((call) => String(call[0])).join('');
@@ -144,7 +143,7 @@ describe('dispatch session-start context', () => {
   it('emits nothing when both context endpoints return no context', async () => {
     fetchMock.mockImplementation(async (request: RequestInfo | URL) => {
       const url = String(request);
-      if (url.includes('/memories/context') || url.includes('/checks/context')) {
+      if (url.includes('/memories/context') || url.includes('/guides/context')) {
         return new Response(JSON.stringify({ context: null }), { status: 200 });
       }
       return new Response(JSON.stringify({}), { status: 404 });

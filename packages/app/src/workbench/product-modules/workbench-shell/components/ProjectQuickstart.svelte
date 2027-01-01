@@ -2,7 +2,9 @@
   import { onMount } from 'svelte';
   import { Button } from '$lib/components/ui/button';
   import * as Popover from '$lib/components/ui/popover';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { page } from '$app/state';
+  import { organizationSlugForProject, workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import type { WorkspaceSummary } from '@provon/api/workbench/api-types';
   import ArrowRight from '@lucide/svelte/icons/arrow-right';
   import Code from '@lucide/svelte/icons/code';
   import KeyRound from '@lucide/svelte/icons/key-round';
@@ -26,7 +28,15 @@
   let open = $state(false);
   let dismissed = $state(false);
 
-  const apiKeysHref = $derived(workspaceProjectRoutes.apiKeys(projectId));
+  const organizationSlug = $derived(
+    organizationSlugForProject(
+      (page.data as { workspace?: WorkspaceSummary | null }).workspace,
+      projectId,
+    ),
+  );
+  const apiKeysHref = $derived(
+    organizationSlug ? workspaceOrganizationRoutes.apiKeys(organizationSlug) : null,
+  );
   const dismissKey = $derived(
     `provon.workbench.setupCardDismissed.${projectId}.${userId || 'anonymous'}`,
   );
@@ -96,15 +106,17 @@
           defaultGuide="hooks"
         >
           {#snippet tabRowAction()}
-            <Button
-              href={apiKeysHref}
-              variant="ghost"
-              size="sm"
-              class="h-7 shrink-0 gap-1.5 rounded-md px-1.5 text-caption font-medium text-muted-foreground hover:bg-muted/45 hover:text-foreground"
-            >
-              <KeyRound class="size-3.5" />
-              API key
-            </Button>
+            {#if apiKeysHref}
+              <Button
+                href={apiKeysHref}
+                variant="ghost"
+                size="sm"
+                class="h-7 shrink-0 gap-1.5 rounded-md px-1.5 text-caption font-medium text-muted-foreground hover:bg-muted/45 hover:text-foreground"
+              >
+                <KeyRound class="size-3.5" />
+                API key
+              </Button>
+            {/if}
           {/snippet}
         </ProjectSetupGuide>
       </Popover.Content>

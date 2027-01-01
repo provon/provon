@@ -3,6 +3,7 @@ export {
   agentCatalogEntry,
   agentCatalogEntryByTarget,
   agentDisplayLabel,
+  validateTaskRunnerLaunchArguments,
   type AgentCapabilities,
   type AgentCatalogEntry,
   type AgentCatalogId,
@@ -17,5 +18,6 @@ export {
   type AgentLaunchProfile,
   type AgentLaunchStream,
   type AgentMacApplicationDiscovery,
+  type AgentModelDiscovery,
   type DispatchableAgentId,
 } from './catalog.js';

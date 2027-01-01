@@ -33,7 +33,7 @@ import {
 import { seedPlaygroundData } from './playground.js';
 import { seedTasks } from './tasks.js';
 import { AUXILIARY_SEED_FORWARD_WINDOW_HOURS, HOUR_MS, type SeedDemoResult } from './seed-data.js';
-import { seedCheckRules } from './check-rules.js';
+import { seedGuides } from './guides.js';
 import { seedGuardrailRules } from './guardrail-rules.js';
 import {
   seedDemoMemberships,
@@ -113,22 +113,22 @@ export async function seedDemoData(
 
     await seedWorkspace(metaDb, organizationId, projectId);
     await seedEngineeringProject(metaDb, organizationId, engineeringProjectId);
-    const checkRules = await seedCheckRules(metaDb, projectId);
-    const guardrailRules = await seedGuardrailRules(metaDb, projectId);
+    const guides = await seedGuides(metaDb, organizationId);
+    const guardrailRules = await seedGuardrailRules(metaDb, organizationId);
     const testAccount = await seedTestAccount(metaDb, organizationId, [
       projectId,
       engineeringProjectId,
     ]);
     await seedDemoUsers(metaDb);
     await seedDemoMemberships(metaDb, organizationId, [projectId, engineeringProjectId]);
-    const apiKey = await seedDemoApiKey(metaDb, organizationId, projectId);
+    const apiKey = await seedDemoApiKey(metaDb, organizationId);
     const credentialSecretKey = await resolveSeedCredentialSecretKey();
 
     const seedNowMs = seedAnchorMs();
     const auxiliaryAnchorMs = seedNowMs - AUXILIARY_SEED_FORWARD_WINDOW_HOURS * HOUR_MS;
     console.log(`Using seed reference time ${new Date(seedNowMs).toISOString()} (${seedNowMs})...`);
     console.log('Seeding tasks...');
-    const seededTasks = await seedTasks(metaDb, projectId, seedNowMs);
+    const seededTasks = await seedTasks(metaDb, organizationId, projectId, seedNowMs);
     const tasks = seededTasks.result;
     const reports = buildDemoReports(seedNowMs);
     const engineeringReports = [buildEngineeringAIUsageReport(seedNowMs)];
@@ -171,6 +171,7 @@ export async function seedDemoData(
     console.log('Seeding project capabilities...');
     const capabilities = await seedProjectCapabilities(
       metaDb,
+      organizationId,
       projectId,
       auxiliaryAnchorMs,
       credentialSecretKey,
@@ -183,17 +184,11 @@ export async function seedDemoData(
       auxiliaryAnchorMs,
     );
     console.log('Seeding model pricing overrides...');
-    const modelPricing = await seedModelPricing(
-      metaDb,
-      organizationId,
-      projectId,
-      auxiliaryAnchorMs,
-    );
+    const modelPricing = await seedModelPricing(metaDb, organizationId, auxiliaryAnchorMs);
     console.log('Seeding gateway provider keys...');
     const gatewayProviderKeys = await seedGatewayProviderKeys(
       metaDb,
       organizationId,
-      projectId,
       auxiliaryAnchorMs,
       credentialSecretKey,
     );
@@ -231,7 +226,7 @@ export async function seedDemoData(
       evaluation,
       capabilities,
       gatewayUsageLimits,
-      checkRules,
+      guides,
       guardrailRules,
       modelPricing,
       gatewayProviderKeys,

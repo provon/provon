@@ -73,7 +73,7 @@
     return Brain;
   }
 
-  const projectId = $derived(data.projectId);
+  const organizationId = $derived(data.organizationId);
   const memories = $derived(data.memories);
 
   let visibleColumnIds = $state(columns.filter((column) => column.defaultVisible).map((column) => column.id));
@@ -180,7 +180,7 @@
     creating = true;
     createError = '';
     try {
-      await createMemory(apiClient.withProject(projectId), { content });
+      await createMemory(apiClient.withOrganization(organizationId), { content });
       createOpen = false;
       toast.success('Memory added');
       await onReload();
@@ -198,7 +198,7 @@
     bulkDeleting = true;
     try {
       const results = await Promise.allSettled(
-        targets.map((memory) => deleteMemory(apiClient.withProject(projectId), memory.id)),
+        targets.map((memory) => deleteMemory(apiClient.withOrganization(organizationId), memory.id)),
       );
       const fulfilledIds = new Set(
         targets.filter((_, index) => results[index]?.status === 'fulfilled').map((memory) => memory.id),
@@ -402,11 +402,21 @@
 
         {#snippet cellContent(memory: MemoryRow, columnId: string)}
           {#if columnId === 'content'}
-            <span
-              class="block truncate text-label font-medium text-foreground"
-              title={memory.content}
-            >
-              {memory.content}
+            <span class="flex min-w-0 items-center gap-1.5">
+              <span
+                class="shrink-0 rounded-full bg-muted px-2 py-0.5 text-micro text-muted-foreground"
+                title={memory.visibility === 'org'
+                  ? 'Organization memory visible in every project'
+                  : 'Project memory visible only in its own project'}
+              >
+                {memory.visibility === 'org' ? 'Org' : 'Project'}
+              </span>
+              <span
+                class="block truncate text-label font-medium text-foreground"
+                title={memory.content}
+              >
+                {memory.content}
+              </span>
             </span>
           {:else if columnId === 'topics'}
             {#if memory.topics.length === 0}
@@ -472,7 +482,7 @@
     >
       {#if activeMemory}
         <MemoryDetail
-          {projectId}
+          {organizationId}
           initialMemory={activeMemory}
           onClose={closeDetail}
           onDeleted={handleDetailDeleted}

@@ -31,11 +31,6 @@ import {
   } from './dashboard-layout';
 import type { WidgetDataCache } from './dashboard-stream.svelte';
 import WidgetRenderer from './WidgetRenderer.svelte';
-import SearchWidget from './widgets/SearchWidget.svelte';
-import SystemTopologyWidget from './widgets/SystemTopologyWidget.svelte';
-import Waypoints from '@lucide/svelte/icons/waypoints';
-import type { DashboardSystemMapState } from './dashboard-system-map.svelte';
-import Search from '@lucide/svelte/icons/search';
 import { widgetHeaderPresentation } from './widget-header';
 import {
     formatDimensionLabel,
@@ -46,11 +41,7 @@ import {
 
   let {
     widgets,
-    projectId = '',
-    projectSlug,
     widgetData,
-    systemMapState,
-    onRetrySystemMap,
     range,
     mode,
     canEdit,
@@ -63,11 +54,7 @@ import {
     onDrillDown,
   } = $props<{
     widgets: WidgetDefinition[];
-    projectId?: string;
-    projectSlug: string;
     widgetData: Record<string, WidgetDataCache>;
-    systemMapState: DashboardSystemMapState;
-    onRetrySystemMap: () => void;
     range: string;
     mode: DashboardMode;
     canEdit: boolean;
@@ -83,14 +70,12 @@ import {
   // One glyph per widget identity: distinct metrics must not collapse onto the
   // same generic icon, or the header stops telling cards apart.
   function widgetGlyph(widget: WidgetDefinition): Component<LucideProps> {
-    if (widget.kind === 'search') return Search;
-    if (widget.kind === 'system-topology') return Waypoints;
-    const metric = widget.kind === 'query' ? widget.config.query.metric : '';
+    const metric = widget.config.query.metric;
     if (metric === 'total_traces') return TrendingUp;
     if (metric === 'failed_conversations') return CircleX;
     if (metric === 'total_conversations') return MessagesSquare;
     if (metric === 'total_spans' || metric === 'llm_span_count' || metric === 'tool_span_count') return Activity;
-    if (metric.includes('latency')) return Clock;
+    if (metric.includes('latency') || metric.startsWith('model_') && metric.endsWith('_tokens')) return Clock;
     if (metric.includes('error')) return AlertTriangle;
     if (metric === 'unique_users') return Users;
     if (metric === 'total_cost') return Coins;
@@ -233,17 +218,20 @@ import {
 >
   {#each displayedWidgets as widget (widget.id)}
     {@const dataCache = widgetData[widget.id] || { status: 'loading', rows: [] }}
-    {@const metric = widget.kind === 'query' ? widget.config.query.metric : ''}
-    {@const dimension = widget.kind === 'query' ? widgetDimension(widget) : undefined}
-    {@const display = widget.kind === 'query' ? widget.config.presentation.display : widget.kind}
-    {@const iconUrl = widget.kind === 'query' ? widget.config.presentation.icon?.url : undefined}
+    {@const metric = widget.config.query.metric}
+    {@const dimension = widgetDimension(widget)}
+    {@const display = widget.config.presentation.display}
+    {@const iconUrl = widget.config.presentation.icon?.url}
     {@const Glyph = widgetGlyph(widget)}
     {@const blockSize = dashboardWidgetBlockSize(widget.layout.rowSpan)}
+    {@const title = widget.title}
     {@const header = widgetHeaderPresentation(widget, editingWidgetId === widget.id)}
     <div
       class="dashboard-grid-item relative min-w-0 hover:z-10 focus-within:z-10 {draggingWidgetId ? 'transition-none' : 'transition-colors duration-200'} {draggingWidgetId === widget.id ? 'opacity-70 ring-1 ring-primary/20' : ''} {editingWidgetId === widget.id ? 'rounded-lg ring-1 ring-primary/40 ring-offset-2 ring-offset-background' : ''} {dragOverWidgetId === widget.id && draggingWidgetId !== widget.id ? 'rounded-lg ring-1 ring-primary/25 ring-offset-2 ring-offset-background' : ''}"
       style={`--dashboard-widget-span:${widget.layout.columnSpan};--dashboard-widget-medium-span:${mediumDashboardWidgetColumnSpan(widget.layout.columnSpan)};--dashboard-widget-row-span:${widget.layout.rowSpan}`}
       data-widget-id={widget.id}
+      data-widget-kind={widget.kind}
+      data-widget-display={display}
       data-widget-column-span={widget.layout.columnSpan}
       data-widget-row-span={widget.layout.rowSpan}
       data-drop-intent={dragOverWidgetId === widget.id ? dragIntent : undefined}
@@ -251,7 +239,7 @@ import {
     >
       <Card
         class="group/card relative flex h-full flex-col gap-0 rounded-lg border-border bg-card py-0 shadow-none {widgetContentPresentation(display).cardOverflow}"
-        style={`height:${blockSize}`}
+        style={`--widget-block-size:${blockSize}`}
         data-widget-card=""
       >
         <CardHeader class="relative z-30 flex h-12 shrink-0 items-center bg-transparent px-5 py-0 !pb-0">
@@ -288,7 +276,7 @@ import {
 
             <div class="flex min-w-0 flex-1 items-baseline gap-2">
               <CardTitle class="flex min-w-0 items-baseline gap-1.5 text-body font-medium leading-none text-foreground">
-                <span class="truncate" title={widget.title}>{widget.title}</span>
+                <span class="truncate" {title}>{title}</span>
                 {#if header.showFilteredBadge}
                   <Badge
                     variant="outline"
@@ -309,7 +297,6 @@ import {
           </div>
 
           <div class="dashboard-widget-actions absolute right-3 top-1/2 z-20 flex -translate-y-1/2 items-center gap-1 opacity-0 transition-opacity group-hover/card:opacity-100 group-focus-within/card:opacity-100 {editingEnabled ? 'rounded-md bg-background/95 p-1' : ''}">
-            {#if widget.kind === 'query'}
               <Button
                 variant="ghost"
                 size="icon"
@@ -320,7 +307,6 @@ import {
               >
                 <ArrowUpRight class="size-3.5" />
               </Button>
-            {/if}
             {#if editingEnabled}
               <Button
                 variant="ghost"
@@ -341,7 +327,7 @@ import {
                 </DropdownMenu.Trigger>
                 <DropdownMenu.Content align="end" class="w-40 rounded-md border-border">
                   <DropdownMenu.Group>
-                    {#if widget.kind === 'query' && widget.config.query.view === 'spans'}
+                    {#if widget.config.query.view === 'spans'}
                       <DropdownMenu.Item onclick={() => onDrillDown(widget)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label"><ExternalLink class="size-3.5 text-muted-foreground" /><span>Open Sessions</span></DropdownMenu.Item>
                     {/if}
                     <DropdownMenu.Item onclick={() => onDuplicate?.(widget)} class="cursor-pointer gap-2 rounded-md px-2.5 py-1.5 text-label"><Copy class="size-3.5 text-muted-foreground" /><span>Duplicate</span></DropdownMenu.Item>
@@ -355,13 +341,7 @@ import {
         </CardHeader>
 
         <CardContent class="relative flex min-h-0 flex-1 flex-col {widgetContentPresentation(display).contentClass}">
-          {#if widget.kind === 'search'}
-            <SearchWidget {projectId} {widget} />
-          {:else if widget.kind === 'system-topology'}
-            <SystemTopologyWidget {projectId} {projectSlug} state={systemMapState} onRetry={onRetrySystemMap} />
-          {:else}
-            <WidgetRenderer {widget} {dataCache} {range} {mode} onDrillDown={(row) => onDrillDown(widget, row)} />
-          {/if}
+          <WidgetRenderer {widget} {dataCache} {range} {mode} onDrillDown={(row) => onDrillDown(widget, row)} />
         </CardContent>
       </Card>
     </div>
@@ -383,6 +363,15 @@ import {
   .dashboard-grid-item {
     grid-column: span 12;
     grid-row: span var(--dashboard-widget-row-span);
+  }
+
+  .dashboard-grid-item :global([data-widget-card]) {
+    height: var(--widget-block-size);
+  }
+
+  @container (max-width: 39.999rem) {
+    .dashboard-grid-item[data-widget-display='distribution_trend'] { grid-row: span 3; }
+    .dashboard-grid-item[data-widget-display='distribution_trend'] :global([data-widget-card]) { height: 26rem; }
   }
 
   @container (min-width: 40rem) {

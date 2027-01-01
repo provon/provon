@@ -18,6 +18,11 @@ import { hashMemoryReconciliationSpanId } from './memory-reconciliation-span.js'
 import type { MemoryReconciliationSpanRecord } from './memory-reconciliation-span.js';
 
 const PROJECT = 'p1';
+const ORG = 'org_1';
+
+function organizations() {
+  return { resolveOrganizationId: vi.fn(async () => ORG) };
+}
 
 function filler(prefix: string, count = 5): MemoryRecord[] {
   return Array.from({ length: count }, (_, index) =>
@@ -38,7 +43,11 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
     async insertMemory(record) {
       if (
         rows.some(
-          (row) => row.projectId === record.projectId && row.fingerprint === record.fingerprint,
+          (row) =>
+            row.orgId === record.orgId &&
+            row.fingerprint === record.fingerprint &&
+            row.visibility === record.visibility &&
+            (record.visibility === 'org' || row.projectId === record.projectId),
         )
       ) {
         throw new Error('SQLITE_CONSTRAINT_UNIQUE');
@@ -46,21 +55,30 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
       rows.push(structuredClone(record));
       return structuredClone(record);
     },
-    async getMemory(projectId, id) {
-      const found = rows.find((row) => row.projectId === projectId && row.id === id);
+    async getMemory(orgId, id) {
+      const found = rows.find((row) => row.orgId === orgId && row.id === id);
       return found ? structuredClone(found) : null;
     },
-    async findByFingerprint(projectId, fingerprint) {
+    async findByFingerprint(orgId, fingerprint, scope) {
       const found = rows.find(
-        (row) => row.projectId === projectId && row.fingerprint === fingerprint,
+        (row) =>
+          row.orgId === orgId &&
+          row.fingerprint === fingerprint &&
+          row.visibility === scope.visibility &&
+          (scope.visibility === 'org' || row.projectId === (scope.projectId ?? null)),
       );
       return found ? structuredClone(found) : null;
     },
-    async listMemories(projectId, filter: MemoryListFilter = {}) {
+    async listMemories(orgId, filter: MemoryListFilter = {}) {
       const scope = filter.status ?? 'active';
       const matched = rows
-        .filter((row) => row.projectId === projectId)
+        .filter((row) => row.orgId === orgId)
         .filter((row) => scope === 'all' || row.status === scope)
+        .filter((row) =>
+          filter.projectId === undefined
+            ? true
+            : row.visibility === 'org' || row.projectId === filter.projectId,
+        )
         .sort((a, b) => {
           if (filter.pinnedFirst && Number(b.pinned) !== Number(a.pinned)) {
             return Number(b.pinned) - Number(a.pinned);
@@ -72,13 +90,15 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
         .slice(offset, offset + (filter.limit ?? 100))
         .map((row) => structuredClone(row));
     },
-    async updateMemory(projectId, id, patch) {
-      const index = rows.findIndex((row) => row.projectId === projectId && row.id === id);
+    async updateMemory(orgId, id, patch) {
+      const index = rows.findIndex((row) => row.orgId === orgId && row.id === id);
       if (index < 0) return null;
       const row = rows[index]!;
       const next: MemoryRecord = {
         ...row,
         ...(patch.status !== undefined ? { status: patch.status } : {}),
+        ...(patch.visibility !== undefined ? { visibility: patch.visibility } : {}),
+        ...(patch.projectId !== undefined ? { projectId: patch.projectId } : {}),
         ...(patch.pinned !== undefined ? { pinned: patch.pinned } : {}),
         ...(patch.content !== undefined ? { content: patch.content } : {}),
         ...(patch.topics !== undefined ? { topics: [...patch.topics] } : {}),
@@ -89,8 +109,8 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
       rows[index] = next;
       return structuredClone(next);
     },
-    async deleteMemory(projectId, id) {
-      const index = rows.findIndex((row) => row.projectId === projectId && row.id === id);
+    async deleteMemory(orgId, id) {
+      const index = rows.findIndex((row) => row.orgId === orgId && row.id === id);
       if (index < 0) return false;
       rows.splice(index, 1);
       return true;
@@ -100,7 +120,9 @@ function memoryMemoryStore(initial: MemoryRecord[] = []): MemoryStore & { rows: 
 
 function record(overrides: Partial<MemoryRecord> & { id: string; content: string }): MemoryRecord {
   return {
-    projectId: PROJECT,
+    orgId: ORG,
+    projectId: null,
+    visibility: 'org',
     status: 'active',
     pinned: false,
     topics: [],
@@ -190,6 +212,7 @@ describe('MemoryReconciliationExecutor', () => {
       ...filler('a'),
     ];
     const store = memoryMemoryStore(rows);
+    const rules = ruleStore();
     const spanSink = { record: vi.fn(async () => undefined) };
     const extract = vi.fn(async () =>
       JSON.stringify({
@@ -216,18 +239,20 @@ describe('MemoryReconciliationExecutor', () => {
       }),
     );
     const executor = new MemoryReconciliationExecutor({
-      ruleStore: ruleStore(),
+      ruleStore: rules,
       memoryService: new MemoryService(store),
       evidence: evidenceService([
         { conversationId: 'c1', text: 'We switched: we deploy with pnpm run deploy now.' },
       ]),
       model: { extract },
       spanSink,
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
     const result = await executor.run(PROJECT, { sinceMs: SINCE });
 
+    expect(rules.listRules).toHaveBeenCalledWith(ORG, { owner: LEARN_OWNER, enabled: true });
     expect(extract).toHaveBeenCalledTimes(1);
     expect(result).toMatchObject({
       applied: false,
@@ -306,6 +331,7 @@ describe('MemoryReconciliationExecutor', () => {
       ]),
       model: { extract },
       spanSink,
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -325,7 +351,12 @@ describe('MemoryReconciliationExecutor', () => {
       { conversationId: 'c0', excerpt: 'use pnpm for installs' },
     ]);
     expect(byId.get('mmem_keep')?.topics).toEqual(['tooling', 'installs']);
-    expect(store.rows.some((row) => row.content === 'Deploy with pnpm run deploy.')).toBe(true);
+    const created = store.rows.find((row) => row.content === 'Deploy with pnpm run deploy.');
+    expect(created).toMatchObject({
+      orgId: ORG,
+      projectId: PROJECT,
+      visibility: 'project',
+    });
 
     expect(spanSink.record).toHaveBeenCalledTimes(1);
     const spanRecord = spanSink.record.mock.calls[0]![0]!;
@@ -337,6 +368,51 @@ describe('MemoryReconciliationExecutor', () => {
       parentSpanId: null,
     });
     expect(spanRecord.result.archived).toBe(2);
+  });
+
+  it('consumes organization-visible and project memories while excluding other projects', async () => {
+    const rows = [
+      record({
+        id: 'mmem_org',
+        content: 'Organization convention long enough.',
+        updatedAt: 3,
+      }),
+      record({
+        id: 'mmem_p1',
+        content: 'Project one convention long enough.',
+        visibility: 'project',
+        projectId: PROJECT,
+        updatedAt: 2,
+      }),
+      record({
+        id: 'mmem_p2',
+        content: 'Project two convention long enough.',
+        visibility: 'project',
+        projectId: 'p2',
+        updatedAt: 1,
+      }),
+    ];
+    const rules = ruleStore();
+    const extract = vi.fn(async () => JSON.stringify({ ops: [] }));
+    const executor = new MemoryReconciliationExecutor({
+      ruleStore: rules,
+      memoryService: new MemoryService(memoryMemoryStore(rows)),
+      evidence: evidenceService([
+        { conversationId: 'c1', text: 'we talked about conventions today' },
+      ]),
+      model: { extract },
+      projectOrganizations: organizations(),
+      now: () => NOW,
+    });
+
+    const result = await executor.run(PROJECT, { sinceMs: SINCE });
+
+    expect(result.memoriesConsidered).toBe(2);
+    const call = extract.mock.calls[0]![0] as { prompt: string };
+    expect(call.prompt).toContain('mmem_org');
+    expect(call.prompt).toContain('mmem_p1');
+    expect(call.prompt).not.toContain('mmem_p2');
+    expect(rules.listRules).toHaveBeenCalledWith(ORG, { owner: LEARN_OWNER, enabled: true });
   });
 
   it('never archives pinned memories', async () => {
@@ -363,6 +439,7 @@ describe('MemoryReconciliationExecutor', () => {
           }),
         ),
       },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -410,6 +487,7 @@ describe('MemoryReconciliationExecutor', () => {
           }),
         ),
       },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -446,6 +524,7 @@ describe('MemoryReconciliationExecutor', () => {
           });
         }),
       },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -482,6 +561,7 @@ describe('MemoryReconciliationExecutor', () => {
           }),
         ),
       },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -512,6 +592,7 @@ describe('MemoryReconciliationExecutor', () => {
           }),
         ),
       },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -546,6 +627,7 @@ describe('MemoryReconciliationExecutor', () => {
           }),
         ),
       },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
 
@@ -564,6 +646,7 @@ describe('MemoryReconciliationExecutor', () => {
       memoryService: new MemoryService(memoryMemoryStore()),
       evidence: evidenceService([]),
       model: null,
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
     expect((await noRule.run(PROJECT)).skipped).toEqual(['memory_rule_not_configured']);
@@ -573,6 +656,7 @@ describe('MemoryReconciliationExecutor', () => {
       memoryService: new MemoryService(memoryMemoryStore()),
       evidence: evidenceService([]),
       model: null,
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
     expect((await empty.run(PROJECT)).skipped).toEqual(['library_empty']);
@@ -583,6 +667,7 @@ describe('MemoryReconciliationExecutor', () => {
       memoryService: new MemoryService(memoryMemoryStore(rows)),
       evidence: evidenceService([]),
       model: null,
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
     const noEvidenceResult = await noEvidence.run(PROJECT, { sinceMs: SINCE });
@@ -596,6 +681,7 @@ describe('MemoryReconciliationExecutor', () => {
         { conversationId: 'c1', text: 'we talked about conventions today' },
       ]),
       model: null,
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
     expect((await noModel.run(PROJECT, { sinceMs: SINCE })).skipped).toEqual([
@@ -612,6 +698,7 @@ describe('MemoryReconciliationExecutor', () => {
         { conversationId: 'c1', text: 'we talked about conventions today' },
       ]),
       model: { extract: vi.fn(async () => Promise.reject(new Error('boom'))) },
+      projectOrganizations: organizations(),
       now: () => NOW,
     });
     const result = await executor.run(PROJECT, { sinceMs: SINCE });

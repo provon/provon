@@ -2,9 +2,13 @@ import {
   AGENT_TASK_CLAIM_WAIT_MAX_MS,
   AGENT_TASK_LEASE_MS,
   AGENT_TASK_STATUS_GROUP_STAGES,
+  MAX_AGENT_TASK_QUEUED_FOLLOW_UPS,
+  TASK_RUNNER_CHECK_HEARTBEAT_INTERVAL_MS,
   TASK_RUNNER_HEARTBEAT_INTERVAL_MS,
   agentTaskRunAgentSessionId,
   buildAgentTaskRunPrompt,
+  isAgentTaskActiveRunStatus,
+  isAgentTaskClosed,
   isTaskRunnerOnline,
   taskRunnerView,
   validateAgentTaskSelection,
@@ -15,21 +19,29 @@ import {
   type AgentTaskMessage,
   type AgentTaskMessageKind,
   type AgentTaskQuestion,
+  type AgentTaskQueuedFollowUp,
   type AgentTaskRun,
   type AgentTaskRunClaim,
   type AgentTaskRunContinuation,
   type AgentTaskStatusGroup,
   type AgentTaskStore,
   type AgentTaskView,
+  type DisconnectTaskRunnersResult,
+  type EnqueueAgentTaskRunInput,
   type TaskAttention,
   type TaskRunner,
   type TaskRunnerCapabilities,
+  type TaskRunnerCheck,
+  type TaskRunnerCheckResult,
+  type TaskRunnerLaunchProfile,
   type TaskRunnerPresence,
   type TaskRunnerView,
+  type TaskRunSelection,
   type TaskSourceFolder,
   type TaskSourceFolders,
 } from '@provon/tasks/tasks';
 import { deriveTaskAttention, taskRunProgress } from '@provon/tasks/task-attention';
+import { validateTaskRunnerLaunchArguments } from '@provon/agent-catalog';
 import type { BlobBody, BlobStore } from '@provon/observability/blob-store';
 import { createAgentTaskAttachmentId } from '@provon/tasks/task-ids';
 import { taskAttachmentBlobKey, validateTaskImages, type TaskImageInput } from './task-images.js';
@@ -57,12 +69,14 @@ export interface TaskActor {
 }
 
 export interface RegisterTaskRunnerCommand {
-  projectId: string;
+  organizationId: string;
   deviceId: string;
   deviceName: string;
   agent: string;
   agentVersion: string | null;
   capabilities: TaskRunnerCapabilities;
+  credentialKeyId: string;
+  agentCredentialKeyId: string | null;
 }
 
 export interface CreateAgentTaskCommand {
@@ -78,7 +92,7 @@ export interface CreateAgentTaskCommand {
 }
 
 export interface ClaimAgentTaskRunsCommand {
-  projectId: string;
+  organizationId: string;
   runnerId: string;
   maxRuns: number;
   waitMs: number;
@@ -145,41 +159,154 @@ export class TaskService {
   async registerRunner(command: RegisterTaskRunnerCommand): Promise<TaskRunnerView> {
     const now = this.now();
     const runner = await this.store.registerRunner({
-      projectId: command.projectId,
+      organizationId: command.organizationId,
       deviceId: command.deviceId,
       deviceName: command.deviceName,
       agent: command.agent,
       agentVersion: command.agentVersion,
       capabilities: command.capabilities,
+      credentialKeyId: command.credentialKeyId,
+      agentCredentialKeyId: command.agentCredentialKeyId,
       now,
     });
-    return taskRunnerView(runner, now);
+    return this.viewForRunner(runner, now);
   }
 
   async heartbeatRunner(
-    projectId: string,
+    organizationId: string,
     runnerId: string,
-  ): Promise<{ runner: TaskRunnerView; cancelRunIds: string[]; nextHeartbeatMs: number }> {
+  ): Promise<{
+    runner: TaskRunnerView;
+    cancelRunIds: string[];
+    check: TaskRunnerCheck | null;
+    nextHeartbeatMs: number;
+  }> {
     const now = this.now();
-    const result = await this.store.heartbeatRunner(projectId, runnerId, now);
+    const result = await this.store.heartbeatRunner(organizationId, runnerId, now);
     if (!result) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
     return {
-      runner: taskRunnerView(result.runner, now),
+      runner: await this.viewForRunner(result.runner, now),
       cancelRunIds: result.cancelRunIds,
-      nextHeartbeatMs: TASK_RUNNER_HEARTBEAT_INTERVAL_MS,
+      check: result.check,
+      nextHeartbeatMs: result.check
+        ? TASK_RUNNER_CHECK_HEARTBEAT_INTERVAL_MS
+        : TASK_RUNNER_HEARTBEAT_INTERVAL_MS,
     };
   }
 
-  async deregisterRunner(projectId: string, runnerId: string): Promise<void> {
-    const runner = await this.store.getRunner(projectId, runnerId);
+  async deregisterRunner(organizationId: string, runnerId: string): Promise<void> {
+    const runner = await this.store.getRunner(organizationId, runnerId);
     if (!runner) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
-    await this.store.markRunnerOffline(projectId, runnerId, this.now());
+    await this.store.markRunnerOffline(organizationId, runnerId, this.now());
   }
 
-  async listRunners(projectId: string): Promise<TaskRunnerView[]> {
+  async listRunners(organizationId: string): Promise<TaskRunnerView[]> {
+    const runners = await this.store.listRunners(organizationId);
+    return this.viewsForRunners(runners);
+  }
+
+  /** Organization runners available to work on tasks in a project. */
+  async listRunnersForProject(projectId: string): Promise<TaskRunnerView[]> {
+    const runners = await this.store.listRunnersForProject(projectId);
+    const firstRunner = runners[0];
+    if (!firstRunner) return [];
+    const disabled = new Set(
+      await this.store.listDisabledAgentProviders(firstRunner.organization_id),
+    );
+    return this.viewsForRunners(runners.filter((runner) => !disabled.has(runner.agent)));
+  }
+
+  async updateRunnerAcceptingTasks(
+    organizationId: string,
+    runnerId: string,
+    acceptingTasks: boolean,
+  ): Promise<TaskRunnerView> {
+    const updated = await this.store.updateRunnerAcceptingTasks(
+      organizationId,
+      runnerId,
+      acceptingTasks,
+      this.now(),
+    );
+    if (!updated) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    return this.viewForRunner(updated);
+  }
+
+  async updateRunnerLaunchProfile(
+    organizationId: string,
+    runnerId: string,
+    launchProfile: TaskRunnerLaunchProfile,
+  ): Promise<TaskRunnerView> {
+    const runner = await this.store.getRunner(organizationId, runnerId);
+    if (!runner || runner.disconnected_at !== null) {
+      throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    }
+    const reserved = validateTaskRunnerLaunchArguments(runner.agent, launchProfile.arguments);
+    if (reserved) throw new TaskError(400, 'RESERVED_LAUNCH_ARGUMENT', reserved);
+    const updated = await this.store.updateRunnerLaunchProfile(
+      organizationId,
+      runnerId,
+      launchProfile,
+      this.now(),
+    );
+    if (!updated) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    return this.viewForRunner(updated);
+  }
+
+  async requestRunnerCheck(organizationId: string, runnerId: string): Promise<TaskRunnerCheck> {
+    const check = await this.store.requestRunnerCheck(organizationId, runnerId, this.now());
+    if (!check) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    return check;
+  }
+
+  async finishRunnerCheck(input: {
+    organizationId: string;
+    runnerId: string;
+    checkId: string;
+    result: TaskRunnerCheckResult | null;
+    error: string | null;
+  }): Promise<TaskRunnerCheck> {
+    const check = await this.store.finishRunnerCheck({ ...input, now: this.now() });
+    if (!check) {
+      throw new TaskError(409, 'RUNNER_CHECK_NOT_RUNNING', 'This runner check is not running.');
+    }
+    return check;
+  }
+
+  async disconnectRunnersForDevice(
+    organizationId: string,
+    deviceId: string,
+  ): Promise<DisconnectTaskRunnersResult> {
+    return this.store.disconnectRunnersForDevice(organizationId, deviceId, this.now());
+  }
+
+  private async viewForRunner(runner: TaskRunner, now = this.now()): Promise<TaskRunnerView> {
+    const latest = await this.store.listLatestRunnerChecks(runner.organization_id, [runner.id]);
+    return taskRunnerView(runner, now, latest[0] ?? null);
+  }
+
+  private async viewsForRunners(runners: readonly TaskRunner[]): Promise<TaskRunnerView[]> {
+    if (runners.length === 0) return [];
     const now = this.now();
-    const runners = await this.store.listRunners(projectId);
-    return runners.map((runner) => taskRunnerView(runner, now));
+    const organizationId = runners[0]!.organization_id;
+    const checks = await this.store.listLatestRunnerChecks(
+      organizationId,
+      runners.map((runner) => runner.id),
+    );
+    const latestByRunner = new Map(checks.map((check) => [check.runner_id, check]));
+    return runners.map((runner) =>
+      taskRunnerView(runner, now, latestByRunner.get(runner.id) ?? null),
+    );
+  }
+
+  private async assertAgentProviderEnabled(runner: TaskRunner): Promise<void> {
+    const disabled = await this.store.listDisabledAgentProviders(runner.organization_id);
+    if (disabled.includes(runner.agent)) {
+      throw new TaskError(
+        409,
+        'AGENT_PROVIDER_DISABLED',
+        'This agent provider is disabled for task dispatch.',
+      );
+    }
   }
 
   listTaskSourceFolders(projectId: string): Promise<TaskSourceFolders[]> {
@@ -191,7 +318,7 @@ export class TaskService {
     deviceId: string,
     folders: TaskSourceFolder[],
   ): Promise<TaskSourceFolders> {
-    const runners = await this.store.listRunners(projectId);
+    const runners = await this.store.listRunnersForProject(projectId);
     if (!runners.some((runner) => runner.device_id === deviceId)) {
       throw new TaskError(
         404,
@@ -203,8 +330,14 @@ export class TaskService {
   }
 
   async createTask(command: CreateAgentTaskCommand): Promise<AgentTaskView> {
-    const runner = await this.store.getRunner(command.projectId, command.runnerId);
-    if (!runner) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    const runner = await this.store.getRunnerForProject(command.projectId, command.runnerId);
+    if (!runner || runner.disconnected_at !== null) {
+      throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    }
+    if (!runner.accepting_tasks) {
+      throw new TaskError(409, 'RUNNER_NOT_ACCEPTING_TASKS', 'This task runner is paused.');
+    }
+    await this.assertAgentProviderEnabled(runner);
     const selectionError = validateAgentTaskSelection(runner, {
       model: command.model,
       reasoningEffort: command.reasoningEffort,
@@ -236,6 +369,7 @@ export class TaskService {
         ...task,
         latest_run: run,
         open_question: null,
+        queued_follow_ups: [],
         attention: deriveTaskAttention({
           task: {
             stage: task.stage,
@@ -254,14 +388,21 @@ export class TaskService {
 
   async listTasks(
     projectId: string,
-    options: { status: AgentTaskStatusGroup | null; limit: number },
-  ): Promise<AgentTaskView[]> {
+    options: {
+      status: AgentTaskStatusGroup | null;
+      limit: number;
+      query?: string | null;
+      cursor?: string | null;
+    },
+  ): Promise<{ tasks: AgentTaskView[]; nextCursor: string | null }> {
     await this.store.reconcileProjectTasks(projectId, this.now());
-    const tasks = await this.store.listTasks(projectId, {
+    const page = await this.store.listTaskPage(projectId, {
       ...(options.status ? { stages: AGENT_TASK_STATUS_GROUP_STAGES[options.status] } : {}),
       limit: options.limit,
+      ...(options.query ? { query: options.query } : {}),
+      ...(options.cursor ? { cursor: options.cursor } : {}),
     });
-    return this.viewsFor(tasks);
+    return { tasks: await this.viewsFor(page.tasks), nextCursor: page.nextCursor };
   }
 
   async getTask(projectId: string, taskId: string): Promise<AgentTaskView> {
@@ -300,9 +441,12 @@ export class TaskService {
   async listMessages(
     projectId: string,
     taskId: string,
-    options: { runId: string | null; afterSeq: number; limit: number },
+    options: { runId: string | null; afterSeq: number; limit: number; allRuns?: boolean },
   ): Promise<AgentTaskMessage[]> {
     await this.requireTask(projectId, taskId);
+    if (options.allRuns) {
+      return this.store.listTaskMessages(projectId, taskId, { limit: options.limit });
+    }
     const runs = await this.store.listRuns(projectId, taskId);
     if (runs.length === 0) return [];
     const run = options.runId
@@ -390,6 +534,13 @@ export class TaskService {
       );
       if (attachment && question.answered_at !== null) {
         return this.readTaskAttachment(projectId, question.answered_at, attachment);
+      }
+    }
+    const queued = await this.store.listQueuedFollowUps(projectId, taskId);
+    for (const followUp of queued) {
+      const attachment = followUp.attachments.find((candidate) => candidate.id === attachmentId);
+      if (attachment) {
+        return this.readTaskAttachment(projectId, followUp.created_at, attachment);
       }
     }
     throw new TaskError(404, 'ATTACHMENT_NOT_FOUND', 'Attachment not found.');
@@ -485,6 +636,14 @@ export class TaskService {
     if (task.stage !== 'review') {
       throw new TaskError(409, 'TASK_NOT_IN_REVIEW', 'Only a task in review can be accepted.');
     }
+    const queued = await this.store.listQueuedFollowUps(projectId, taskId);
+    if (queued.length > 0) {
+      throw new TaskError(
+        409,
+        'TASK_HAS_QUEUED_FOLLOW_UPS',
+        'Run or remove queued follow-ups before accepting.',
+      );
+    }
     const result = await this.store.acceptTask({
       projectId,
       taskId,
@@ -506,6 +665,7 @@ export class TaskService {
     actor: TaskActor,
     feedback: string,
     images: readonly TaskImageInput[] = [],
+    selection?: TaskRunSelection,
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
@@ -535,13 +695,12 @@ export class TaskService {
         reply_to_comment_id: null,
         created_at: now,
       };
-      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
-      const prompt = await this.promptForRun({
+      const run = await this.planContinuation({
         task,
         pendingComment,
-        resumeFrom: latest,
-        continuationKind: 'follow_up',
-        resumeAgentSessionId,
+        latest: latest,
+        kind: 'follow_up',
+        selection: selection,
       });
       const enqueued = await this.store.enqueueRun({
         projectId,
@@ -554,14 +713,7 @@ export class TaskService {
           body: feedback,
           attachments,
         },
-        run: {
-          runnerId: latest.runner_id,
-          agent: latest.agent,
-          model: latest.model,
-          reasoningEffort: latest.reasoning_effort,
-          prompt,
-          resumeAgentSessionId,
-        },
+        run,
         now,
       });
       if (!enqueued) {
@@ -587,7 +739,7 @@ export class TaskService {
     actor: TaskActor,
     answer: string,
     images: readonly TaskImageInput[] = [],
-    options: { notifyQuestionResponder?: boolean } = {},
+    options: { notifyQuestionResponder?: boolean; selection?: TaskRunSelection | undefined } = {},
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
@@ -618,13 +770,12 @@ export class TaskService {
         answered_by_id: actor.id,
         answered_at: now,
       };
-      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
-      const prompt = await this.promptForRun({
+      const run = await this.planContinuation({
         task,
         pendingAnsweredQuestion: answeredQuestion,
-        resumeFrom: latest,
-        continuationKind: 'follow_up',
-        resumeAgentSessionId,
+        latest: latest,
+        kind: 'follow_up',
+        selection: options.selection,
       });
       result = await this.store.answerQuestion({
         projectId,
@@ -634,14 +785,7 @@ export class TaskService {
         attachments,
         answeredByType: actor.type,
         answeredById: actor.id,
-        run: {
-          runnerId: latest.runner_id,
-          agent: latest.agent,
-          model: latest.model,
-          reasoningEffort: latest.reasoning_effort,
-          prompt,
-          resumeAgentSessionId,
-        },
+        run,
         now,
       });
       if (!result) {
@@ -677,14 +821,17 @@ export class TaskService {
     actor: TaskActor,
     note: string | null,
     images: readonly TaskImageInput[] = [],
+    selection?: TaskRunSelection,
   ): Promise<AgentTaskView> {
     const task = await this.store.getTask(projectId, taskId);
     if (!task) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
-    if (task.stage !== 'needs_input') {
+    const continuable =
+      task.stage === 'needs_input' || task.stage === 'accepted' || task.stage === 'canceled';
+    if (!continuable) {
       throw new TaskError(
         409,
         'TASK_NOT_CONTINUABLE',
-        'Only a task waiting on the team can continue with a new run.',
+        'Only a task waiting on the team or a closed task can continue with a new run.',
       );
     }
     const questions = await this.store.listQuestions(projectId, taskId);
@@ -718,13 +865,12 @@ export class TaskService {
               created_at: now,
             }
           : null;
-      const resumeAgentSessionId = await this.resumeAgentSessionIdFor(latest);
-      const prompt = await this.promptForRun({
+      const run = await this.planContinuation({
         task,
         pendingComment,
-        resumeFrom: latest,
-        continuationKind: latest.status === 'failed' ? 'resume' : 'follow_up',
-        resumeAgentSessionId,
+        latest: latest,
+        kind: latest.status === 'failed' ? 'resume' : 'follow_up',
+        selection: selection,
       });
       const enqueued = await this.store.enqueueRun({
         projectId,
@@ -739,21 +885,14 @@ export class TaskService {
               attachments,
             }
           : null,
-        run: {
-          runnerId: latest.runner_id,
-          agent: latest.agent,
-          model: latest.model,
-          reasoningEffort: latest.reasoning_effort,
-          prompt,
-          resumeAgentSessionId,
-        },
+        run,
         now,
       });
       if (!enqueued) {
         throw new TaskError(
           409,
           'TASK_NOT_CONTINUABLE',
-          'Only a task waiting on the team can continue with a new run.',
+          'Only a task waiting on the team or a closed task can continue with a new run.',
         );
       }
       result = enqueued;
@@ -763,6 +902,186 @@ export class TaskService {
       throw error;
     }
     return this.viewFor(result.task);
+  }
+
+  async queueFollowUp(
+    projectId: string,
+    taskId: string,
+    actor: TaskActor,
+    text: string,
+    images: readonly TaskImageInput[] = [],
+    selection?: TaskRunSelection,
+  ): Promise<AgentTaskView> {
+    const task = await this.requireTask(projectId, taskId);
+    if (isAgentTaskClosed(task.stage)) {
+      throw new TaskError(
+        409,
+        'TASK_CLOSED',
+        'This task is closed. Continue it to start a new run.',
+      );
+    }
+    if (task.stage !== 'queued' && task.stage !== 'working') {
+      throw new TaskError(
+        409,
+        'TASK_NOT_RUNNING',
+        'Follow-ups can be queued while a run is in progress.',
+      );
+    }
+    const latest = await this.latestRun(task);
+    if (latest?.cancel_requested_at != null) {
+      throw new TaskError(
+        409,
+        'TASK_CANCELING',
+        'The current run is stopping; wait for it to finish.',
+      );
+    }
+    if (selection && latest) await this.runnerForSelection(latest, selection);
+    const queued = await this.store.listQueuedFollowUps(projectId, taskId);
+    if (queued.length >= MAX_AGENT_TASK_QUEUED_FOLLOW_UPS) {
+      throw new TaskError(
+        409,
+        'TASK_QUEUE_FULL',
+        `A task can queue at most ${MAX_AGENT_TASK_QUEUED_FOLLOW_UPS} follow-ups.`,
+      );
+    }
+    const invalid = validateTaskImages(images);
+    if (invalid) throw new TaskError(invalid.status, invalid.code, invalid.message);
+    const now = this.now();
+    const { attachments, blobKeys } = await this.storeTaskImages(projectId, now, images);
+    try {
+      const followUp = await this.store.addQueuedFollowUp({
+        projectId,
+        taskId,
+        authorType: actor.type,
+        authorId: actor.id,
+        body: text,
+        attachments,
+        ...(selection ? { selection } : {}),
+        now,
+      });
+      if (!followUp) throw new TaskError(404, 'TASK_NOT_FOUND', 'Agent task not found.');
+    } catch (error) {
+      await this.deleteTaskImages(blobKeys);
+      throw error;
+    }
+    return this.viewFor(await this.requireTask(projectId, taskId));
+  }
+
+  async updateQueuedFollowUp(
+    projectId: string,
+    taskId: string,
+    followUpId: string,
+    text: string,
+  ): Promise<AgentTaskView> {
+    await this.requireTask(projectId, taskId);
+    const updated = await this.store.updateQueuedFollowUp({
+      projectId,
+      taskId,
+      followUpId,
+      body: text,
+      now: this.now(),
+    });
+    if (!updated) {
+      throw new TaskError(404, 'TASK_QUEUED_FOLLOW_UP_NOT_FOUND', 'Queued follow-up not found.');
+    }
+    return this.viewFor(await this.requireTask(projectId, taskId));
+  }
+
+  async removeQueuedFollowUp(
+    projectId: string,
+    taskId: string,
+    followUpId: string,
+  ): Promise<AgentTaskView> {
+    await this.requireTask(projectId, taskId);
+    const removed = await this.store.removeQueuedFollowUp(projectId, taskId, followUpId);
+    if (!removed) {
+      throw new TaskError(404, 'TASK_QUEUED_FOLLOW_UP_NOT_FOUND', 'Queued follow-up not found.');
+    }
+    return this.viewFor(await this.requireTask(projectId, taskId));
+  }
+
+  async runQueuedFollowUpNow(
+    projectId: string,
+    taskId: string,
+    followUpId: string,
+  ): Promise<AgentTaskView> {
+    const task = await this.requireTask(projectId, taskId);
+    if (isAgentTaskClosed(task.stage)) {
+      throw new TaskError(
+        409,
+        'TASK_CLOSED',
+        'This task is closed. Continue it to start a new run.',
+      );
+    }
+    const runs = await this.store.listRuns(projectId, taskId);
+    if (runs.some((run) => isAgentTaskActiveRunStatus(run.status))) {
+      throw new TaskError(
+        409,
+        'TASK_RUN_ACTIVE',
+        'Wait for the current run to finish or stop it first.',
+      );
+    }
+    if (task.stage !== 'review' && task.stage !== 'needs_input') {
+      throw new TaskError(
+        409,
+        'TASK_RUN_ACTIVE',
+        'Wait for the current run to finish or stop it first.',
+      );
+    }
+    const questions = await this.store.listQuestions(projectId, taskId);
+    if (questions.some((question) => question.status === 'open')) {
+      throw new TaskError(
+        409,
+        'TASK_QUESTION_OPEN',
+        'Answer the open question before continuing the task.',
+      );
+    }
+    const latest = runs[runs.length - 1] ?? null;
+    if (!latest) throw new TaskError(409, 'TASK_HAS_NO_RUNS', 'Task has no runs to follow up.');
+    const queued = await this.store.listQueuedFollowUps(projectId, taskId);
+    const item = queued.find((candidate) => candidate.id === followUpId);
+    if (!item) {
+      throw new TaskError(404, 'TASK_QUEUED_FOLLOW_UP_NOT_FOUND', 'Queued follow-up not found.');
+    }
+    const now = this.now();
+    const pendingComment: AgentTaskComment = {
+      id: 'pending',
+      task_id: taskId,
+      kind: 'comment',
+      author_type: item.author_type,
+      author_id: item.author_id,
+      body: item.body,
+      attachments: item.attachments,
+      reply_to_comment_id: null,
+      created_at: now,
+    };
+    const run = await this.planContinuation({
+      task,
+      pendingComment,
+      latest: latest,
+      kind: 'follow_up',
+      selection: item.selection,
+    });
+    const enqueued = await this.store.enqueueQueuedFollowUp({
+      projectId,
+      taskId,
+      followUpId: item.id,
+      expectedStage: task.stage,
+      comment: {
+        kind: 'comment',
+        authorType: item.author_type,
+        authorId: item.author_id,
+        body: item.body,
+        attachments: item.attachments,
+      },
+      run,
+      now,
+    });
+    if (!enqueued) {
+      throw new TaskError(409, 'TASK_NOT_RUNNING', 'This follow-up can no longer run right now.');
+    }
+    await this.recordCommentNotifications(enqueued.task, enqueued.comment);
+    return this.viewFor(await this.requireTask(projectId, taskId));
   }
 
   async cancelTask(projectId: string, taskId: string): Promise<AgentTaskView> {
@@ -783,12 +1102,18 @@ export class TaskService {
   ): Promise<ClaimedAgentTaskRuns> {
     const waitMs = Math.min(Math.max(command.waitMs, 0), AGENT_TASK_CLAIM_WAIT_MAX_MS);
     const deadline = Date.now() + waitMs;
-    await this.store.reconcileProjectTasks(command.projectId, this.now());
+    await this.store.reconcileOrganizationTasks(command.organizationId, this.now());
     let firstAttempt = true;
     while (true) {
-      const runner = await this.store.getRunner(command.projectId, command.runnerId);
+      const runner = await this.store.getRunner(command.organizationId, command.runnerId);
       if (!runner) {
         throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+      }
+      if (runner.disconnected_at !== null) {
+        throw new TaskError(409, 'RUNNER_DISCONNECTED', 'This task runner was disconnected.');
+      }
+      if (!runner.accepting_tasks) {
+        throw new TaskError(409, 'RUNNER_NOT_ACCEPTING_TASKS', 'This task runner is paused.');
       }
       const shouldAttempt =
         firstAttempt || command.sinceWakeSeq === null || runner.wake_seq !== command.sinceWakeSeq;
@@ -796,11 +1121,11 @@ export class TaskService {
       if (shouldAttempt && command.maxRuns > 0) {
         for (let index = 0; index < command.maxRuns; index += 1) {
           const run = await this.store.claimNextRun({
-            projectId: command.projectId,
+            organizationId: command.organizationId,
             runnerId: command.runnerId,
             now: this.now(),
             leaseMs: AGENT_TASK_LEASE_MS,
-            ...(firstAttempt && command.heldRunIds !== null
+            ...(firstAttempt && index === 0 && command.heldRunIds !== null
               ? { heldRunIds: command.heldRunIds }
               : {}),
           });
@@ -866,7 +1191,59 @@ export class TaskService {
     );
     if (!run)
       throw new TaskError(409, 'TASK_ATTEMPT_STALE', 'This run attempt is no longer active.');
+    await this.continueWithQueuedFollowUp(run);
     return run;
+  }
+
+  /**
+   * A run finished with follow-ups waiting: turn the oldest queued follow-up
+   * into the next run right away instead of parking the task in review.
+   */
+  private async continueWithQueuedFollowUp(completed: AgentTaskRun): Promise<void> {
+    try {
+      const task = await this.store.getTask(completed.project_id, completed.task_id);
+      if (!task || isAgentTaskClosed(task.stage)) return;
+      const queued = await this.store.listQueuedFollowUps(completed.project_id, completed.task_id);
+      const next = queued[0];
+      if (!next) return;
+      const now = this.now();
+      const pendingComment: AgentTaskComment = {
+        id: 'pending',
+        task_id: task.id,
+        kind: 'comment',
+        author_type: next.author_type,
+        author_id: next.author_id,
+        body: next.body,
+        attachments: next.attachments,
+        reply_to_comment_id: null,
+        created_at: now,
+      };
+      const run = await this.planContinuation({
+        task,
+        pendingComment,
+        latest: completed,
+        kind: 'follow_up',
+        selection: next.selection,
+      });
+      const enqueued = await this.store.enqueueQueuedFollowUp({
+        projectId: task.project_id,
+        taskId: task.id,
+        followUpId: next.id,
+        expectedStage: task.stage,
+        comment: {
+          kind: 'comment',
+          authorType: next.author_type,
+          authorId: next.author_id,
+          body: next.body,
+          attachments: next.attachments,
+        },
+        run,
+        now,
+      });
+      if (enqueued) await this.recordCommentNotifications(enqueued.task, enqueued.comment);
+    } catch (error) {
+      console.error('[tasks] queued follow-up auto-run failed', error);
+    }
   }
 
   async failRun(
@@ -1011,31 +1388,59 @@ export class TaskService {
     const projectId = tasks[0]!.project_id;
     const taskIds = tasks.map((task) => task.id);
     const now = this.now();
-    const [runs, questions, runners] = await Promise.all([
+    const [runs, questions, queuedFollowUps] = await Promise.all([
       this.store.listLatestRuns(projectId, taskIds),
       this.store.listOpenQuestions(projectId, taskIds),
-      this.store.listRunners(projectId),
+      this.store.listQueuedFollowUpsForTasks(projectId, taskIds),
     ]);
+    const runners = await Promise.all(
+      [...new Set(runs.map((run) => run.runner_id))].map((runnerId) =>
+        this.store.getRunnerForProject(projectId, runnerId),
+      ),
+    );
     const runByTask = new Map(runs.map((run) => [run.task_id, run]));
     const questionByTask = new Map(questions.map((question) => [question.task_id, question]));
-    const runnerById = new Map(runners.map((runner) => [runner.id, runner]));
+    const runnerById = new Map(
+      runners.filter((runner) => runner !== null).map((runner) => [runner.id, runner]),
+    );
+    const queuedByTask = new Map<string, AgentTaskQueuedFollowUp[]>();
+    for (const followUp of queuedFollowUps) {
+      const list = queuedByTask.get(followUp.task_id) ?? [];
+      list.push(followUp);
+      queuedByTask.set(followUp.task_id, list);
+    }
     return tasks.map((task) => {
       const latestRun = runByTask.get(task.id) ?? null;
       const openQuestion = questionByTask.get(task.id) ?? null;
       const runner = latestRun ? (runnerById.get(latestRun.runner_id) ?? null) : null;
-      return composeTaskView({ task, latestRun, openQuestion, runner, now });
+      return composeTaskView({
+        task,
+        latestRun,
+        openQuestion,
+        queuedFollowUps: queuedByTask.get(task.id) ?? [],
+        runner,
+        now,
+      });
     });
   }
 
   private async viewFor(task: AgentTask): Promise<AgentTaskView> {
     const now = this.now();
-    const [run] = await this.store.listLatestRuns(task.project_id, [task.id]);
-    const [question] = await this.store.listOpenQuestions(task.project_id, [task.id]);
-    const runner = run ? await this.store.getRunner(task.project_id, run.runner_id) : null;
+    const [runs, questions, queuedFollowUps] = await Promise.all([
+      this.store.listLatestRuns(task.project_id, [task.id]),
+      this.store.listOpenQuestions(task.project_id, [task.id]),
+      this.store.listQueuedFollowUps(task.project_id, task.id),
+    ]);
+    const run = runs[0] ?? null;
+    const question = questions[0] ?? null;
+    const runner = run
+      ? await this.store.getRunnerForProject(task.project_id, run.runner_id)
+      : null;
     return composeTaskView({
       task,
-      latestRun: run ?? null,
-      openQuestion: question ?? null,
+      latestRun: run,
+      openQuestion: question,
+      queuedFollowUps,
       runner,
       now,
     });
@@ -1052,42 +1457,118 @@ export class TaskService {
     return runs[runs.length - 1] ?? null;
   }
 
-  private async promptForRun(input: {
+  private async runnerForSelection(
+    latest: AgentTaskRun,
+    selection: TaskRunSelection,
+  ): Promise<TaskRunner> {
+    const target = await this.store.getRunnerForProject(latest.project_id, selection.runner_id);
+    if (!target) throw new TaskError(404, 'RUNNER_NOT_FOUND', 'Task runner not found.');
+    if (target.id !== latest.runner_id) {
+      const previous = await this.store.getRunnerForProject(latest.project_id, latest.runner_id);
+      if (!previous || previous.device_id !== target.device_id) {
+        throw new TaskError(
+          409,
+          'TASK_RUNNER_DEVICE_MISMATCH',
+          'Choose an agent on the same computer to keep working in this task’s folders.',
+        );
+      }
+    }
+    const invalid = validateAgentTaskSelection(target, {
+      model: selection.model,
+      reasoningEffort: selection.reasoning_effort,
+    });
+    if (invalid) throw new TaskError(400, 'INVALID_MODEL_SELECTION', invalid);
+    return target;
+  }
+
+  private async planContinuation(input: {
     task: AgentTask;
     pendingComment?: AgentTaskComment | null;
     pendingAnsweredQuestion?: AgentTaskQuestion;
-    resumeFrom?: AgentTaskRun;
-    continuationKind?: 'resume' | 'follow_up';
-    resumeAgentSessionId?: string | null;
-  }): Promise<string> {
-    const [comments, questions] = await Promise.all([
-      this.store.listComments(input.task.project_id, input.task.id),
-      this.store.listQuestions(input.task.project_id, input.task.id),
+    latest: AgentTaskRun;
+    kind: AgentTaskRunContinuation['kind'];
+    selection?: TaskRunSelection | undefined;
+  }): Promise<EnqueueAgentTaskRunInput['run']> {
+    const { task, latest, selection } = input;
+    const runner = selection
+      ? await this.runnerForSelection(latest, selection)
+      : await this.store.getRunnerForProject(task.project_id, latest.runner_id);
+    const runnerId = runner?.id ?? latest.runner_id;
+    const agent = runner?.agent ?? latest.agent;
+    const switching = runnerId !== latest.runner_id || agent !== latest.agent;
+    const currentSession =
+      !switching && runner?.capabilities.session_resume ? agentTaskRunAgentSessionId(latest) : null;
+    const needsHistory = switching || currentSession === null;
+    const [comments, questions, runs] = await Promise.all([
+      this.store.listComments(task.project_id, task.id),
+      this.store.listQuestions(task.project_id, task.id),
+      needsHistory ? this.store.listRuns(task.project_id, task.id) : [latest],
     ]);
-    const resumesContext = Boolean(input.resumeFrom && input.resumeAgentSessionId);
-    const continuation: AgentTaskRunContinuation | null = input.resumeFrom
-      ? {
-          kind: input.continuationKind ?? 'follow_up',
-          progress: taskRunProgress(input.resumeFrom.result),
-          ...(resumesContext ? {} : { contextRestarted: true }),
-        }
-      : null;
-    return buildAgentTaskRunPrompt({
-      prompt: input.task.prompt,
+    const latestIndex = runs.findIndex((run) => run.id === latest.id);
+    const throughLatest = latestIndex === -1 ? [latest] : runs.slice(0, latestIndex + 1);
+    const priorSessionRun =
+      switching && runner?.capabilities.session_resume
+        ? throughLatest
+            .slice()
+            .reverse()
+            .find(
+              (run) =>
+                run.runner_id === runnerId &&
+                run.agent === agent &&
+                run.status === 'completed' &&
+                agentTaskRunAgentSessionId(run) !== null,
+            )
+        : undefined;
+    const resumeFrom = currentSession ? latest : priorSessionRun;
+    const resumeAgentSessionId =
+      currentSession ?? agentTaskRunAgentSessionId(priorSessionRun ?? null);
+    const subsequent = throughLatest.slice(
+      throughLatest.findIndex((run) => run.id === resumeFrom?.id) + 1,
+    );
+    const prompt = buildAgentTaskRunPrompt({
+      prompt: task.prompt,
       comments,
       questions,
-      deliveredBefore: resumesContext ? input.resumeFrom!.created_at : null,
+      deliveredBefore: resumeFrom?.created_at ?? null,
       pendingComment: input.pendingComment ?? null,
       pendingAnsweredQuestion: input.pendingAnsweredQuestion ?? null,
-      continuation,
+      continuation: {
+        kind: input.kind,
+        progress: taskRunProgress(latest.result),
+        ...(!resumeAgentSessionId ? { contextRestarted: true } : {}),
+      },
+      ...(needsHistory ? { handoffReplies: await this.handoffReplies(task, subsequent) } : {}),
     });
+    return {
+      runnerId,
+      agent,
+      model: selection ? selection.model : latest.model,
+      reasoningEffort: selection ? selection.reasoning_effort : latest.reasoning_effort,
+      prompt,
+      resumeAgentSessionId,
+    };
   }
 
-  /** Only queue a session resume when the bound runner reports session-resume support. */
-  private async resumeAgentSessionIdFor(latest: AgentTaskRun): Promise<string | null> {
-    const runner = await this.store.getRunner(latest.project_id, latest.runner_id);
-    if (!runner?.capabilities.session_resume) return null;
-    return agentTaskRunAgentSessionId(latest);
+  private async handoffReplies(task: AgentTask, runs: readonly AgentTaskRun[]) {
+    const recentRuns = runs.slice(-64);
+    const needsReply = new Set(
+      recentRuns.filter((run) => !taskReplyText(run.result)).map((run) => run.id),
+    );
+    const replies = new Map<string, string>();
+    if (needsReply.size > 0) {
+      const messages = await this.store.listTaskMessages(task.project_id, task.id, {
+        kinds: ['text', 'result'],
+        limit: 256,
+      });
+      for (const message of messages) {
+        const text = taskReplyText(message.payload);
+        if (text && needsReply.has(message.run_id)) replies.set(message.run_id, text);
+      }
+    }
+    return recentRuns.flatMap((run) => {
+      const text = taskReplyText(run.result) ?? replies.get(run.id);
+      return text ? [{ at: run.completed_at ?? run.updated_at, agent: run.agent, text }] : [];
+    });
   }
 
   private async requireRunnerRun(
@@ -1120,6 +1601,11 @@ export class TaskService {
   }
 }
 
+function taskReplyText(payload: Record<string, unknown> | null): string | null {
+  const text = payload?.['text'];
+  return typeof text === 'string' ? text.trim() || null : null;
+}
+
 function taskRunnerPresence(runner: TaskRunner, now: number): TaskRunnerPresence {
   return {
     online: isTaskRunnerOnline(runner, now),
@@ -1133,6 +1619,7 @@ function composeTaskView(input: {
   task: AgentTask;
   latestRun: AgentTaskRun | null;
   openQuestion: AgentTaskQuestion | null;
+  queuedFollowUps: AgentTaskQueuedFollowUp[];
   runner: TaskRunner | null;
   now: number;
 }): AgentTaskView {
@@ -1150,6 +1637,7 @@ function composeTaskView(input: {
     ...input.task,
     latest_run: input.latestRun,
     open_question: input.openQuestion,
+    queued_follow_ups: input.queuedFollowUps,
     attention,
   };
 }

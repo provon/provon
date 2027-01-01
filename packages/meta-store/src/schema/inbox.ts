@@ -1,27 +1,7 @@
 import { foreignKey, index, integer, primaryKey, sqliteTable, text } from 'drizzle-orm/sqlite-core';
-import type { InboxActivityKind, InboxItemKind } from '@provon/inbox/inbox';
-import type { InboxNotificationScope } from '@provon/inbox/inbox-notifications';
+import type { InboxActivityKind } from '@provon/inbox/inbox';
 import { agentTaskComments, agentTasks } from './tasks.js';
 import { projects, users } from './tenancy.js';
-
-export const projectInboxNotifications = sqliteTable(
-  'project_inbox_notifications',
-  {
-    projectId: text('project_id')
-      .notNull()
-      .references(() => projects.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    userId: text('user_id')
-      .notNull()
-      .references(() => users.id, { onDelete: 'cascade', onUpdate: 'cascade' }),
-    scope: text('scope').$type<InboxNotificationScope>().notNull().default('mine'),
-    kinds: text('kinds', { mode: 'json' }).$type<Record<InboxItemKind, boolean>>().notNull(),
-    system: integer('system', { mode: 'boolean' }).notNull().default(false),
-    updatedAt: integer('updated_at').notNull(),
-  },
-  (table) => ({
-    pk: primaryKey({ columns: [table.projectId, table.userId] }),
-  }),
-);
 
 /**
  * One member's handling of one task's current inbox item. Item ids name the

@@ -17,14 +17,15 @@ const MAX_BOUND_PARAMETERS = 100;
 
 /**
  * Drizzle adapter over the unified `rules` and `rule_family_settings` tables.
- * It is driver-neutral: the same implementation runs on Node libSQL and
- * Cloudflare D1 because it only uses the sqlite-core query builder.
+ * Rules are organization-scoped: one rule set applies to every project in the
+ * organization. It is driver-neutral: the same implementation runs on Node
+ * libSQL and Cloudflare D1 because it only uses the sqlite-core query builder.
  */
 export class DrizzleRuleStore implements RuleStore {
   constructor(private readonly db: RulesDb) {}
 
-  async listRules(projectId: string, filter: RuleStoreFilter = {}): Promise<StoredRule[]> {
-    const conditions = [eq(rules.projectId, projectId)];
+  async listRules(orgId: string, filter: RuleStoreFilter = {}): Promise<StoredRule[]> {
+    const conditions = [eq(rules.orgId, orgId)];
     if (filter.owner !== undefined) conditions.push(eq(rules.owner, filter.owner));
     if (filter.enabled !== undefined) conditions.push(eq(rules.enabled, filter.enabled));
 
@@ -36,38 +37,32 @@ export class DrizzleRuleStore implements RuleStore {
     return rows.map(rowToStored);
   }
 
-  async getRule(projectId: string, ruleId: string): Promise<StoredRule | null> {
+  async getRule(orgId: string, ruleId: string): Promise<StoredRule | null> {
     const row = await this.db
       .select()
       .from(rules)
-      .where(and(eq(rules.projectId, projectId), eq(rules.id, ruleId)))
+      .where(and(eq(rules.orgId, orgId), eq(rules.id, ruleId)))
       .limit(1)
       .get();
     return row ? rowToStored(row) : null;
   }
 
-  async getRuleByKey(
-    projectId: string,
-    owner: string,
-    ruleKey: string,
-  ): Promise<StoredRule | null> {
+  async getRuleByKey(orgId: string, owner: string, ruleKey: string): Promise<StoredRule | null> {
     const row = await this.db
       .select()
       .from(rules)
-      .where(
-        and(eq(rules.projectId, projectId), eq(rules.owner, owner), eq(rules.ruleKey, ruleKey)),
-      )
+      .where(and(eq(rules.orgId, orgId), eq(rules.owner, owner), eq(rules.ruleKey, ruleKey)))
       .limit(1)
       .get();
     return row ? rowToStored(row) : null;
   }
 
-  async ensureRules(projectId: string, seeded: readonly StoredRule[]): Promise<void> {
+  async ensureRules(orgId: string, seeded: readonly StoredRule[]): Promise<void> {
     if (seeded.length === 0) return;
     const now = Date.now();
     const rows = seeded.map((stored) => ({
       id: stored.rule.id,
-      projectId,
+      orgId,
       owner: stored.owner,
       bindingId: stored.bindingId,
       ruleKey: naturalKey(stored),
@@ -91,7 +86,7 @@ export class DrizzleRuleStore implements RuleStore {
   }
 
   async updateRule(
-    projectId: string,
+    orgId: string,
     ruleId: string,
     rule: Rule,
     options: { expectedRevision?: number } = {},
@@ -102,7 +97,7 @@ export class DrizzleRuleStore implements RuleStore {
     // evaluated in SQL, so concurrent writers are serialized by SQLite: a
     // stale expected revision matches zero rows instead of both passing a
     // read-then-write check.
-    const conditions = [eq(rules.projectId, projectId), eq(rules.id, ruleId)];
+    const conditions = [eq(rules.orgId, orgId), eq(rules.id, ruleId)];
     if (expectedRevision !== undefined) conditions.push(eq(rules.revision, expectedRevision));
 
     const result = await this.db
@@ -116,7 +111,7 @@ export class DrizzleRuleStore implements RuleStore {
       .where(and(...conditions));
 
     if (affectedRowCount(result) === 0) {
-      const current = await this.getRule(projectId, ruleId);
+      const current = await this.getRule(orgId, ruleId);
       if (!current) return null;
       if (expectedRevision !== undefined) {
         throw new RuleRevisionConflictError(expectedRevision, current.revision);
@@ -124,47 +119,54 @@ export class DrizzleRuleStore implements RuleStore {
       return null;
     }
 
-    return this.getRule(projectId, ruleId);
+    return this.getRule(orgId, ruleId);
   }
 
-  async listFamilySettings(projectId: string): Promise<Record<string, RuleFamilySettings>> {
+  async deleteRule(orgId: string, ruleId: string): Promise<boolean> {
+    const result = await this.db
+      .delete(rules)
+      .where(and(eq(rules.orgId, orgId), eq(rules.id, ruleId)));
+    return affectedRowCount(result) > 0;
+  }
+
+  async listFamilySettings(orgId: string): Promise<Record<string, RuleFamilySettings>> {
     const rows = await this.db
       .select()
       .from(ruleFamilySettings)
-      .where(eq(ruleFamilySettings.projectId, projectId));
+      .where(eq(ruleFamilySettings.orgId, orgId));
     const result: Record<string, RuleFamilySettings> = {};
     for (const row of rows) result[row.owner] = row.settingsJson;
     return result;
   }
 
-  async getFamilySettings(projectId: string, owner: string): Promise<RuleFamilySettings | null> {
+  async getFamilySettings(orgId: string, owner: string): Promise<RuleFamilySettings | null> {
     const row = await this.db
       .select()
       .from(ruleFamilySettings)
-      .where(and(eq(ruleFamilySettings.projectId, projectId), eq(ruleFamilySettings.owner, owner)))
+      .where(and(eq(ruleFamilySettings.orgId, orgId), eq(ruleFamilySettings.owner, owner)))
       .limit(1)
       .get();
     return row ? row.settingsJson : null;
   }
 
   async putFamilySettings(
-    projectId: string,
+    orgId: string,
     owner: string,
     settings: RuleFamilySettings,
   ): Promise<RuleFamilySettings> {
     const now = Date.now();
     await this.db
       .insert(ruleFamilySettings)
-      .values({ projectId, owner, settingsJson: settings, createdAt: now, updatedAt: now })
+      .values({ orgId, owner, settingsJson: settings, createdAt: now, updatedAt: now })
       .onConflictDoUpdate({
-        target: [ruleFamilySettings.projectId, ruleFamilySettings.owner],
+        target: [ruleFamilySettings.orgId, ruleFamilySettings.owner],
         set: { settingsJson: settings, updatedAt: now },
       });
     return settings;
   }
 
   async ensureFamilySettings(
-    projectId: string,
+    orgId: string,
     settings: Readonly<Record<string, RuleFamilySettings>>,
   ): Promise<void> {
     const owners = Object.keys(settings);
@@ -174,7 +176,7 @@ export class DrizzleRuleStore implements RuleStore {
       .insert(ruleFamilySettings)
       .values(
         owners.map((owner) => ({
-          projectId,
+          orgId,
           owner,
           settingsJson: settings[owner]!,
           createdAt: now,

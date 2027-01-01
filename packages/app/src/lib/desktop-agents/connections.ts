@@ -1,15 +1,13 @@
-export interface AgentProjectRef {
+export interface AgentOrganizationRef {
   readonly id: string;
   readonly slug: string;
   readonly name: string;
-  readonly organizationId: string;
-  readonly organizationName: string | null;
 }
 
 export interface AgentProfileConnection {
   readonly profile: string;
   readonly installed: boolean;
-  readonly projectId: string | null;
+  readonly organizationId: string | null;
   readonly apiUrl: string | null;
   readonly configPath: string | null;
 }
@@ -22,7 +20,7 @@ export interface AgentEditionConnection {
   readonly presence: AgentPresence;
   readonly connectable: boolean;
   readonly installed: boolean;
-  readonly projectId: string | null;
+  readonly organizationId: string | null;
   readonly apiUrl: string | null;
   readonly configPath: string | null;
 }
@@ -33,7 +31,7 @@ export interface AgentConnection {
   readonly connectable: boolean;
   /** A Provon integration exists, independently of the agent app's presence. */
   readonly installed: boolean;
-  readonly projectId: string | null;
+  readonly organizationId: string | null;
   readonly apiUrl: string | null;
   readonly configPath: string | null;
   readonly profile?: string | null;
@@ -44,8 +42,7 @@ export interface AgentConnection {
 
 export interface AgentConnectionsView {
   readonly agents: readonly AgentConnection[];
-  readonly project: AgentProjectRef | null;
-  readonly projects: readonly AgentProjectRef[];
+  readonly organization: AgentOrganizationRef | null;
   readonly workspaceError: string | null;
   readonly scanError: string | null;
   readonly signedOut: boolean;
@@ -56,22 +53,23 @@ export type AgentConnectionsActionResult =
   | { readonly ok: false; readonly error: string };
 
 /**
- * Operations shared by the app-owned Agents window and the hosted Workbench
- * onboarding Connect step. The window follows the project shown in the main
- * window (`getState()` omits `projectRef`); embedded managers pass explicit
- * project refs and never infer them from navigation.
+ * Operations shared by the app-owned Agents window, the hosted Workbench
+ * onboarding Connect step, and Organization Settings → Agents. Connected
+ * agents belong to an organization: embedded managers pass the organization
+ * explicitly, and the Agents window follows the organization opened from the
+ * main window.
  */
 export interface AgentConnectionsBridge {
-  getState(projectRef?: string | null): Promise<AgentConnectionsActionResult>;
+  getState(organizationRef?: string | null): Promise<AgentConnectionsActionResult>;
   connect(
     agents: string[],
-    projectRef: string,
+    organizationRef: string,
     profiles?: Record<string, string>,
     editions?: Record<string, string>,
   ): Promise<AgentConnectionsActionResult>;
   disconnect(
     agents: string[],
-    projectRef: string | null,
+    organizationRef: string | null,
     profiles?: Record<string, string>,
     editions?: Record<string, string>,
   ): Promise<AgentConnectionsActionResult>;

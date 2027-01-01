@@ -1,6 +1,6 @@
 ---
 description: OTLP/HTTP ingest contract for traces, logs, and metrics — endpoints, encodings, auth, size limits, asynchronous acceptance, error codes, retries, and idempotency.
-updated: 2026-12-19
+updated: 2026-12-31
 ---
 
 # OTLP/HTTP API
@@ -38,9 +38,11 @@ sequenceDiagram
 
 ## Authentication and endpoint configuration
 
-Send a project API key with `telemetry:ingest` as a Bearer token. The key selects the destination
-organization and project; never choose a tenant with `organization_id`/`project_id` telemetry
-attributes. Provider keys and browser sessions are not OTLP credentials.
+Send an API key with `telemetry:ingest` as a Bearer token. A project-scoped key selects its own
+project. An organization API key requires an explicit project target through the
+`x-provon-project-id` header (the header is read on the OTLP signal routes); without it the
+request is rejected. Never choose a tenant with `organization_id`/`project_id` telemetry attributes.
+Provider keys and browser sessions are not OTLP credentials.
 
 <Tabs group="otlp-config">
 
@@ -49,6 +51,8 @@ attributes. Provider keys and browser sessions are not OTLP credentials.
 ```bash
 export PROVON_OTEL_URL="https://<your-provon-otel-origin>/v1"
 export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $PROVON_API_KEY"
+# Organization API keys also name the target project:
+# export OTEL_EXPORTER_OTLP_HEADERS="Authorization=Bearer $PROVON_API_KEY,x-provon-project-id=$PROVON_PROJECT_ID"
 # Signal-specific endpoint — $PROVON_OTEL_URL already includes /v1:
 export OTEL_EXPORTER_OTLP_TRACES_ENDPOINT="$PROVON_OTEL_URL/traces"
 ```
@@ -133,15 +137,15 @@ the presence of `jobId` as a read-ready signal.
 Errors use the common envelope `{ "error": { "code", "message", "details" } }` (authentication
 errors may use the same shape). Use the HTTP status as the primary retry decision.
 
-| Status        | Code                         | Meaning                                                              | Client action                           |
-| ------------- | ---------------------------- | -------------------------------------------------------------------- | --------------------------------------- |
-| `401` / `403` | `UNAUTHORIZED` / `FORBIDDEN` | Invalid key or missing `telemetry:ingest`                            | Fix credentials; do not retry unchanged |
-| `402`         | `INGESTION_SUSPENDED`        | Project ingestion is suspended                                       | Resolve the suspension                  |
-| `413`         | `PAYLOAD_TOO_LARGE`          | Declared or decoded body exceeds the limit                           | Reduce batch size                       |
-| `422`         | `VALIDATION_FAILED`          | Unsupported content type/encoding, or protobuf not configured        | Fix exporter/runtime configuration      |
-| `501`         | `OTLP_SIGNAL_NOT_ENABLED`    | This runtime does not accept the signal                              | Enable the signal or stop sending it    |
-| `503`         | `OTLP_STAGING_UNAVAILABLE`   | Durable staging temporarily unavailable                              | Retry with backoff                      |
-| `503`         | `INGEST_QUEUE_BACKPRESSURE`  | Queue admission saturated (`details.pendingJobs` / `maxPendingJobs`) | Honor `Retry-After` and back off        |
+| Status        | Code                         | Meaning                                                                                    | Client action                           |
+| ------------- | ---------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------- |
+| `401` / `403` | `UNAUTHORIZED` / `FORBIDDEN` | Invalid key, missing `telemetry:ingest`, or organization key missing `x-provon-project-id` | Fix credentials; do not retry unchanged |
+| `402`         | `INGESTION_SUSPENDED`        | Project ingestion is suspended                                                             | Resolve the suspension                  |
+| `413`         | `PAYLOAD_TOO_LARGE`          | Declared or decoded body exceeds the limit                                                 | Reduce batch size                       |
+| `422`         | `VALIDATION_FAILED`          | Unsupported content type/encoding, or protobuf not configured                              | Fix exporter/runtime configuration      |
+| `501`         | `OTLP_SIGNAL_NOT_ENABLED`    | This runtime does not accept the signal                                                    | Enable the signal or stop sending it    |
+| `503`         | `OTLP_STAGING_UNAVAILABLE`   | Durable staging temporarily unavailable                                                    | Retry with backoff                      |
+| `503`         | `INGEST_QUEUE_BACKPRESSURE`  | Queue admission saturated (`details.pendingJobs` / `maxPendingJobs`)                       | Honor `Retry-After` and back off        |
 
 ## Retry and idempotency
 
@@ -170,11 +174,11 @@ success metric alone is not an end-to-end ingest health metric.
 
 ## Security
 
-- Keep project keys in server-side secret storage; never send an OTLP key from browser code.
+- Keep API keys in server-side secret storage; never send an OTLP key from browser code.
 - Redact credentials and private content before export; treat OTel baggage as exported telemetry and
   keep it bounded and non-sensitive.
 - Use separate projects and keys where environment, access, or retention policy differs.
-- Rotate project keys independently from model-provider credentials.
+- Rotate API keys independently from model-provider credentials.
 
 ## Related
 

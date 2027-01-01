@@ -10,7 +10,9 @@
   import { dryRunGatewayGuardrails } from '$lib/api/gateway';
   import { getRulesDocument, type RulesDocument } from '$lib/api/rules';
   import { Button } from '$lib/components/ui/button';
-  import { workspaceProjectRoutes } from '$lib/workspace/project-routes';
+  import { page } from '$app/state';
+  import { organizationSlugForProject, workspaceOrganizationRoutes } from '$lib/workspace/organization-routes';
+  import type { WorkspaceSummary } from '@provon/api/workbench/api-types';
   import {
     BASELINE_RULES,
     baselineCheckOutcome,
@@ -49,7 +51,15 @@
   let checkError = $state<string | null>(null);
   let outcomes = $state<Partial<Record<BaselineRuleId, BaselineCheckOutcome>> | null>(null);
 
-  const rulesHref = $derived(workspaceProjectRoutes.rules(projectId));
+  const organizationSlug = $derived(
+    organizationSlugForProject(
+      (page.data as { workspace?: WorkspaceSummary | null }).workspace,
+      projectId,
+    ),
+  );
+  const rulesHref = $derived(
+    organizationSlug ? workspaceOrganizationRoutes.rules(organizationSlug) : null,
+  );
   const entries = $derived(
     BASELINE_RULES.map((rule) => ({
       rule,
@@ -217,13 +227,15 @@
           {/if}
         </Button>
       {/if}
-      <a
-        href={rulesHref}
-        class="ml-auto inline-flex items-center gap-0.5 text-caption font-medium text-primary no-underline hover:underline"
-      >
-        All rules
-        <ChevronRight class="size-3" />
-      </a>
+      {#if rulesHref}
+        <a
+          href={rulesHref}
+          class="ml-auto inline-flex items-center gap-0.5 text-caption font-medium text-primary no-underline hover:underline"
+        >
+          All rules
+          <ChevronRight class="size-3" />
+        </a>
+      {/if}
     </div>
   {/if}
 </section>

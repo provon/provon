@@ -36,7 +36,7 @@ export function createApiHostRouteModules(
     gatewayManagement,
     gatewayRuntime,
     analysisStores,
-    checkService,
+    guidesService,
     projectActivationStore,
     platformServices,
     cookieSessionAuthResolver,
@@ -47,8 +47,14 @@ export function createApiHostRouteModules(
     dashboardStore,
   } = resources;
 
+  const sessionUserResolver =
+    platformServices && cookieSessionAuthResolver
+      ? new WorkspaceSessionUserResolver(cookieSessionAuthResolver, userAccessSessionResolver)
+      : undefined;
+  const orgSessionServices = sessionUserResolver ? { sessionUserResolver } : undefined;
   const gatewayManagementRoutes: NonNullable<ApiRouteModules['gatewayManagement']> = {
     authResolver: routeAuthResolver,
+    ...(orgSessionServices ? { sessionServices: orgSessionServices } : {}),
     ...(gatewayManagement.gatewayProjectRuntimeResolver
       ? { projectRuntimeResolver: gatewayManagement.gatewayProjectRuntimeResolver }
       : {}),
@@ -92,8 +98,11 @@ export function createApiHostRouteModules(
     ? new MemoryService(new DrizzleMemoryStore(opts.metaDb as MetaDb))
     : undefined;
 
-  const questionMemory = memoryService ? createQuestionMemorySource(memoryService) : undefined;
   const questionOrganizations = resources.workspaceReadModel?.projectOrganizations;
+  const questionMemory =
+    memoryService && questionOrganizations
+      ? createQuestionMemorySource(memoryService, questionOrganizations)
+      : undefined;
   const questionModel =
     resources.modelInvoker && questionOrganizations
       ? new GatewayQuestionModel({
@@ -115,6 +124,7 @@ export function createApiHostRouteModules(
             modelClient: resources.modelInvoker,
             projectOrganizations: questionOrganizations,
           }),
+          projectOrganizations: questionOrganizations,
           spanSink: new TraceStoreMemoryReconciliationSpanSink(observability.traceStore),
         })
       : undefined;
@@ -267,6 +277,7 @@ export function createApiHostRouteModules(
     },
     modelPricing: {
       authResolver: routeAuthResolver,
+      ...(orgSessionServices ? { sessionServices: orgSessionServices } : {}),
       ...(gatewayManagement.modelPricingStore
         ? { store: gatewayManagement.modelPricingStore }
         : {}),
@@ -294,10 +305,7 @@ export function createApiHostRouteModules(
             ...(platformServices && cookieSessionAuthResolver
               ? {
                   sessionServices: {
-                    sessionUserResolver: new WorkspaceSessionUserResolver(
-                      cookieSessionAuthResolver,
-                      userAccessSessionResolver,
-                    ),
+                    sessionUserResolver: sessionUserResolver!,
                     workspace: platformServices.workspace,
                     accountSettings: platformServices.accountSettings,
                     organizationManagement: platformServices.organizationManagement,
@@ -324,11 +332,12 @@ export function createApiHostRouteModules(
           },
         }
       : {}),
-    ...(checkService
+    ...(guidesService
       ? {
-          checks: {
+          guides: {
             authResolver: routeAuthResolver,
-            checkService,
+            ...(orgSessionServices ? { sessionServices: orgSessionServices } : {}),
+            guidesService,
           },
         }
       : {}),
@@ -336,6 +345,7 @@ export function createApiHostRouteModules(
       ? {
           rules: {
             authResolver: routeAuthResolver,
+            ...(orgSessionServices ? { sessionServices: orgSessionServices } : {}),
             service: rulesService,
           },
         }
@@ -344,6 +354,7 @@ export function createApiHostRouteModules(
       ? {
           memory: {
             authResolver: routeAuthResolver,
+            ...(orgSessionServices ? { sessionServices: orgSessionServices } : {}),
             service: memoryService,
             ...(memoryReconciler ? { reconciler: memoryReconciler } : {}),
           },
@@ -353,6 +364,14 @@ export function createApiHostRouteModules(
       ? {
           tasks: {
             authResolver: routeAuthResolver,
+            ...(orgSessionServices && platformServices
+              ? {
+                  sessionServices: {
+                    ...orgSessionServices,
+                    projectApiKeys: platformServices.projectApiKeys,
+                  },
+                }
+              : {}),
             store: analysisStores.taskStore,
             ...(opts.blobStore ? { blobStore: opts.blobStore } : {}),
             service: taskService,

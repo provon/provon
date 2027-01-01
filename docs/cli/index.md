@@ -1,19 +1,19 @@
 ---
-description: The Provon command line at a glance — authenticate, pick a project, install hooks, query traces, and print project check rules with JSON output.
-updated: 2026-12-27
+description: The Provon command line at a glance — authenticate, pick a project, install hooks, query traces, and print project guides with JSON output.
+updated: 2026-12-31
 ---
 
 # Provon CLI
 
 The `provon` CLI is the scriptable form of the Provon Workbench: setup and automation around
-projects, traces, check context, and agent hooks. Every command prints one JSON
+projects, traces, guides context, and agent hooks. Every command prints one JSON
 envelope, so it fits CI, scripts, and coding agents.
 
 ```mermaid
 flowchart LR
   A["Authenticate & choose project"] --> Auth["auth · config · project"]
   B["Connect a coding agent"] --> Hook["hook · plugin"]
-  C["Investigate evidence"] --> Data["traces · check"]
+  C["Investigate evidence"] --> Data["traces · guides"]
   D["Resolve & operate"] --> Ops["api-keys · workspace · connectors · doctor"]
   Auth --> Data
   Hook --> Data
@@ -25,7 +25,8 @@ flowchart LR
 <Steps>
   <Step title="Authenticate">
     `provon auth login` for a browser session, or
-    `provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID"` for CI and hooks.
+    `provon auth token set --api-key "$PROVON_API_KEY" --project "$PROVON_PROJECT_ID" --org "$PROVON_ORG_ID"`
+    for CI and hooks.
   </Step>
   <Step title="Select a project">
     `provon workspace projects list`, then `provon project use <project-id>`.
@@ -49,7 +50,7 @@ flowchart LR
 | Install the DeepSeek Harness plugin               | `plugin install dsh`                            | [DSH plugin](../connect/dsh.md)                     |
 | Run project tasks with a connected agent          | `runner`                                        | [Task runner](#task-runner)                         |
 | Search, inspect, summarize, export traces         | `traces`                                        | [Traces](./traces.md)                               |
-| Print project check rules as context or skill     | `check`                                         | [Check](./check.md)                                 |
+| Print organization guides as context or skill     | `guides`                                        | [Guides CLI](./guides.md)                           |
 | Plan or apply memory reconciliation               | `memory reconcile`                              | [Memory API](../api/memories.md#reconcile-memories) |
 | Configure tracker and model connectors            | `connectors`                                    | [Connectors](./connectors.md)                       |
 | Check auth, API, project, and hooks               | `doctor`                                        | [Environment check](#environment-check)             |
@@ -61,18 +62,28 @@ flowchart LR
 ## Task runner
 
 A task runner claims Workbench tasks, launches an agent installed on the machine, and reports
-the result back to the task. The agent works in the folders the project binds to the runner's
-computer; the primary folder is its working directory. A task without folders runs in a
-persistent runner-managed workspace for that task.
+the result back to the task. A runner is **organization-scoped**: it serves the installed agents
+connected to its organization and claims queued runs across every project in that organization.
+Each claimed run carries its project id; the agent works in the folders the project binds to the
+runner computer, and the primary folder is its working directory. A task without folders runs in
+a persistent runner-managed workspace for that task.
 
 See [Tasks](../tasks/index.md) for dispatch, recovery, and review in Workbench.
 
-On the machine that will run the tasks, connect the agent you want to use to the project (from
-the Workbench **Agents** panel, `provon hook install --agent <id>`, or `provon plugin install dsh`),
-sign in with `provon auth login`, then run `provon runner start`. The runner registers the
-installed agents connected to the profile's project. In the Workbench, a project admin can add
-working folders for that computer under **Tasks**. Folders must exist on the runner's computer;
-the runner reports changed files for both Git and non-Git folders.
+On the machine that will run the tasks, connect the agent to the organization (from
+**Organization Settings → Agents**, **Agents on This Computer**, `provon hook install --org <id>`,
+or `provon plugin install dsh --org <id>`), sign in with `provon auth login` (or
+`provon auth token set --org <id> --api-key <key>`), then run `provon runner start`. The runner
+registers one runner per connected agent
+(`POST /v1/runners/register`, `.../:runnerId/heartbeat`,
+`.../:runnerId/deregister`, `.../:runnerId/runs/claim`), which require an organization-scoped API
+key with `tasks:run`. With a browser-login profile it creates organization API keys (`scope: org`)
+for the runner (`tasks:run`) and the task agent (`guard:invoke`, `telemetry:ingest`, `memory:read`,
+`guides:read`) through `/v1/organizations/:organizationId/api-keys`. Run execution and reporting
+stay project-scoped under `/v1/projects/:projectId/runners/:runnerId/runs/:runId/...`. In the
+Workbench, a project admin can add working folders for that computer when creating a task; folders
+must exist on the runner's computer, and the runner reports changed files for both Git and non-Git
+folders.
 
 | Command                 | Purpose                                                        |
 | ----------------------- | -------------------------------------------------------------- |
@@ -82,23 +93,26 @@ the runner reports changed files for both Git and non-Git folders.
 | `provon runner logs -f` | Follow the runner log.                                         |
 | `provon runner stop`    | Stop the runner.                                               |
 
-Use `--profile <name>` to select which CLI profile to serve and `--agents <list>` to limit
-which connected agents it serves. A project API key used by the runner needs `tasks:run`,
-`guard:invoke`, `telemetry:ingest`, and `memory:read`.
+Use `--profile <name>` (repeatable; default all profiles), `--org <id>`, `--agents <list>`, and
+`--device-name <name>` to control what the runner serves. `provon runner status` shows each
+profile's `organizationId` and active tasks with their `projectId`. A caller-supplied organization
+API key instead of a browser-login profile needs `tasks:run` (and for the agent's Provon
+integration, `guard:invoke`, `telemetry:ingest`, `memory:read`, `guides:read`).
 
 ## Global options
 
 Available on every command (place before or after the subcommand):
 
-| Option             | Env var             | Meaning                              |
-| ------------------ | ------------------- | ------------------------------------ |
-| `--api-key <key>`  | `PROVON_API_KEY`    | Project API key override             |
-| `--project <id>`   | `PROVON_PROJECT_ID` | Project id for project-scoped routes |
-| `--profile <name>` | `PROVON_PROFILE`    | Local auth profile to use            |
-| `-v`, `--version`  | —                   | Print the CLI version                |
+| Option             | Env var             | Meaning                                  |
+| ------------------ | ------------------- | ---------------------------------------- |
+| `--api-key <key>`  | `PROVON_API_KEY`    | API key override (org or project-scoped) |
+| `--project <id>`   | `PROVON_PROJECT_ID` | Project id for project-attributed routes |
+| `--org <id>`       | `PROVON_ORG_ID`     | Organization id for organization routes  |
+| `--profile <name>` | `PROVON_PROFILE`    | Local auth profile to use                |
+| `-v`, `--version`  | —                   | Print the CLI version                    |
 
-Resolution order for credential, origin, and project is **flag → environment → active profile →
-built-in default**. See [Authentication](./authentication.md#resolution-order).
+Resolution order for credential, origin, project, and organization is **flag → environment →
+active profile → built-in default**. See [Authentication](./authentication.md#resolution-order).
 
 ## Output contract
 

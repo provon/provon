@@ -33,8 +33,9 @@
    * bindings can be edited or removed per row.
    */
   let {
-    projectId = '',
-    projectSlug,
+    organizationId,
+    organizationSlug,
+    playgroundProjectSlug = null,
     family,
     options,
     inventoryRows,
@@ -48,13 +49,15 @@
     showProviderLabel = true,
     emptyMessage = 'No available models yet. Connect a provider key below; models then appear here with a direct Playground link.',
   }: {
-    projectId?: string;
-    projectSlug: string;
+    organizationId: string;
+    organizationSlug: string;
+    /** Project that hosts the Playground; null hides Playground hand-offs. */
+    playgroundProjectSlug?: string | null;
     family: 'chat' | 'decision';
     options: readonly GatewayModelOption[];
     /** Price-resolved inventory rows; the catalog price is an auxiliary reference. */
     inventoryRows?: readonly ModelInventoryRow[];
-    /** All project keys, used to resolve the binding(s) backing each row. */
+    /** All organization keys, used to resolve the binding(s) backing each row. */
     providerKeys?: readonly GatewayProviderKeyManagementRecord[];
     /** Provider catalog options, used to derive the protocol scope for new keys. */
     providers?: readonly GatewayProviderOption[];
@@ -200,7 +203,7 @@
         </p>
       {:else}
         <ModelOptionList
-          {projectSlug}
+          {playgroundProjectSlug}
           {family}
           options={sortedModels}
           {inventoryRows}
@@ -224,8 +227,8 @@
 
 {#if editState}
   <EditModelBindingDialog
-    {projectId}
-    {projectSlug}
+    {organizationId}
+    {organizationSlug}
     option={editState.option}
     targets={editState.targets}
     keys={providerKeys}
@@ -239,7 +242,7 @@
 
 {#if deleteState}
   <DeleteModelBindingDialog
-    {projectId}
+    {organizationId}
     modelLabel={deleteState.option.value}
     targets={deleteState.targets}
     onClose={() => (deleteState = null)}

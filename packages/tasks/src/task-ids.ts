@@ -1,6 +1,7 @@
 /**
  * Agent Tasks domain identity factories: random IDs for registered agent
- * runners, tasks, task runs, task messages, task comments and task questions.
+ * runners, tasks, task runs, task messages, task comments, task questions,
+ * queued follow-ups, and runner launch checks.
  *
  * Each id is a fixed four-letter prefix plus a hyphen-free UUIDv7 hex body
  * rendered by the `uuid` package. Production callers omit the options; tests
@@ -17,6 +18,8 @@ const AGENT_TASK_ID_PREFIX = {
   comment: 'atcm',
   attachment: 'atca',
   question: 'atqu',
+  queuedFollowUp: 'atfu',
+  check: 'atck',
 } as const;
 
 function mintPrefixed(prefix: string, options?: Version7Options): string {
@@ -56,4 +59,14 @@ export function createAgentTaskAttachmentId(options?: Version7Options): string {
 /** Agent task question ID: `atqu` prefix. */
 export function createAgentTaskQuestionId(options?: Version7Options): string {
   return mintPrefixed(AGENT_TASK_ID_PREFIX.question, options);
+}
+
+/** Agent task queued follow-up ID: `atfu` prefix. */
+export function createAgentTaskQueuedFollowUpId(options?: Version7Options): string {
+  return mintPrefixed(AGENT_TASK_ID_PREFIX.queuedFollowUp, options);
+}
+
+/** Task runner launch check ID: `atck` prefix. */
+export function createTaskRunnerCheckId(options?: Version7Options): string {
+  return mintPrefixed(AGENT_TASK_ID_PREFIX.check, options);
 }

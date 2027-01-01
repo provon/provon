@@ -1,5 +1,5 @@
 ---
-description: Install and use provon — the official Python client for Provon guard decisions, project memories, and trace ingest/reads, with GuardSession, host failure/ask policies, async API, and decision evidence.
+description: Install and use provon — the official Python client for Provon guard decisions, organization/project memories, and trace ingest/reads, with GuardSession, host failure/ask policies, async API, and decision evidence.
 updated: 2026-12-24
 ---
 
@@ -27,10 +27,12 @@ flowchart LR
 pip install provon
 ```
 
-One client per project key, reused across calls. The key needs the capabilities
+One client per API key, reused across calls. The key needs the capabilities
 for the routes you call: `guard:invoke` for decisions, `memory:read` /
 `memory:write` for memories, and `telemetry:ingest` / `telemetry:read` for
-traces; the project is derived from the key.
+traces. A project-scoped key derives its project; an organization key needs
+`project_id` per call for project-attributed routes (guard without one
+evaluates organization rules only).
 
 ```python
 import os
