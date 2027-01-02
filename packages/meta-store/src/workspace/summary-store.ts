@@ -13,6 +13,9 @@ import {
 
 export interface WorkspaceSessionState {
   sessionValidAfter: number;
+  name: string | null;
+  email: string;
+  image: string | null;
   organizations: OrganizationSummary[];
 }
 
@@ -23,6 +26,9 @@ export async function loadWorkspaceSessionStateForUser(
   const rows = await db
     .select({
       sessionValidAfter: users.sessionValidAfter,
+      name: users.name,
+      email: users.email,
+      image: users.image,
       organizationId: organizations.id,
       organizationSlug: organizations.slug,
       organizationName: organizations.name,
@@ -93,6 +99,9 @@ export async function loadWorkspaceSessionStateForUser(
 
   return {
     sessionValidAfter: first.sessionValidAfter,
+    name: first.name,
+    email: first.email,
+    image: first.image,
     organizations: summaries,
   };
 }

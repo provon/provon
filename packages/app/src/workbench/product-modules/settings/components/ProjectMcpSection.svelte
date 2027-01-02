@@ -175,10 +175,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>MCP · Settings · Provon</title>
-</svelte:head>
-
 {#if !mcpEnabled}
   <SettingsSection title="MCP" {description}>
     <div

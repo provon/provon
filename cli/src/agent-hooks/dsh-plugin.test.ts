@@ -152,6 +152,16 @@ describe('installDshPlugin', () => {
     );
   });
 
+  it('explains when no dsh profile exists instead of running dsh without --profile', () => {
+    const home = tempHome();
+    process.env.DSH_HOME = home;
+    const run = runnerWith(() => ({ status: 0 }));
+    expect(() => installDshPlugin({ runner: run })).toThrow(
+      /No DeepSeek Harness profile was found/,
+    );
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('throws with command output when add fails', () => {
     const home = tempHome();
     process.env.DSH_HOME = home;
@@ -221,6 +231,14 @@ describe('uninstallDshPlugin', () => {
 });
 
 describe('dshPluginStatus', () => {
+  it('is not connectable until a dsh profile exists', () => {
+    const home = tempHome();
+    process.env.DSH_HOME = home;
+    const status = dshPluginStatus();
+    expect(status.profiles).toEqual([]);
+    expect(status.connectable).toBe(false);
+  });
+
   it('reports config/key booleans without exposing the secret', () => {
     const home = tempHome();
     process.env.DSH_HOME = home;

@@ -83,7 +83,7 @@
     saveTaskDetailWidth,
     taskDetailMaxWidthFor,
   } from './task-column-widths';
-  import { taskThreadAuthor } from './task-thread';
+  import { assignRunInputs, taskThreadAuthor } from './task-thread';
   import { buildTaskTimeline, visibleTranscriptItems } from './task-transcript';
   import {
     AGENT_TASK_RUN_STATUS_LABELS,
@@ -216,6 +216,12 @@
     if (result) refreshedRunners = result.runners;
   }
   const timeline = $derived(buildTaskTimeline(runs, messages));
+  const runInputs = $derived(
+    assignRunInputs(
+      timeline.map((track) => track.run),
+      comments,
+    ),
+  );
   const latestTranscript = $derived(timeline.at(-1)?.transcript ?? null);
   const baseCommit = $derived(
     latestTranscript?.baseCommit ??
@@ -250,7 +256,7 @@
       case 'queue':
         return 'Add a follow-up — it runs after the current run finishes…';
       case 'reopen':
-        return 'Add a follow-up to start this task again…';
+        return 'Add an optional follow-up, or continue the task…';
     }
   });
   const composerActionLabel = $derived.by(() => {
@@ -1256,6 +1262,19 @@
                 </div>
               {/if}
               <section class="flex flex-col" aria-label={`Run ${index + 1}`}>
+                {#each runInputs.get(run.id) ?? [] as input (input.id)}
+                  <div class="mb-3">
+                    <TaskUserMessage
+                      {projectId}
+                      taskId={task.id}
+                      prompt={input.kind === 'rejection' && input.body.trim()
+                        ? `Requested changes: ${input.body}`
+                        : input.body}
+                      at={input.created_at}
+                      attachments={input.attachments}
+                    />
+                  </div>
+                {/each}
                 {#if timeline.length > 1}
                   <div class="flex flex-wrap items-center gap-1.5 text-caption text-muted-foreground">
                     <span class="font-medium text-foreground">Run {index + 1}</span>
@@ -1507,7 +1526,7 @@
                     </p>
                   {:else if attention.kind === 'unblock' || attention.kind === 'reconnect' || attention.kind === 'decide'}
                     <p class="m-0 mt-1 text-caption text-muted-foreground">
-                      No confirmed progress reported.{#if attention.continuesContext} Continuing keeps the recorded context.{/if}
+                      No confirmed progress reported.{#if attention.continuesContext}{' '}Continuing keeps the recorded context.{/if}
                     </p>
                   {:else if attention.continuesContext}
                     <p class="m-0 mt-1 text-caption text-muted-foreground">

@@ -877,7 +877,11 @@
                         </button>
                       {/snippet}
                     </DropdownMenu.Trigger>
-                    <DropdownMenu.Content align="end" sideOffset={4} class="w-56 p-1">
+                    <DropdownMenu.Content
+                      align="end"
+                      sideOffset={4}
+                      class="z-(--z-toast) w-56 p-1"
+                    >
                       <div class="px-2 py-1 text-micro font-medium text-muted-foreground">
                         Snooze until
                       </div>

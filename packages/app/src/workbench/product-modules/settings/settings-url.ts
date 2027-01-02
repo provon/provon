@@ -80,7 +80,7 @@ function isSettingsPath(): boolean {
   return isSettingsPathname(window.location.pathname);
 }
 
-function isSettingsPathname(pathname: string): boolean {
+export function isSettingsPathname(pathname: string): boolean {
   return pathname === '/settings' || pathname.startsWith('/settings/');
 }
 

@@ -1,7 +1,7 @@
 <script lang="ts">
   import type { Snippet } from 'svelte';
   import { onMount } from 'svelte';
-  import { goto } from '$app/navigation';
+  import { beforeNavigate, goto } from '$app/navigation';
   import { page } from '$app/stores';
   import MessageSquarePlus from '@lucide/svelte/icons/message-square-plus';
   import AppShell from './components/AppShell.svelte';
@@ -24,7 +24,12 @@
   import TraceExplorerDrawer from '../observability/components/TraceExplorerDrawer.svelte';
   import type { AgentTaskView } from '@provon/tasks/tasks';
   import { accountSettingsHref } from '../settings/settings-route';
-  import { openSettings } from '../settings/settings-url';
+  import {
+    currentSettingsHref,
+    isSettingsPathname,
+    navigateSettings,
+    openSettings,
+  } from '../settings/settings-url';
   import type { WorkbenchPageData } from '$lib/workspace/route-context';
   import { workbenchHostCapabilities } from '$workbench/host';
   import {
@@ -74,6 +79,21 @@
   }>();
 
   let createOrganizationDialogOpen = $state(false);
+
+  // Settings links anywhere in the product open the overlay over the current page.
+  // Without this, a plain link or goto replaces the page, so closing Settings
+  // drops the user on a fallback route instead of returning to what they were doing.
+  beforeNavigate((navigation) => {
+    if (navigation.type !== 'goto' && navigation.type !== 'link') return;
+    if (typeof window === 'undefined') return;
+    const to = navigation.to?.url;
+    if (!to || !isSettingsPathname(to.pathname)) return;
+    const href = `${to.pathname}${to.search}${to.hash}`;
+    if (currentSettingsHref() === href) return;
+    navigation.cancel();
+    if (isSettingsPathname(window.location.pathname)) navigateSettings(href);
+    else openSettings(href);
+  });
 
   onMount(() => {
     bootstrapStoredSelection();

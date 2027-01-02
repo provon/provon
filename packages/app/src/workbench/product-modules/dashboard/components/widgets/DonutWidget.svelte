@@ -22,6 +22,12 @@
   const metric = $derived(widget.config.query.metric);
   const model = $derived(createBreakdownModel(rows));
   const formatAmount = (value: unknown) => formatValue(value, metric);
+
+  // Layerchart's pie series carries the synthetic series key (`category_0`) as
+  // its label; show the group label the legend uses instead.
+  function seriesLabel(name: string): string {
+    return model.points.find((point) => point.key === name || point.label === name)?.label ?? name;
+  }
 </script>
 
 {#snippet tooltipValue({
@@ -32,7 +38,7 @@
   name: string;
 })}
   <div class="flex min-w-36 items-center justify-between gap-4">
-    <span class="truncate text-muted-foreground">{name}</span>
+    <span class="truncate text-muted-foreground">{seriesLabel(name)}</span>
     <span class="font-mono font-medium tabular-nums">{formatAmount(value)}</span>
   </div>
 {/snippet}

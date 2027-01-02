@@ -54,6 +54,15 @@ describe('inbox menu view', () => {
       'next_week',
     ]);
 
+    const saturday = new Date(2026, 11, 26, 10, 0, 0).getTime(); // Sat 10:00
+    const saturdayNextWeek = inboxSnoozePresets(saturday).find(
+      (preset) => preset.id === 'next_week',
+    )!;
+    const saturdayUntil = new Date(saturdayNextWeek.until);
+    expect(saturdayUntil.getDay()).toBe(1);
+    expect(saturdayUntil.getDate()).toBe(28); // Monday of next week, not the week after
+    expect(saturdayUntil.getHours()).toBe(9);
+
     const sundayNight = new Date(2026, 11, 27, 21, 0, 0).getTime(); // Sun 21:00
     const sundayPresets = inboxSnoozePresets(sundayNight);
     const tomorrow = sundayPresets.find((preset) => preset.id === 'tomorrow_morning')!;

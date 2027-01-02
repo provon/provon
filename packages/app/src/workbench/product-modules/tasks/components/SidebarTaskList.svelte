@@ -77,9 +77,9 @@
 
   const activeFilterLabel = $derived(status ? AGENT_TASK_STATUS_LABELS[status] : 'All tasks');
   const emptyDescription = $derived(
-    items.length === 0
-      ? 'No tasks yet. Start one with New task.'
-      : 'No tasks match this view. Switch the filter or create a new task.',
+    status
+      ? 'No tasks match this view. Switch the filter or create a new task.'
+      : 'No tasks yet. Start one with New task.',
   );
 
   $effect(() => {

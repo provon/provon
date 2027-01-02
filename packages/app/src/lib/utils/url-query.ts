@@ -4,12 +4,20 @@ import { setOrDeleteSearchParam, type UrlSearchParamValue } from './url-search-p
 export type UrlSearchParamPatch = Record<string, UrlSearchParamValue>;
 export type UrlSearchParamPatchFn = (params: URLSearchParams) => void;
 
+type OverlayPageState = App.PageState & { settingsOverlay?: boolean };
+
 export function patchCurrentUrlSearchParams(
   patch: UrlSearchParamPatch | UrlSearchParamPatchFn,
 ): string {
   if (typeof window === 'undefined') return '';
 
   const params = new URLSearchParams(window.location.search);
+  const state = currentPageState();
+  // A shallow-routed overlay owns the current URL and history entry; pages kept
+  // mounted behind it must not rewrite the overlay URL or reset its router state.
+  if (state.settingsOverlay) {
+    return params.toString();
+  }
   if (typeof patch === 'function') {
     patch(params);
   } else {
@@ -21,7 +29,7 @@ export function patchCurrentUrlSearchParams(
   const nextSearch = params.toString();
   if (nextSearch !== currentSearchString()) {
     const nextUrl = `${window.location.pathname}${nextSearch ? `?${nextSearch}` : ''}${window.location.hash}`;
-    replaceState(nextUrl, {});
+    replaceState(nextUrl, state);
   }
 
   return nextSearch;
@@ -33,4 +41,11 @@ function currentSearchString(): string {
   return window.location.search.startsWith('?')
     ? window.location.search.slice(1)
     : window.location.search;
+}
+
+function currentPageState(): OverlayPageState {
+  const historyState = window.history.state as {
+    'sveltekit:states'?: OverlayPageState | null;
+  } | null;
+  return historyState?.['sveltekit:states'] ?? {};
 }

@@ -176,6 +176,12 @@ export function createChatPlaygroundState(
     running.metrics = { ...running.metrics, [localId]: metrics };
   }
 
+  function clearColumnMetrics(localId: string): void {
+    const next = { ...running.metrics };
+    delete next[localId];
+    running.metrics = next;
+  }
+
   function patchColumn(localId: string, patch: Partial<ChatColumn>): void {
     columns = columns.map((col) => (col.localId === localId ? { ...col, ...patch } : col));
   }
@@ -271,6 +277,9 @@ export function createChatPlaygroundState(
         setColumnMetrics(localId, collector.snapshot());
         return;
       }
+      // A failed request has no comparable latency; showing its instant
+      // failure duration as "fastest" would read as a successful result.
+      clearColumnMetrics(localId);
       setColumnError(localId, cause instanceof Error ? cause.message : 'Run failed');
     } finally {
       setColumnRunning(localId, false);
@@ -355,6 +364,7 @@ export function createChatPlaygroundState(
     },
     get fastestDurationMs() {
       const durations = columns
+        .filter((col) => !running.errors[col.localId])
         .map(
           (col) => running.metrics[col.localId]?.durationMs ?? col.lastResult?.duration_ms ?? null,
         )

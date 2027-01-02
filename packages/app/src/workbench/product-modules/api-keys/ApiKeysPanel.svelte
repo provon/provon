@@ -320,9 +320,10 @@
     createLimitError = null;
     submittingAction = 'createLimit';
     try {
+      const model = createLimitScopeType === 'model_per_api_key' ? createLimitModel.trim() : undefined;
       await createProjectApiKeyUsagePolicy(apiClient.withOrganization(data.organizationId), createLimitTarget.id, {
         enabled: true,
-        model: createLimitScopeType === 'model_per_api_key' ? createLimitModel : null,
+        ...(model ? { model } : {}),
         metric: createLimitMetric,
         mode: createLimitMode,
         limitValue: Number(createLimitValue),

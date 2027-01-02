@@ -30,7 +30,7 @@
   const bucket = $derived(timeBucket ?? widget.config.query.timeBucket);
   const timeOnly = $derived.by(() => {
     if (!widget.config.query.autoTimeBucket || rangeNavigator || bucket !== 'hour' || !model.points.length) return false;
-    const date = new Intl.DateTimeFormat(undefined, { dateStyle: 'short', timeZone: utc ? 'UTC' : undefined });
+    const date = new Intl.DateTimeFormat('en-US', { dateStyle: 'short', timeZone: utc ? 'UTC' : undefined });
     return date.format(model.points[0]!.time_key) === date.format(model.points.at(-1)!.time_key);
   });
   let visibleRange = $state<[number, number] | null>(null);
@@ -78,7 +78,7 @@
   function formatTooltipDate(value: unknown): string {
     const date = new Date(Number(value));
     if (bucket === 'hour') {
-      return date.toLocaleString(undefined, {
+      return date.toLocaleString('en-US', {
         month: 'short',
         day: 'numeric',
         hour: '2-digit',
@@ -86,7 +86,7 @@
         timeZone: utc ? 'UTC' : undefined,
       });
     }
-    return date.toLocaleDateString(undefined, {
+    return date.toLocaleDateString('en-US', {
       month: 'short',
       day: 'numeric',
       timeZone: utc ? 'UTC' : undefined,

@@ -335,6 +335,12 @@ export function installDshPlugin(options: InstallDshPluginOptions): DshPluginIns
       { details: { profiles: resolved.profiles } },
     );
   }
+  if (!options.profile && resolved.profiles.length === 0) {
+    throw new CliCommandInputError(
+      'plugin.dsh.profile_missing',
+      'No DeepSeek Harness profile was found. Open DeepSeek Harness once to create a profile, then retry.',
+    );
+  }
 
   const packageSpec = options.packageSpec ?? resolveDshPluginPackageSpec();
   const args = [
@@ -546,7 +552,7 @@ export function dshPluginStatus(options: { profile?: string } = {}): DshPluginSt
   const discovery = createAgentDiscovery().resolve('dsh');
   return {
     presence: discovery.presence,
-    connectable: discovery.connectable,
+    connectable: discovery.connectable && resolved.profiles.length > 0,
     cliAvailable: discovery.cli !== null,
     profiles: resolved.profiles,
     selectedProfile: profile,

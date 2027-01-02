@@ -17,17 +17,26 @@
   let {
     projectId,
     deviceId,
+    deviceName = null,
+    allowLocalPicker = true,
     folders: savedFolders,
     onSaved,
   }: {
     projectId: string;
     deviceId: string;
+    deviceName?: string | null;
+    allowLocalPicker?: boolean;
     folders: TaskSourceFolder[];
     onSaved: () => void | Promise<void>;
   } = $props();
 
   const desktopHost = getDesktopHost();
-  const canPickFolders = typeof desktopHost?.sourceFolders?.pick === 'function';
+  const canPickFolders = $derived(
+    allowLocalPicker && typeof desktopHost?.sourceFolders?.pick === 'function',
+  );
+  const folderHostLabel = $derived(
+    canPickFolders ? 'this computer' : (deviceName ?? 'that computer'),
+  );
 
   let selectedPath = $state('');
   let addingPath = $state(false);
@@ -94,24 +103,25 @@
 </script>
 
 <div class="mt-7 flex flex-col gap-6">
-  <div class="flex flex-col gap-2.5">
-    <label for="new-workspace-name" class="text-body font-medium text-foreground">
-      Workspace name
-    </label>
-    <div class="relative">
-      <Folder
-        class="pointer-events-none absolute top-1/2 left-4 size-4.5 -translate-y-1/2 text-muted-foreground"
-        aria-hidden="true"
-      />
-      <Input
-        id="new-workspace-name"
-        value={workspaceName}
-        readonly
-        placeholder="Select a source folder"
-        class="h-12 rounded-xl border-border pl-11 text-subhead shadow-none"
-      />
+  {#if selectedPath}
+    <div class="flex flex-col gap-2.5">
+      <label for="new-workspace-name" class="text-body font-medium text-foreground">
+        Workspace name
+      </label>
+      <div class="relative">
+        <Folder
+          class="pointer-events-none absolute top-1/2 left-4 size-4.5 -translate-y-1/2 text-muted-foreground"
+          aria-hidden="true"
+        />
+        <Input
+          id="new-workspace-name"
+          value={workspaceName}
+          readonly
+          class="h-12 rounded-xl border-border pl-11 text-subhead shadow-none"
+        />
+      </div>
     </div>
-  </div>
+  {/if}
 
   <div class="flex flex-col gap-2.5">
     <span class="text-body font-medium text-foreground">Source folder</span>
@@ -150,7 +160,11 @@
           </button>
         </div>
       {:else}
-        <p class="m-0 text-body font-medium text-muted-foreground">Add a folder on this computer</p>
+        <p class="m-0 text-body font-medium text-muted-foreground">
+          {canPickFolders
+            ? 'Add a folder on this computer'
+            : `Enter a folder path on ${folderHostLabel}`}
+        </p>
       {/if}
       <Button
         type="button"
@@ -166,7 +180,9 @@
             ? 'Add'
             : selectedPath
               ? 'Change'
-              : 'Add'}
+              : canPickFolders
+                ? 'Add'
+                : 'Enter path'}
       </Button>
     </div>
   </div>

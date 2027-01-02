@@ -202,6 +202,14 @@ export function agentStatusPresentation(
       title: `Found configuration for ${label}, but could not verify an installation.`,
     };
   }
+  if (effectiveAgent.agent === 'deepseek-harness' && effectiveAgent.profiles?.length === 0) {
+    return {
+      text: 'Profile required',
+      tone: 'off',
+      icon: 'circle-alert',
+      title: 'Open DeepSeek Harness once to create a profile, then refresh.',
+    };
+  }
   if (!effectiveAgent.connectable) {
     return {
       text: 'Found · cannot connect',

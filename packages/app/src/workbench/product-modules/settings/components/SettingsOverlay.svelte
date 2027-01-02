@@ -1,5 +1,6 @@
 <script lang="ts">
-  import { goto, invalidateAll } from '$app/navigation';
+  import { browser } from '$app/environment';
+  import { goto, refreshAll } from '$app/navigation';
   import { ArrowUpRight, X } from '@lucide/svelte';
   import { toast } from 'svelte-sonner';
   import type {
@@ -237,6 +238,26 @@
 
   const filteredNavGroups = $derived(filterSettingsNavigation(navGroups, searchQuery));
   const currentNavLabel = $derived(settingsNavigationLabel(navGroups, settingsPathname));
+  const currentSectionLabel = $derived.by(() => {
+    for (const group of navGroups) {
+      const item = group.items.find((candidate) => candidate.href === settingsPathname);
+      if (item) return item.label;
+    }
+    return 'Settings';
+  });
+
+  // The settings overlay is a second surface above a still-mounted page, so it
+  // cannot rely on <svelte:head><title> (the page's title element stays first in
+  // the document). Prepending the overlay title takes precedence while open and
+  // removing it restores the underlying page title on close.
+  $effect(() => {
+    if (!browser || !route) return;
+    const title = document.createElement('title');
+    title.dataset.provonSettingsTitle = '';
+    title.textContent = `${currentSectionLabel} · Settings · Provon`;
+    document.head.prepend(title);
+    return () => title.remove();
+  });
 
   $effect(() => {
     if (!routeKey) return;
@@ -328,9 +349,31 @@
     action?.();
   }
 
-  function handleOpenChange(next: boolean): void {
-    if (!next) requestClose();
+  function setDiscardDialogOpen(next: boolean): void {
+    discardDialogOpen = next;
+    if (!next) pendingGuardAction = null;
   }
+
+  // Nested section dialogs keep their own Escape handling; the overlay only
+  // claims Escape when its discard guard is open or no other dialog is open.
+  $effect(() => {
+    if (!browser) return;
+    const handleKeydown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || route === null || event.defaultPrevented) return;
+      if (discardDialogOpen) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        setDiscardDialogOpen(false);
+        return;
+      }
+      if (document.querySelector('[role="alertdialog"][data-state="open"]')) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      requestClose();
+    };
+    window.addEventListener('keydown', handleKeydown, true);
+    return () => window.removeEventListener('keydown', handleKeydown, true);
+  });
 
   function fallbackHref(): string {
     if (route?.scope === 'project' && scopeProject) {
@@ -344,14 +387,14 @@
 
   async function handleAccountSaved(): Promise<void> {
     dirtyTracker.reset();
-    await invalidateAll();
+    await refreshAll();
     await reloadActiveScope();
   }
 
   async function handleOrganizationSaved(updated: UpdatedOrganization): Promise<void> {
     if (route?.scope !== 'organization') return;
     dirtyTracker.reset();
-    await invalidateAll();
+    await refreshAll();
     const nextHref =
       'extension' in route && route.extension
         ? organizationExtensionSettingsHref(updated.slug, route.section)
@@ -365,7 +408,7 @@
   async function handleProjectSaved(updated: UpdatedProject): Promise<void> {
     if (route?.scope !== 'project') return;
     dirtyTracker.reset();
-    await invalidateAll();
+    await refreshAll();
     const nextHref = projectSettingsHref(updated.slug, route.section);
     if (currentSettingsHref() !== nextHref) {
       navigateSettings(nextHref);
@@ -374,7 +417,7 @@
   }
 
   async function handleSettingsChanged(): Promise<void> {
-    await invalidateAll();
+    await refreshAll();
     await reloadActiveScope();
   }
 
@@ -386,7 +429,7 @@
       toast.error('Organization settings are unavailable');
       return;
     }
-    requestNavigateHref(organizationSettingsHref(organization.slug, 'general'));
+    requestNavigateHref(organizationSettingsHref(organization.slug, 'members'));
   }
 
   async function handleProjectDeleted(): Promise<void> {
@@ -414,7 +457,11 @@
   }
 </script>
 
-<Dialog.Root open={route !== null} onOpenChange={handleOpenChange}>
+<Dialog.Root
+  bind:open={() => route !== null, (next) => {
+    if (!next) requestClose();
+  }}
+>
   <Dialog.Content
     showCloseButton={false}
     overlayClass="bg-foreground/20 supports-backdrop-filter:backdrop-blur-sm"
@@ -644,7 +691,7 @@
   </Dialog.Content>
 </Dialog.Root>
 
-<AlertDialog.Root bind:open={discardDialogOpen}>
+<AlertDialog.Root bind:open={() => discardDialogOpen, setDiscardDialogOpen}>
   <AlertDialog.Content class="z-(--z-popover)">
     <AlertDialog.Header>
       <AlertDialog.Title>Discard unsaved changes?</AlertDialog.Title>

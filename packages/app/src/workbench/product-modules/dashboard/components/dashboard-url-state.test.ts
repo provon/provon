@@ -16,6 +16,7 @@ beforeEach(() => {
   navigation.replaceState.mockReset();
   vi.stubGlobal('window', {
     location: new URL('https://app.example.test/projects/project-one/dashboard?keep=1#chart'),
+    history: { state: { 'sveltekit:states': {} } },
   });
 });
 afterEach(() => vi.unstubAllGlobals());
@@ -49,9 +50,20 @@ describe('dashboard URL synchronization after initial navigation', () => {
   it('does not replace an already normalized explicit range', () => {
     vi.stubGlobal('window', {
       location: new URL('https://app.example.test/projects/project-one/dashboard?range=all'),
+      history: { state: { 'sveltekit:states': {} } },
     });
     navigation.ready = true;
     syncDashboardUrl(true, 'all', []);
+    expect(navigation.replaceState).not.toHaveBeenCalled();
+  });
+
+  it('leaves the URL alone while the settings overlay owns the history entry', () => {
+    vi.stubGlobal('window', {
+      location: new URL('https://app.example.test/settings/organizations/demo/general'),
+      history: { state: { 'sveltekit:states': { settingsOverlay: true } } },
+    });
+    navigation.ready = true;
+    syncDashboardUrl(true, '30d', []);
     expect(navigation.replaceState).not.toHaveBeenCalled();
   });
 });

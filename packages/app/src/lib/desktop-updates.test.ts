@@ -109,11 +109,7 @@ describe('updateIndicatorCopy', () => {
         opening: false,
         presentation: { phase: 'error', failure: 'unavailable' },
       }),
-    ).toMatchObject({
-      label: 'Retry update',
-      detail: 'Updates are not available in this build of Provon.',
-      icon: 'error',
-    });
+    ).toBeNull();
   });
 
   it('surfaces a bridge failure as a retryable status', () => {

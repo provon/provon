@@ -67,7 +67,13 @@
     <span
       class={cn(
         'size-1.5 shrink-0 rounded-full ring-2 ring-background',
-        isRunning ? 'animate-pulse bg-warning' : error ? 'bg-destructive' : 'bg-success',
+        isRunning
+          ? 'animate-pulse bg-warning'
+          : error
+            ? 'bg-destructive'
+            : column.lastResult
+              ? 'bg-success'
+              : 'bg-muted-foreground/40',
       )}
       aria-hidden="true"
     ></span>

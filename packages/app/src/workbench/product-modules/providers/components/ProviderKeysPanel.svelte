@@ -40,7 +40,7 @@
     upsertGatewayProviderKeyModelBinding,
   } from '$lib/api/gateway';
   import { toast } from 'svelte-sonner';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { targetBelongsToProviderGroup } from '$lib/gateway/provider-target-grouping';
   import {
     resolveCustomHealthProbeBaseUrl,
@@ -617,7 +617,7 @@
   }
 
   async function refreshAfterMutation(message?: string): Promise<void> {
-    await invalidateAll();
+    await refreshAll();
     await onChanged?.();
     if (message) toast.success(message);
   }

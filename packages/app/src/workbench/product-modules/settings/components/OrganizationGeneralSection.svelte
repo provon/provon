@@ -32,12 +32,21 @@
   let profileForm = $state<HTMLFormElement | null>(null);
   let slugConfirmationOpen = $state(false);
   let submitting = $state(false);
+  let showValidation = $state(false);
 
   const profileDirty = $derived(
     organizationName.trim() !== organization.name ||
       organizationSlug.trim() !== organization.slug,
   );
   const slugDirty = $derived(organizationSlug.trim() !== organization.slug);
+  const nameError = $derived(organizationName.trim() ? null : 'Name is required.');
+  const slugError = $derived(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(organizationSlug.trim()) &&
+      organizationSlug.trim().length >= 2
+      ? null
+      : 'Use lowercase letters, numbers, and single hyphens (2–63 characters).',
+  );
+  const formInvalid = $derived(Boolean(nameError || slugError));
 
   $effect(() => {
     const nextSource = profileSignature(organization);
@@ -56,21 +65,26 @@
   }
 
   function requestProfileSave(): void {
-    if (!profileDirty || submitting) return;
+    showValidation = true;
+    if (!profileDirty || submitting || formInvalid) return;
     if (slugDirty) {
       slugConfirmationOpen = true;
       return;
     }
-    profileForm?.requestSubmit();
+    void performSave();
   }
 
   function confirmProfileSave(): void {
     slugConfirmationOpen = false;
-    profileForm?.requestSubmit();
+    void performSave();
   }
 
-  async function handleSubmit(event: SubmitEvent): Promise<void> {
+  function handleSubmit(event: SubmitEvent): void {
     event.preventDefault();
+    requestProfileSave();
+  }
+
+  async function performSave(): Promise<void> {
     if (submitting) return;
     submitting = true;
     try {
@@ -97,7 +111,13 @@
     : 'Only owners and admins can edit these details.'}
 >
   {#if organization.capabilities.canUpdateProfile}
-    <form bind:this={profileForm} method="POST" onsubmit={handleSubmit} class="space-y-6">
+    <form
+      bind:this={profileForm}
+      method="POST"
+      onsubmit={handleSubmit}
+      class="space-y-6"
+      novalidate
+    >
       <div class="space-y-2">
         <Label for="organization-name"
           ><Building2 class="size-4 text-muted-foreground" aria-hidden="true" />Name</Label
@@ -107,8 +127,14 @@
           name="name"
           bind:value={organizationName}
           maxlength={120}
-          required
+          aria-invalid={showValidation && nameError ? true : undefined}
+          aria-describedby={showValidation && nameError ? 'organization-name-error' : undefined}
         />
+        {#if showValidation && nameError}
+          <p id="organization-name-error" class="text-label text-destructive" role="alert">
+            {nameError}
+          </p>
+        {/if}
       </div>
 
       <div class="space-y-2">
@@ -128,15 +154,23 @@
             bind:value={organizationSlug}
             minlength={2}
             maxlength={63}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            aria-describedby="organization-url-help"
-            required
+            aria-invalid={showValidation && slugError ? true : undefined}
+            aria-describedby={
+              showValidation && slugError
+                ? 'organization-url-help organization-slug-error'
+                : 'organization-url-help'
+            }
           />
         </div>
         <p id="organization-url-help" class="flex items-start gap-2 text-label text-muted-foreground">
           <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />Globally unique; lowercase
           letters, numbers and hyphens.
         </p>
+        {#if showValidation && slugError}
+          <p id="organization-slug-error" class="text-label text-destructive" role="alert">
+            {slugError}
+          </p>
+        {/if}
         {#if slugDirty}
           <p class="text-label text-warning-muted-foreground">
             Changing the URL will invalidate saved links to the current organization path.

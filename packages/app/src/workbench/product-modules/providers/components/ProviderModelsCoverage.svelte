@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import EmptyState from '$lib/components/ui/empty-state/EmptyState.svelte';
   import { Button } from '$lib/components/ui/button';
   import type { GatewayModelOption, GatewayProviderOption } from '$lib/gateway/provider-catalog';
@@ -51,7 +51,7 @@
   let addModelsOpen = $state(false);
 
   async function handleModelsSaved(): Promise<void> {
-    await invalidateAll();
+    await refreshAll();
     await onModelsChanged?.();
   }
 

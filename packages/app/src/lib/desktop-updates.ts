@@ -105,7 +105,12 @@ function updateIndicatorFor(presentation: DesktopUpdatePresentation): DesktopUpd
  * host owns a check or preparation, and clickable again for progress and retries.
  */
 export function updateIndicatorCopy(view: DesktopUpdateView): DesktopUpdateIndicatorCopy | null {
-  if (!view.failed && (view.presentation === undefined || view.presentation.phase === 'idle')) {
+  if (
+    !view.failed &&
+    (view.presentation === undefined ||
+      view.presentation.phase === 'idle' ||
+      (view.presentation.phase === 'error' && view.presentation.failure === 'unavailable'))
+  ) {
     return null;
   }
   const copy =

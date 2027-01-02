@@ -31,6 +31,7 @@
   let profileForm = $state<HTMLFormElement | null>(null);
   let slugConfirmationOpen = $state(false);
   let submitting = $state(false);
+  let showValidation = $state(false);
 
   const profileDirty = $derived(
     projectName.trim() !== project.name ||
@@ -38,6 +39,13 @@
       projectDescription.trim() !== project.description,
   );
   const slugDirty = $derived(projectSlug.trim() !== project.slug);
+  const nameError = $derived(projectName.trim() ? null : 'Name is required.');
+  const slugError = $derived(
+    /^[a-z0-9]+(-[a-z0-9]+)*$/.test(projectSlug.trim()) && projectSlug.trim().length >= 2
+      ? null
+      : 'Use lowercase letters, numbers, and single hyphens (2–63 characters).',
+  );
+  const formInvalid = $derived(Boolean(nameError || slugError));
 
   $effect(() => {
     const nextSource = profileSignature(project);
@@ -57,21 +65,26 @@
   }
 
   function requestProfileSave(): void {
-    if (!profileDirty || submitting) return;
+    showValidation = true;
+    if (!profileDirty || submitting || formInvalid) return;
     if (slugDirty) {
       slugConfirmationOpen = true;
       return;
     }
-    profileForm?.requestSubmit();
+    void performSave();
   }
 
   function confirmProfileSave(): void {
     slugConfirmationOpen = false;
-    profileForm?.requestSubmit();
+    void performSave();
   }
 
-  async function handleSubmit(event: SubmitEvent): Promise<void> {
+  function handleSubmit(event: SubmitEvent): void {
     event.preventDefault();
+    requestProfileSave();
+  }
+
+  async function performSave(): Promise<void> {
     if (submitting) return;
     submitting = true;
     try {
@@ -99,12 +112,30 @@
     : 'Read-only access to project details.'}
 >
   {#if project.capabilities.canUpdateProject}
-    <form bind:this={profileForm} method="POST" onsubmit={handleSubmit} class="space-y-6">
+    <form
+      bind:this={profileForm}
+      method="POST"
+      onsubmit={handleSubmit}
+      class="space-y-6"
+      novalidate
+    >
       <div class="space-y-2">
         <Label for="project-name"
           ><FolderKanban class="size-4 text-muted-foreground" aria-hidden="true" />Name</Label
         >
-        <Input id="project-name" name="name" bind:value={projectName} maxlength={120} required />
+        <Input
+          id="project-name"
+          name="name"
+          bind:value={projectName}
+          maxlength={120}
+          aria-invalid={showValidation && nameError ? true : undefined}
+          aria-describedby={showValidation && nameError ? 'project-name-error' : undefined}
+        />
+        {#if showValidation && nameError}
+          <p id="project-name-error" class="text-label text-destructive" role="alert">
+            {nameError}
+          </p>
+        {/if}
       </div>
 
       <div class="space-y-2">
@@ -137,15 +168,23 @@
             bind:value={projectSlug}
             minlength={2}
             maxlength={63}
-            pattern="[a-z0-9]+(-[a-z0-9]+)*"
-            aria-describedby="project-url-help"
-            required
+            aria-invalid={showValidation && slugError ? true : undefined}
+            aria-describedby={
+              showValidation && slugError
+                ? 'project-url-help project-slug-error'
+                : 'project-url-help'
+            }
           />
         </div>
         <p id="project-url-help" class="flex items-start gap-2 text-label text-muted-foreground">
           <Info class="mt-0.5 size-4 shrink-0" aria-hidden="true" />Globally unique; lowercase
           letters, numbers and hyphens.
         </p>
+        {#if showValidation && slugError}
+          <p id="project-slug-error" class="text-label text-destructive" role="alert">
+            {slugError}
+          </p>
+        {/if}
         {#if slugDirty}
           <p class="text-label text-warning-muted-foreground">
             Changing the URL will invalidate saved links to the current project path.

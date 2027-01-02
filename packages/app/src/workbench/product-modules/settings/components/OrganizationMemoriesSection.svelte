@@ -108,10 +108,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>Memories · Settings · Provon</title>
-</svelte:head>
-
 <SettingsSection
   title="Memories"
   description="Durable facts and preferences for this organization. Project-scoped memories stay isolated to their project."

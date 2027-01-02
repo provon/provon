@@ -63,10 +63,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>API keys · Settings · Provon</title>
-</svelte:head>
-
 <SettingsSection
   title="API keys"
   description="Create, limit, and revoke organization keys for the SDK, CLI, and agent hooks."

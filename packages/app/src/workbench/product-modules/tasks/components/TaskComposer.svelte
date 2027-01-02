@@ -657,6 +657,13 @@ provon runner start</pre>
               onSelect={chooseRunSelection}
             />
           {/key}
+        {:else if selectedDevice}
+          <span
+            class="inline-flex h-7 items-center gap-1.5 px-2.5 text-label text-muted-foreground"
+            title="Start the runner on this computer to send tasks to it."
+          >
+            No runner on this computer
+          </span>
         {/if}
       {/snippet}
     </TaskPromptComposer>
@@ -683,6 +690,8 @@ provon runner start</pre>
         <TaskSourceFoldersForm
           {projectId}
           deviceId={selectedDevice.deviceId}
+          deviceName={selectedDevice.deviceName ?? selectedDevice.label}
+          allowLocalPicker={selectedDevice.local || localDevice?.deviceId === selectedDevice.deviceId}
           {folders}
           onSaved={handleSourceFoldersSaved}
         />

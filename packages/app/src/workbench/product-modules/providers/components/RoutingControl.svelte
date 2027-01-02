@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onDestroy, untrack } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { Button } from '$lib/components/ui/button';
   import { Input } from '$lib/components/ui/input';
   import * as Popover from '$lib/components/ui/popover';
@@ -360,7 +360,7 @@ import type { GatewayIntegrationConfig, GatewaySettingsRecord } from '@provon/ga
     try {
       await updateGatewayModelPolicies(apiClient.withOrganization(organizationId), { modelPolicies: payload });
       toast.success(payload.length > 0 ? 'Routing rules saved' : 'Routing rules cleared');
-      await invalidateAll();
+      await refreshAll();
     } catch (error) {
       toast.error(error instanceof Error ? error.message : 'Could not save routing rules');
     } finally {

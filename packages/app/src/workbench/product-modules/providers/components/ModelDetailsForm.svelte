@@ -1,6 +1,6 @@
 <script lang="ts">
   import { onMount } from 'svelte';
-  import { invalidateAll } from '$app/navigation';
+  import { refreshAll } from '$app/navigation';
   import { toast } from 'svelte-sonner';
   import { apiClient } from '$lib/api/browser-client';
   import { Button } from '$lib/components/ui/button';
@@ -388,7 +388,7 @@
       submitting = false;
       onClose();
       void Promise.resolve()
-        .then(() => invalidateAll().catch(() => undefined))
+        .then(() => refreshAll().catch(() => undefined))
         .then(() => onSaved?.())
         .catch(() => {
           toast.warning('Saved, but the model list could not be refreshed.');

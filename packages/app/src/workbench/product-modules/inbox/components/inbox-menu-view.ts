@@ -122,8 +122,9 @@ export function inboxSnoozePresets(now: number): InboxSnoozePreset[] {
   const daysUntilMonday = (8 - day) % 7 || 7;
   nextMonday.setDate(current.getDate() + daysUntilMonday);
   nextMonday.setHours(9, 0, 0, 0);
-  // Keep "Next week" genuinely distinct from "Tomorrow morning" on weekends.
-  if (nextMonday.getTime() - now < 3 * DAY_MS) {
+  // On Sunday, tomorrow morning is already Monday; push "Next week" to the
+  // following Monday so it stays a distinct choice.
+  if (nextMonday.getTime() <= tomorrowMorning.getTime()) {
     nextMonday.setDate(nextMonday.getDate() + 7);
   }
   presets.push({

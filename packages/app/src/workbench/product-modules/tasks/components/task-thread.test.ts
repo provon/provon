@@ -1,8 +1,10 @@
 import type { ProjectMember } from '@provon/api/workbench/api-types';
+import type { AgentTaskComment } from '@provon/tasks/tasks';
 import { describe, expect, it } from 'vitest';
 import {
   activeMentionQuery,
   applyMention,
+  assignRunInputs,
   filterMentionCandidates,
   insertMentionTrigger,
   mentionCandidatesFrom,
@@ -145,5 +147,39 @@ describe('task thread mentions', () => {
         attachmentId: 'attachment 1',
       }),
     ).toBe('/v1/projects/project%2F1/tasks/task%201/attachments/attachment%201');
+  });
+
+  it('assigns team follow-ups and change requests to the run they started', () => {
+    const comment = (
+      id: string,
+      kind: AgentTaskComment['kind'],
+      body: string,
+      createdAt: number,
+    ): AgentTaskComment => ({
+      id,
+      task_id: 'task_1',
+      kind,
+      author_type: 'user',
+      author_id: 'usr_1',
+      body,
+      attachments: [],
+      reply_to_comment_id: null,
+      created_at: createdAt,
+    });
+    const runs = [
+      { id: 'run_1', created_at: 100 },
+      { id: 'run_2', created_at: 200 },
+    ];
+    const comments = [
+      comment('c1', 'comment', 'Please also cover UTC+8.', 200),
+      comment('c2', 'rejection', 'Add a regression test.', 300),
+      comment('c3', 'comment', 'Looks good.', 250),
+    ];
+
+    const assigned = assignRunInputs([...runs].reverse(), comments);
+
+    expect(assigned.get('run_1')).toBeUndefined();
+    expect(assigned.get('run_2')?.map((item) => item.id)).toEqual(['c1']);
+    expect(assigned.size).toBe(1);
   });
 });

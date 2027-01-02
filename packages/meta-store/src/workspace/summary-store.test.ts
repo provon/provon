@@ -4,7 +4,7 @@ import { createMetaDb } from '../db/meta-db.js';
 import { loadWorkspaceSessionStateForUser } from './summary-store.js';
 
 const SCHEMA = [
-  `CREATE TABLE users (id TEXT PRIMARY KEY, session_valid_after INTEGER NOT NULL DEFAULT 0)`,
+  `CREATE TABLE users (id TEXT PRIMARY KEY, email TEXT NOT NULL DEFAULT '', name TEXT, image TEXT, session_valid_after INTEGER NOT NULL DEFAULT 0)`,
   `CREATE TABLE organizations (
     id TEXT PRIMARY KEY, slug TEXT NOT NULL, name TEXT NOT NULL,
     kind TEXT NOT NULL DEFAULT 'standard', created_at INTEGER NOT NULL, deleted_at INTEGER
@@ -23,7 +23,13 @@ const SCHEMA = [
 
 async function seedClient(): Promise<Client> {
   const client = createClient({ url: 'file::memory:' });
-  await client.batch([...SCHEMA, `INSERT INTO users (id) VALUES ('user_1')`], 'write');
+  await client.batch(
+    [
+      ...SCHEMA,
+      `INSERT INTO users (id, email, name, image) VALUES ('user_1', 'alex@example.com', 'Alex', NULL)`,
+    ],
+    'write',
+  );
   return client;
 }
 
@@ -50,6 +56,24 @@ async function seedProject(client: Client, projectId: string, role: string): Pro
 }
 
 describe('loadWorkspaceSessionStateForUser', () => {
+  it('reads current profile fields so saved account changes reach the session', async () => {
+    const client = await seedClient();
+    try {
+      const db = createMetaDb(client);
+      expect(await loadWorkspaceSessionStateForUser(db, 'user_1')).toMatchObject({
+        name: 'Alex',
+        email: 'alex@example.com',
+        image: null,
+      });
+      await client.execute(`UPDATE users SET name = 'Alex Morgan' WHERE id = 'user_1'`);
+      expect(await loadWorkspaceSessionStateForUser(db, 'user_1')).toMatchObject({
+        name: 'Alex Morgan',
+      });
+    } finally {
+      client.close();
+    }
+  });
+
   it('reflects organization and project creation on the next lookup without revoking the session', async () => {
     const client = await seedClient();
     try {

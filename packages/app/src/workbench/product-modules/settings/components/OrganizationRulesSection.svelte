@@ -74,10 +74,6 @@
   });
 </script>
 
-<svelte:head>
-  <title>Rules · Settings · Provon</title>
-</svelte:head>
-
 <SettingsSection
   title="Rules"
   description="Rules that enforce at runtime, guide agent work, or learn organization memory. Shared across every project in the organization."

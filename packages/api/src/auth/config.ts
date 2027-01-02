@@ -125,6 +125,11 @@ export function createAuthConfig({
         if (!sessionState) return null;
         if (!isJwtSessionFresh(token, sessionState.sessionValidAfter)) return null;
 
+        // Refresh profile claims from the current user row so saved account
+        // changes show up without requiring a new sign-in.
+        token.name = sessionState.name;
+        token.email = sessionState.email;
+        token.picture = sessionState.image;
         Object.defineProperty(token, workspaceOrganizations, {
           value: sessionState.organizations,
           enumerable: false,

@@ -73,6 +73,14 @@
     >
       {model.error}
     </p>
+    <p
+      id="notice"
+      role="status"
+      class="m-0 text-caption text-success-muted-foreground"
+      hidden={!model.notice}
+    >
+      {model.notice}
+    </p>
     <div class="mt-1 flex items-center gap-2">
       <Button
         id="reset"

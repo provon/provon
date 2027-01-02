@@ -1,4 +1,5 @@
 import type { ProjectMember } from '@provon/api/workbench/api-types';
+import type { AgentTaskComment, AgentTaskRun } from '@provon/tasks/tasks';
 import { inboxMentionSpans } from '@provon/inbox/inbox-mentions';
 import { apiUrl } from '$lib/api/origin';
 
@@ -158,6 +159,39 @@ export function splitTaskMentions(
   }
   if (cursor < text.length) segments.push({ text: text.slice(cursor), mention: false });
   return segments.length > 0 ? segments : [{ text, mention: false }];
+}
+
+/**
+ * Team follow-ups and change requests drive a run but live in the task thread,
+ * so the chat timeline would otherwise hide the words that started the run.
+ * Assign each comment to the first run created at or after it.
+ */
+export function assignRunInputs(
+  runs: readonly Pick<AgentTaskRun, 'id' | 'created_at'>[],
+  comments: readonly AgentTaskComment[],
+): Map<string, AgentTaskComment[]> {
+  const orderedRuns = [...runs].sort(
+    (left, right) => left.created_at - right.created_at || left.id.localeCompare(right.id),
+  );
+  const orderedComments = [...comments]
+    .filter(
+      (comment) =>
+        (comment.kind === 'comment' || comment.kind === 'rejection') &&
+        (comment.body.trim().length > 0 || comment.attachments.length > 0),
+    )
+    .sort((left, right) => left.created_at - right.created_at || left.id.localeCompare(right.id));
+  const inputs = new Map<string, AgentTaskComment[]>();
+  const assigned = new Set<string>();
+  for (const run of orderedRuns) {
+    const delivered: AgentTaskComment[] = [];
+    for (const comment of orderedComments) {
+      if (assigned.has(comment.id) || comment.created_at > run.created_at) continue;
+      assigned.add(comment.id);
+      delivered.push(comment);
+    }
+    if (delivered.length > 0) inputs.set(run.id, delivered);
+  }
+  return inputs;
 }
 
 export function taskThreadAuthor(

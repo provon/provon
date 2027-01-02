@@ -268,10 +268,6 @@
   }
 </script>
 
-<svelte:head>
-  <title>{family === 'decision' ? 'Decision models' : 'Models'} · Provon</title>
-</svelte:head>
-
     <!-- Toolbar: provider kind + provider health + gateway controls.
          The shared action hairline is hidden: with no search/filter controls
          it would only sit between Routing and the overflow menu. -->
